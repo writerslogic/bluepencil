@@ -2,7 +2,7 @@
 
 A local prose analysis companion for Markdown, Fountain, and plain text. The extension includes the bluepencil Rust analysis engine as WebAssembly, so installing the extension is enough to see observations while you write. Your text stays in the editor.
 
-The bundled engine checks open files after a short pause and shows repeated words, familiar sentence openers, clichés, filter words, hedges, adverbs, passive constructions, sentence rhythm, and long sentences in the Problems panel. Select a diagnostic to jump to the passage. The **Check current file** command runs it immediately; **Run report** shows counts and up to 25 observations in the output panel. Files up to 1 MiB are supported by the bundled engine.
+The bundled engine retains analysis on background workers, prioritizes the visible passage, and sends incremental edits without reparsing the whole document on the extension thread. It progressively shows repeated words, familiar sentence openers, clichés, filter words, hedges, adverbs, passive constructions, sentence rhythm, and long sentences in the Problems panel. Select a diagnostic to jump to the passage. The **Check current file** command starts analysis immediately; **Run report** shows manuscript counts and up to 25 observations in the output panel. Files up to 16 MiB are admitted; retained-memory limits may require a smaller document. At most four bundled document workers remain active.
 
 Optional integrations remain available:
 

@@ -43,6 +43,13 @@ pub struct PhraseMatch {
 }
 
 impl PhraseSet {
+    pub(crate) fn match_at(&self, words: &[crate::Word], i: usize) -> Option<(&[String], Span)> {
+        let candidates = self.by_first.get(words[i].lower.as_str())?;
+        let phrase = candidates.iter().find(|p| {
+            p.len() <= words.len() - i && p.iter().zip(&words[i..]).all(|(a, b)| a.as_str() == b.lower.as_str())
+        })?;
+        Some((phrase, Span::new(words[i].span.start, words[i + phrase.len() - 1].span.end)))
+    }
     pub fn from_list<'a>(items: impl IntoIterator<Item = &'a str>) -> Self {
         let mut set = Self::default();
         set.extend(items);
@@ -54,8 +61,11 @@ impl PhraseSet {
             let words: Vec<String> = fold(item).split_whitespace().map(str::to_string).collect();
             if let Some(first) = words.first().cloned() {
                 let list = self.by_first.entry(first).or_default();
-                list.push(words);
-                list.sort_by_key(|w| std::cmp::Reverse(w.len()));
+                if list.contains(&words) {
+                    continue;
+                }
+                let index = list.partition_point(|p| p.len() >= words.len());
+                list.insert(index, words);
             }
         }
     }
@@ -63,30 +73,34 @@ impl PhraseSet {
     pub fn remove_all<'a>(&mut self, items: impl IntoIterator<Item = &'a str>) {
         for item in items {
             let words: Vec<String> = fold(item).split_whitespace().map(str::to_string).collect();
-            for list in self.by_first.values_mut() {
+            if let Some(first) = words.first()
+                && let Some(list) = self.by_first.get_mut(first)
+            {
                 list.retain(|p| *p != words);
+                if list.is_empty() {
+                    self.by_first.remove(first);
+                }
             }
         }
     }
 
     pub fn is_empty(&self) -> bool {
-        self.by_first.values().all(Vec::is_empty)
+        self.by_first.is_empty()
     }
 
     pub fn find(&self, doc: &Document) -> Vec<PhraseMatch> {
+        self.find_sentences(doc.sentences())
+    }
+
+    pub(crate) fn find_sentences<'a>(&self, sentences: impl Iterator<Item = &'a crate::Sentence>) -> Vec<PhraseMatch> {
         let mut out = Vec::new();
-        for sentence in doc.sentences() {
+        for sentence in sentences {
             let words = &sentence.words;
             let mut i = 0;
             while i < words.len() {
-                let hit = self.by_first.get(&words[i].lower).and_then(|cands| {
-                    cands
-                        .iter()
-                        .find(|p| p.len() <= words.len() - i && p.iter().zip(&words[i..]).all(|(a, b)| *a == b.lower))
-                });
+                let hit = self.match_at(words, i);
                 match hit {
-                    Some(p) => {
-                        let span = Span::new(words[i].span.start, words[i + p.len() - 1].span.end);
+                    Some((p, span)) => {
                         out.push(PhraseMatch { phrase: p.join(" "), span });
                         i += p.len();
                     }
@@ -107,6 +121,9 @@ pub struct NominalizationSet {
 }
 
 impl NominalizationSet {
+    pub(crate) fn match_at(&self, words: &[crate::Word], i: usize) -> Option<(&[String], Span)> {
+        self.phrases.match_at(words, i)
+    }
     /// Parses `phrase\tsuggested verb` rows, one per line.
     pub fn from_tsv(src: &str) -> Self {
         let mut set = Self::default();
@@ -143,6 +160,14 @@ pub struct Lexicons {
     pub nominalizations: NominalizationSet,
     /// Baseline English usage, word -> occurrences per million tokens.
     pub english_frequency: HashMap<String, f64>,
+}
+
+impl Lexicons {
+    /// Built-in tables shared across documents; custom lexicons remain caller-owned.
+    pub fn shared() -> std::sync::Arc<Self> {
+        static BUILTIN: std::sync::OnceLock<std::sync::Arc<Lexicons>> = std::sync::OnceLock::new();
+        BUILTIN.get_or_init(|| std::sync::Arc::new(Self::default())).clone()
+    }
 }
 
 impl Default for Lexicons {

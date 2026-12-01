@@ -1,28 +1,31 @@
-//! The `tower_lsp::LanguageServer` implementation: tracks open documents and
-//! republishes diagnostics on open/change/save.
-
+//! Bounded editing mailbox and a retained engine off the async executor.
+use crate::diagnostics::tracked_to_diagnostic;
+use bluepencil::{AnalysisConfig, AnalysisEngine, CancellationToken, Diagnostic, Format, Lexicons, Span};
 use std::collections::HashMap;
-
-use bluepencil::analysis::{adverbs, cliches, echoes, filter_words, hedges, passive};
-use bluepencil::lexicon::WordSet;
-use bluepencil::{Document, Format, Lexicons};
-use tokio::sync::RwLock;
+use std::sync::{
+    Arc, Mutex,
+    atomic::{AtomicBool, AtomicI32, Ordering},
+};
+use tokio::sync::{RwLock, mpsc};
 use tower_lsp::jsonrpc::Result;
 use tower_lsp::lsp_types::*;
 use tower_lsp::{Client, LanguageServer};
 
-use crate::config::ServerConfig;
-use crate::diagnostics::{echoes_to_diagnostics, findings_to_diagnostics};
-
+struct Update {
+    version: i32,
+    changes: Vec<TextDocumentContentChangeEvent>,
+}
 struct OpenDocument {
-    text: String,
-    format: Format,
+    sender: mpsc::Sender<Update>,
+    cancellation: Arc<Mutex<CancellationToken>>,
+    version: Arc<AtomicI32>,
+    closed: Arc<AtomicBool>,
 }
 
 pub struct Backend {
     client: Client,
-    lexicons: Lexicons,
-    config: ServerConfig,
+    lexicons: Arc<Lexicons>,
+    config: AnalysisConfig,
     documents: RwLock<HashMap<Url, OpenDocument>>,
 }
 
@@ -30,15 +33,21 @@ impl Backend {
     pub fn new(client: Client) -> Self {
         Self {
             client,
-            lexicons: Lexicons::default(),
-            config: ServerConfig::default(),
+            lexicons: Lexicons::shared(),
+            config: AnalysisConfig {
+                diagnostics: vec![
+                    Diagnostic::Adverbs,
+                    Diagnostic::Cliches,
+                    Diagnostic::Filter,
+                    Diagnostic::Hedges,
+                    Diagnostic::Passive,
+                    Diagnostic::Echoes,
+                ],
+                ..Default::default()
+            },
             documents: RwLock::new(HashMap::new()),
         }
     }
-
-    /// Picks a `Format` from the client-reported language ID, falling back to
-    /// the file extension when the language ID is unrecognized (e.g. a
-    /// generic "plaintext" client, or a scheme with no useful path).
     fn format_for(uri: &Url, language_id: &str) -> Format {
         match language_id {
             "markdown" => Format::Markdown,
@@ -47,32 +56,17 @@ impl Backend {
             _ => uri.to_file_path().map(|p| Format::from_path(&p)).unwrap_or(Format::Plain),
         }
     }
-
-    async fn analyze_and_publish(&self, uri: Url, text: String, format: Format) {
-        let doc = Document::parse(uri.to_string(), text.clone(), format);
-
-        let mut findings = Vec::new();
-        findings.extend(adverbs::find(&doc, &self.lexicons));
-        findings.extend(cliches::find(&doc, &self.lexicons));
-        findings.extend(filter_words::find(&doc, &self.lexicons));
-        findings.extend(hedges::find(&doc, &self.lexicons));
-        findings.extend(passive::find(&doc, &self.lexicons));
-
-        let mut diagnostics = findings_to_diagnostics(&doc, &findings);
-
-        let ignore = WordSet::default();
-        let echo_hits = echoes::echoes(
-            &doc,
-            &self.lexicons,
-            self.config.echoes.window,
-            self.config.echoes.min_length,
-            &ignore,
-            self.config.echoes.include_names,
-        );
-        diagnostics.extend(echoes_to_diagnostics(&doc, &uri, &echo_hits));
-
-        self.documents.write().await.insert(uri.clone(), OpenDocument { text, format });
-        self.client.publish_diagnostics(uri, diagnostics, None).await;
+    async fn submit(&self, uri: &Url, update: Update) {
+        let documents = self.documents.read().await;
+        if let Some(doc) = documents.get(uri) {
+            if update.version < doc.version.load(Ordering::Acquire) {
+                return;
+            }
+            doc.version.store(update.version, Ordering::Release);
+            doc.cancellation.lock().unwrap().cancel();
+            // Backpressure bounds queued edits; no analysis runs on this task.
+            let _ = doc.sender.send(update).await;
+        }
     }
 }
 
@@ -81,16 +75,13 @@ impl LanguageServer for Backend {
     async fn initialize(&self, _params: InitializeParams) -> Result<InitializeResult> {
         Ok(InitializeResult {
             server_info: Some(ServerInfo {
-                name: "bluepencil-lsp".to_string(),
-                version: Some(env!("CARGO_PKG_VERSION").to_string()),
+                name: "bluepencil-lsp".to_owned(),
+                version: Some(env!("CARGO_PKG_VERSION").to_owned()),
             }),
             capabilities: ServerCapabilities {
-                // A bare `Kind(FULL)` leaves `save` unset, and clients built on
-                // vscode-languageclient never register `textDocument/didSave`
-                // when `save` is undefined, so `did_save` below would go dead.
                 text_document_sync: Some(TextDocumentSyncCapability::Options(TextDocumentSyncOptions {
                     open_close: Some(true),
-                    change: Some(TextDocumentSyncKind::FULL),
+                    change: Some(TextDocumentSyncKind::INCREMENTAL),
                     save: Some(TextDocumentSyncSaveOptions::SaveOptions(SaveOptions { include_text: Some(false) })),
                     ..Default::default()
                 })),
@@ -98,44 +89,192 @@ impl LanguageServer for Backend {
             },
         })
     }
-
-    async fn initialized(&self, _params: InitializedParams) {
+    async fn initialized(&self, _: InitializedParams) {
         self.client.log_message(MessageType::INFO, "bluepencil-lsp initialized").await;
     }
-
     async fn shutdown(&self) -> Result<()> {
         Ok(())
     }
 
     async fn did_open(&self, params: DidOpenTextDocumentParams) {
-        let uri = params.text_document.uri;
-        let format = Self::format_for(&uri, &params.text_document.language_id);
-        self.analyze_and_publish(uri, params.text_document.text, format).await;
-    }
-
-    async fn did_change(&self, mut params: DidChangeTextDocumentParams) {
-        let uri = params.text_document.uri;
-        // Full sync: exactly one change event carrying the whole new text.
-        let Some(change) = params.content_changes.pop() else { return };
-        let format = self.documents.read().await.get(&uri).map(|d| d.format).unwrap_or(Format::Plain);
-        self.analyze_and_publish(uri, change.text, format).await;
-    }
-
-    async fn did_save(&self, params: DidSaveTextDocumentParams) {
-        let uri = params.text_document.uri;
-        let format = self.documents.read().await.get(&uri).map(|d| d.format).unwrap_or(Format::Plain);
-        let text = match params.text {
-            Some(text) => text,
-            None => match self.documents.read().await.get(&uri) {
-                Some(doc) => doc.text.clone(),
-                None => return,
-            },
+        let text = params.text_document;
+        let uri = text.uri;
+        let format = Self::format_for(&uri, &text.language_id);
+        let (sender, receiver) = mpsc::channel(32);
+        let cancellation = Arc::new(Mutex::new(CancellationToken::default()));
+        let version = Arc::new(AtomicI32::new(text.version));
+        let closed = Arc::new(AtomicBool::new(false));
+        let open = OpenDocument {
+            sender,
+            cancellation: cancellation.clone(),
+            version: version.clone(),
+            closed: closed.clone(),
         };
-        self.analyze_and_publish(uri, text, format).await;
+        if let Some(old) = self.documents.write().await.insert(uri.clone(), open) {
+            old.closed.store(true, Ordering::Release);
+            old.cancellation.lock().unwrap().cancel();
+        }
+        let client = self.client.clone();
+        let lex = self.lexicons.clone();
+        let config = self.config.clone();
+        let runtime = tokio::runtime::Handle::current();
+        tokio::task::spawn_blocking(move || {
+            run_document(
+                client,
+                uri,
+                text.text,
+                format,
+                text.version,
+                config,
+                lex,
+                receiver,
+                cancellation,
+                version,
+                closed,
+                runtime,
+            );
+        });
     }
-
+    async fn did_change(&self, params: DidChangeTextDocumentParams) {
+        self.submit(
+            &params.text_document.uri,
+            Update { version: params.text_document.version, changes: params.content_changes },
+        )
+        .await;
+    }
+    async fn did_save(&self, params: DidSaveTextDocumentParams) {
+        if let Some(text) = params.text {
+            let version =
+                self.documents.read().await.get(&params.text_document.uri).map(|d| d.version.load(Ordering::Acquire));
+            if let Some(version) = version {
+                self.submit(
+                    &params.text_document.uri,
+                    Update {
+                        version,
+                        changes: vec![TextDocumentContentChangeEvent { range: None, range_length: None, text }],
+                    },
+                )
+                .await;
+            }
+        }
+    }
     async fn did_close(&self, params: DidCloseTextDocumentParams) {
-        self.documents.write().await.remove(&params.text_document.uri);
-        self.client.publish_diagnostics(params.text_document.uri, Vec::new(), None).await;
+        let uri = params.text_document.uri;
+        if let Some(doc) = self.documents.write().await.remove(&uri) {
+            doc.closed.store(true, Ordering::Release);
+            doc.cancellation.lock().unwrap().cancel();
+        }
+        self.client.publish_diagnostics(uri, Vec::new(), None).await;
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn run_document(
+    client: Client,
+    uri: Url,
+    source: String,
+    format: Format,
+    mut version: i32,
+    config: AnalysisConfig,
+    lex: Arc<Lexicons>,
+    mut receiver: mpsc::Receiver<Update>,
+    cancellation: Arc<Mutex<CancellationToken>>,
+    latest: Arc<AtomicI32>,
+    closed: Arc<AtomicBool>,
+    runtime: tokio::runtime::Handle,
+) {
+    let mut engine = match AnalysisEngine::new(uri.to_string(), source, format, config, lex) {
+        Ok(engine) => engine,
+        Err(error) => {
+            runtime.block_on(client.log_message(MessageType::ERROR, error));
+            return;
+        }
+    };
+    let mut dirty = true;
+    let mut desynchronized = false;
+    let mut pending_update = None;
+    loop {
+        if closed.load(Ordering::Acquire) {
+            return;
+        }
+        let mut updates = Vec::new();
+        if let Some(update) = pending_update.take() {
+            updates.push(update);
+        }
+        while let Ok(update) = receiver.try_recv() {
+            updates.push(update);
+        }
+        if updates.is_empty() && engine.pending() == 0 && !dirty {
+            let Some(update) = receiver.blocking_recv() else { return };
+            updates.push(update);
+        }
+        for update in updates {
+            for change in update.changes {
+                if desynchronized && change.range.is_some() {
+                    continue;
+                }
+                let doc = engine.document();
+                let span = if let Some(range) = change.range {
+                    let start = doc.byte_offset(range.start.line as usize + 1, range.start.character as usize + 1);
+                    let end = doc.byte_offset(range.end.line as usize + 1, range.end.character as usize + 1);
+                    match (start, end) {
+                        (Some(a), Some(b)) if a <= b => Span::new(a, b),
+                        _ => {
+                            runtime.block_on(client.log_message(
+                                MessageType::ERROR,
+                                "invalid UTF-16 change; send a full update or reopen this document",
+                            ));
+                            desynchronized = true;
+                            continue;
+                        }
+                    }
+                } else {
+                    Span::new(0, doc.source.len())
+                };
+                match engine.replace(engine.revision(), span, &change.text) {
+                    Ok(delta) => {
+                        desynchronized = false;
+                        dirty |= !delta.removed.is_empty() || !delta.relocated.is_empty();
+                    }
+                    Err(error) => {
+                        runtime.block_on(client.log_message(MessageType::ERROR, error));
+                        desynchronized = true;
+                    }
+                }
+            }
+            version = update.version;
+        }
+        if desynchronized {
+            if version == latest.load(Ordering::Acquire) && !closed.load(Ordering::Acquire) {
+                runtime.block_on(client.publish_diagnostics(uri.clone(), Vec::new(), Some(version)));
+            }
+            pending_update = receiver.blocking_recv();
+            if pending_update.is_none() {
+                return;
+            }
+            continue;
+        }
+        let token = CancellationToken::default();
+        *cancellation.lock().unwrap() = token.clone();
+        let delta = engine.advance_for(8, 8, &token);
+        dirty |= !delta.added.is_empty();
+        if (dirty || delta.pending == 0) && version == latest.load(Ordering::Acquire) && !closed.load(Ordering::Acquire)
+        {
+            let diagnostics =
+                engine.findings(None).iter().map(|f| tracked_to_diagnostic(engine.document(), &uri, f)).collect();
+            if version == latest.load(Ordering::Acquire) && !closed.load(Ordering::Acquire) {
+                runtime.block_on(client.publish_diagnostics(uri.clone(), diagnostics, Some(version)));
+                dirty = false;
+            }
+        }
+        if delta.resource_limited {
+            runtime.block_on(
+                client.log_message(MessageType::WARNING, "BluePencil analysis paused at the configured memory budget"),
+            );
+            pending_update = receiver.blocking_recv();
+            if pending_update.is_none() {
+                return;
+            }
+        }
     }
 }

@@ -50,7 +50,7 @@ export function createEditor(parent, text, callbacks) {
           spellcheck: "false",
         }),
         EditorView.updateListener.of((update) => {
-          if (update.docChanged) callbacks.change();
+          if (update.docChanged) callbacks.change(update);
           if (update.viewportChanged || update.geometryChanged || update.docChanged) callbacks.viewport();
         }),
         EditorView.domEventHandlers({

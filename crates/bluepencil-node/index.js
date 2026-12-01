@@ -11,3 +11,4 @@ if (platform === 'linux' && ['x64', 'arm64'].includes(arch)) {
 if (!target) throw new Error(`bluepencil: unsupported platform ${platform}/${arch}`);
 try { module.exports = require(`./bluepencil.${target}.node`); }
 catch (cause) { throw new Error(`bluepencil: bundled native addon for ${target} could not load`, { cause }); }
+module.exports.AnalysisSession = require('./session.cjs').AnalysisSession;

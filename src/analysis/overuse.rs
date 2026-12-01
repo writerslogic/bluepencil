@@ -24,12 +24,12 @@ pub fn overused(docs: &[Document], lex: &Lexicons, min_ratio: f64, min_count: us
     let mut counts = std::collections::HashMap::<&str, usize>::new();
     let mut total = 0usize;
     for doc in docs {
-        for w in doc.words() {
-            if lex.stopwords.contains(&w.lower) {
+        for (word, count) in doc.frequencies() {
+            if lex.stopwords.contains(word) {
                 continue;
             }
-            *counts.entry(w.lower.as_str()).or_default() += 1;
-            total += 1;
+            *counts.entry(word).or_default() += count;
+            total += count;
         }
     }
     if total == 0 {

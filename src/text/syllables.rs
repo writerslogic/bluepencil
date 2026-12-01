@@ -15,8 +15,12 @@ fn exceptions() -> &'static HashMap<&'static str, usize> {
 
 /// Heuristic English syllable count; exact enough for readability formulas.
 pub fn count(word: &str) -> usize {
-    let lower = word.to_lowercase();
-    if let Some(&n) = exceptions().get(lower.as_str()) {
+    let lower = if word.chars().any(char::is_uppercase) {
+        std::borrow::Cow::Owned(word.to_lowercase())
+    } else {
+        std::borrow::Cow::Borrowed(word)
+    };
+    if let Some(&n) = exceptions().get(lower.as_ref()) {
         return n;
     }
     let mut w: String = lower.chars().filter(char::is_ascii_alphabetic).collect();

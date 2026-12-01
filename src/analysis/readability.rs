@@ -1,8 +1,8 @@
 use schemars::JsonSchema;
 use serde::Serialize;
 
-use crate::document::{Document, Sentence};
-use crate::stats::readability::{Readability, score};
+use crate::document::Document;
+use crate::stats::readability::Readability;
 
 #[derive(Debug, Clone, Serialize, JsonSchema)]
 pub struct SectionReadability {
@@ -11,23 +11,20 @@ pub struct SectionReadability {
 }
 
 pub fn document(doc: &Document) -> Readability {
-    score(doc.sentences(), &doc.source)
+    doc.readability_totals().score()
 }
 
 pub fn sections(doc: &Document) -> Vec<SectionReadability> {
-    let mut groups: Vec<(Option<usize>, Vec<&Sentence>)> = Vec::new();
+    let mut groups: Vec<(Option<usize>, crate::stats::readability::ReadabilityTotals)> = Vec::new();
     for p in &doc.paragraphs {
         match groups.last_mut() {
-            Some((sec, list)) if *sec == p.section => list.extend(&p.sentences),
-            _ => groups.push((p.section, p.sentences.iter().collect())),
+            Some((sec, totals)) if *sec == p.section => *totals = totals.merge(doc.paragraph_readability(p)),
+            _ => groups.push((p.section, doc.paragraph_readability(p))),
         }
     }
     groups
         .into_iter()
-        .map(|(sec, list)| SectionReadability {
-            title: doc.section_title(sec).to_string(),
-            scores: score(list.into_iter(), &doc.source),
-        })
+        .map(|(sec, list)| SectionReadability { title: doc.section_title(sec).to_string(), scores: list.score() })
         .collect()
 }
 
@@ -54,7 +51,7 @@ pub fn smog(doc: &Document) -> Option<f64> {
         .chain(&eligible[middle..middle + 10])
         .chain(&eligible[eligible.len() - 10..])
         .flat_map(|sentence| &sentence.words)
-        .filter(|word| crate::text::syllables::count(word.span.slice(&doc.prose)) >= 3)
+        .filter(|word| doc.syllables(word) >= 3)
         .count();
     Some(1.043 * (polysyllables as f64).sqrt() + 3.1291)
 }

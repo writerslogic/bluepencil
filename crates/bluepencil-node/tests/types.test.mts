@@ -27,3 +27,15 @@ const starters: string[] = sentenceStarters('Example.').sentence.map((w) => w.wo
 const full: Report = report('Example.');
 const grade: number = full.readability.fleschKincaidGrade;
 void [rule, line, count, variation, ratio, sections, starters, grade];
+
+import { AnalysisSession, type AnalysisDelta, type AnalysisSnapshot } from '../index.js';
+async function retainedSessionContract(): Promise<AnalysisSnapshot> {
+  const session = new AnalysisSession('Example.', 'plain', { diagnostics: ['adverbs'], depth: 'local' });
+  session.on('delta', (delta: AnalysisDelta) => { void delta.work.retokenized_words; });
+  await session.ready;
+  await session.replace(0, 0, 'Quietly. ');
+  const result: AnalysisSnapshot = await session.currentFindings();
+  await session.close();
+  return result;
+}
+void retainedSessionContract;

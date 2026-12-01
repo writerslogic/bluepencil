@@ -2,6 +2,7 @@
 
 pub mod analysis;
 pub mod document;
+pub mod engine;
 pub mod lexicon;
 pub mod location;
 pub mod parse;
@@ -11,6 +12,7 @@ pub mod text;
 
 pub use analysis::Finding;
 pub use document::{Document, Format, Heading, Paragraph, Sentence, Word};
+pub use engine::{AnalysisConfig, AnalysisDelta, AnalysisEngine, CancellationToken, Depth, Diagnostic};
 pub use lexicon::Lexicons;
 pub use location::Position;
 pub use span::Span;

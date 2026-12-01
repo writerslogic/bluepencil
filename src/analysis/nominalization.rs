@@ -5,17 +5,7 @@ use crate::lexicon::Lexicons;
 /// A weak-verb-plus-noun phrase where a single stronger verb would do ("make a decision"
 /// rather than "decide"), matched against `data/nominalizations.tsv`.
 pub fn find(doc: &Document, lex: &Lexicons) -> Vec<Finding> {
-    lex.nominalizations
-        .find(doc)
-        .into_iter()
-        .map(|m| {
-            let message = match lex.nominalizations.suggestion(&m.phrase) {
-                Some(verb) => format!("{} -> {verb}", m.phrase),
-                None => m.phrase,
-            };
-            Finding { rule: "nominal", message, span: m.span }
-        })
-        .collect()
+    super::style::find(doc, lex, &[crate::Diagnostic::Nominalizations])
 }
 
 #[cfg(test)]

@@ -38,8 +38,8 @@ pub fn mentions_by_section(doc: &Document, ignore: &std::collections::HashSet<St
             }
         };
         for w in p.sentences.iter().flat_map(|s| &s.words) {
-            if names.contains(w.lower.as_str()) && !ignore.contains(&w.lower) {
-                *counts.entry(w.lower.clone()).or_default() += 1;
+            if names.contains(w.lower.as_str()) && !ignore.contains(w.lower.as_str()) {
+                *counts.entry(w.lower.as_str().to_owned()).or_default() += 1;
             }
         }
     }
@@ -66,9 +66,9 @@ pub fn name_variants(docs: &[Document], ignore: &std::collections::HashSet<Strin
     let mut counts: HashMap<String, usize> = HashMap::new();
     for doc in docs {
         let names = proper_nouns(doc);
-        for w in doc.words() {
-            if names.contains(w.lower.as_str()) && !ignore.contains(&w.lower) {
-                *counts.entry(w.lower.clone()).or_default() += 1;
+        for (word, count) in doc.frequencies() {
+            if names.contains(word) && !ignore.contains(word) {
+                *counts.entry(word.to_owned()).or_default() += count;
             }
         }
     }
@@ -117,12 +117,13 @@ fn edit_distance(a: &str, b: &str) -> usize {
     let a: Vec<char> = a.chars().collect();
     let b: Vec<char> = b.chars().collect();
     let mut prev: Vec<usize> = (0..=b.len()).collect();
+    let mut curr = vec![0; b.len() + 1];
     for i in 1..=a.len() {
-        let mut curr = vec![i; b.len() + 1];
+        curr[0] = i;
         for j in 1..=b.len() {
             curr[j] = if a[i - 1] == b[j - 1] { prev[j - 1] } else { 1 + prev[j - 1].min(prev[j]).min(curr[j - 1]) };
         }
-        prev = curr;
+        std::mem::swap(&mut prev, &mut curr);
     }
     prev[b.len()]
 }

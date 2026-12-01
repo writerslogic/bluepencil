@@ -22,6 +22,7 @@ pub mod readability;
 pub mod repetition;
 pub mod rhythm;
 pub mod starters;
+pub mod style;
 pub mod tense;
 pub mod tics;
 

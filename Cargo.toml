@@ -30,6 +30,7 @@ default = ["cli"]
 cli = ["imports", "graph", "dep:clap", "dep:clap_complete", "dep:glob", "dep:serde_json", "dep:toml", "dep:rtf-to-html", "dep:tempfile"]
 imports = ["dep:anyhow", "dep:quick-xml", "dep:zip"]
 graph = ["dep:narrative-graph"]
+graph-serde = ["graph", "narrative-graph/serde"]
 explain = ["cli", "dep:ureq", "dep:url"]
 lsp = ["graph", "dep:tokio", "dep:tower-lsp"]
 
@@ -183,3 +184,7 @@ required-features = ["cli"]
 name = "graph_evidence"
 path = "tests/graph_evidence.rs"
 required-features = ["graph"]
+
+[[test]]
+name = "incremental"
+path = "tests/incremental.rs"

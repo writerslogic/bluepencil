@@ -25,7 +25,7 @@ pub struct SectionArc {
 struct Bucket {
     words: usize,
     dialogue_words: usize,
-    sentence_words: Vec<usize>,
+    sentences: usize,
     adverbs: usize,
     passive: usize,
 }
@@ -45,22 +45,30 @@ pub fn arc(doc: &Document, lex: &Lexicons) -> Vec<SectionArc> {
             }
         };
         for s in &p.sentences {
-            bucket.sentence_words.push(s.words.len());
+            bucket.sentences += 1;
             bucket.words += s.words.len();
             bucket.dialogue_words += s.words.iter().filter(|w| doc.in_dialogue(w.span)).count();
         }
     }
 
-    let section_of = |span: Span| doc.paragraphs.iter().find(|p| p.span.contains(span)).and_then(|p| p.section);
+    let section_of = |span: Span| {
+        doc.paragraphs
+            .get(doc.paragraphs.partition_point(|p| p.span.end < span.end))
+            .filter(|p| p.span.contains(span))
+            .and_then(|p| p.section)
+    };
+    let bucket_index: std::collections::HashMap<_, _> = buckets.iter().enumerate().map(|(i, (s, _))| (*s, i)).collect();
     for f in adverbs::find(doc, lex) {
         let sec = section_of(f.span);
-        if let Some((_, b)) = buckets.iter_mut().find(|(s, _)| *s == sec) {
+        if let Some(&index) = bucket_index.get(&sec) {
+            let b = &mut buckets[index].1;
             b.adverbs += 1;
         }
     }
     for f in passive::find(doc, lex) {
         let sec = section_of(f.span);
-        if let Some((_, b)) = buckets.iter_mut().find(|(s, _)| *s == sec) {
+        if let Some(&index) = bucket_index.get(&sec) {
+            let b = &mut buckets[index].1;
             b.passive += 1;
         }
     }
@@ -68,11 +76,7 @@ pub fn arc(doc: &Document, lex: &Lexicons) -> Vec<SectionArc> {
     buckets
         .into_iter()
         .map(|(sec, b)| {
-            let mean = if b.sentence_words.is_empty() {
-                0.0
-            } else {
-                b.sentence_words.iter().sum::<usize>() as f64 / b.sentence_words.len() as f64
-            };
+            let mean = if b.sentences == 0 { 0.0 } else { b.words as f64 / b.sentences as f64 };
             let dialogue_ratio = if b.words == 0 { 0.0 } else { b.dialogue_words as f64 / b.words as f64 };
             SectionArc {
                 section: doc.section_title(sec).to_string(),

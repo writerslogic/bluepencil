@@ -12,3 +12,21 @@ CommonJS `require('bluepencil')` and TypeScript use the same API. `index.d.ts` i
 Build using `npm ci && npm run build`; tests must load an addon successfully. Releases test the packed artifact on all supported targets before publishing it. The canonical name requires registry acceptance before the first unified release; existing legacy packages have not been retired.
 
 MIT OR Apache-2.0.
+
+For editors, use the retained worker session:
+
+```js
+import { AnalysisSession } from 'bluepencil';
+const session = new AnalysisSession(text, 'markdown', { depth: 'global' });
+session.on('delta', delta => applyDelta(delta));
+await session.ready;
+applyDelta(await session.replace(0, 0, 'New opening.\n\n'));
+const { revision, findings, status } = await session.currentFindings();
+await session.close();
+```
+
+Edits use UTF-8 byte ranges in submission order. Apply each returned mutation delta before its progressive events. IDs remain stable for reusable local findings; `removed` deletes findings and `relocated` translates all findings for a paragraph owner by `to - from`. Every result carries a revision and sequence; rule assessment distinguishes unassessed, incomplete and finalized analysis. `pending: 0` alone does not mean every rule was assessed. `configure` supplies a full configuration (omitted fields use defaults); `setEvidence(revision, evidence)` accepts published Narrative Graph document analysis. Disable automatic extraction when the application owns upstream evidence. Shared position helpers use one-based lines and UTF-16 columns.
+
+`cancel` pauses between work units, `resume` continues, and edits supersede the previous analysis queue. Submission promises are bounded to 128 outstanding operations; queue saturation rejects explicitly. Global diagnostics and upstream extraction may exceed a single cooperative deadline, but run off the JavaScript event loop. Existing stateless functions are synchronous batch APIs. `NativeAnalysisSession` is the low-level bridge for dedicated workers.
+
+`measurements(true)` returns revision-tagged counts and readability. These summaries initialize lazily and update through edits; omit the argument to request counts alone. Deferred latency and event-loop measurements are available through `node benchmarks/performance.mjs` from the repository root after building the native artifact.

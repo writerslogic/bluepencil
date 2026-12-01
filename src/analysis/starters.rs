@@ -29,7 +29,7 @@ pub fn starters(doc: &Document, run: usize) -> Starters {
 
     for p in &doc.paragraphs {
         if let Some(w) = p.sentences.first().and_then(|s| s.words.first()) {
-            *paragraph.entry(w.lower.clone()).or_default() += 1;
+            *paragraph.entry(w.lower.as_str().to_owned()).or_default() += 1;
         }
     }
 

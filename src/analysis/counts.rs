@@ -19,21 +19,13 @@ pub struct Counts {
 
 impl Counts {
     pub fn of(doc: &Document) -> Self {
-        let (mut chars, mut nospace) = (0, 0);
-        for p in &doc.paragraphs {
-            for c in p.span.slice(&doc.prose).chars() {
-                chars += 1;
-                if !c.is_whitespace() {
-                    nospace += 1;
-                }
-            }
-        }
-        let words = doc.word_count();
+        let metrics = doc.metrics();
+        let words = metrics.words;
         Self {
             words,
-            characters: chars,
-            characters_no_spaces: nospace,
-            sentences: doc.sentences().count(),
+            characters: metrics.characters,
+            characters_no_spaces: metrics.characters_no_spaces,
+            sentences: metrics.sentences,
             paragraphs: doc.paragraphs.len(),
             reading_minutes: words as f64 / READING_WPM,
             speaking_minutes: words as f64 / SPEAKING_WPM,

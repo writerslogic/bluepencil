@@ -1,6 +1,5 @@
 //! Maps `bluepencil-core` analysis output to LSP diagnostics.
 
-use bluepencil::analysis::echoes::Echo;
 use bluepencil::{Document, Finding, Span};
 use tower_lsp::lsp_types::{
     Diagnostic, DiagnosticRelatedInformation, DiagnosticSeverity, Location, NumberOrString, Position, Range, Url,
@@ -13,9 +12,9 @@ const SOURCE: &str = "bluepencil";
 fn range(doc: &Document, span: Span) -> Range {
     fn position(doc: &Document, offset: usize) -> Position {
         let offset = offset.min(doc.source.len());
-        let line_start = doc.source[..offset].rfind('\n').map_or(0, |index| index + 1);
-        let line = (doc.position(offset).line - 1) as u32;
-        let character = doc.source[line_start..offset].encode_utf16().count() as u32;
+        let p = doc.utf16_position(offset);
+        let line = (p.line - 1) as u32;
+        let character = (p.column - 1) as u32;
         Position { line, character }
     }
     Range { start: position(doc, span.start), end: position(doc, span.end) }
@@ -38,33 +37,15 @@ pub fn finding_to_diagnostic(doc: &Document, finding: &Finding) -> Diagnostic {
     }
 }
 
-pub fn findings_to_diagnostics(doc: &Document, findings: &[Finding]) -> Vec<Diagnostic> {
-    findings.iter().map(|f| finding_to_diagnostic(doc, f)).collect()
-}
-
-/// Maps one echo (a content word reappearing within a window of its previous
-/// use) to a diagnostic on the *second* occurrence, with the first occurrence
-/// linked as related information so the client can jump to it.
-pub fn echo_to_diagnostic(doc: &Document, uri: &Url, echo: &Echo) -> Diagnostic {
-    let first_range = range(doc, echo.first);
-    Diagnostic {
-        range: range(doc, echo.second),
-        severity: Some(DiagnosticSeverity::INFORMATION),
-        code: Some(NumberOrString::String("echo".to_string())),
-        code_description: None,
-        source: Some(SOURCE.to_string()),
-        message: format!("echo: \"{}\" repeated within {} words", echo.word, echo.distance),
-        related_information: Some(vec![DiagnosticRelatedInformation {
-            location: Location { uri: uri.clone(), range: first_range },
-            message: format!("previous use of \"{}\"", echo.word),
-        }]),
-        tags: None,
-        data: None,
+pub fn tracked_to_diagnostic(doc: &Document, uri: &Url, tracked: &bluepencil::engine::TrackedFinding) -> Diagnostic {
+    let mut diagnostic = finding_to_diagnostic(doc, &tracked.finding);
+    if let Some(span) = tracked.related {
+        diagnostic.related_information = Some(vec![DiagnosticRelatedInformation {
+            location: Location { uri: uri.clone(), range: range(doc, span) },
+            message: format!("previous use: {}", doc.text(span)),
+        }]);
     }
-}
-
-pub fn echoes_to_diagnostics(doc: &Document, uri: &Url, echoes: &[Echo]) -> Vec<Diagnostic> {
-    echoes.iter().map(|e| echo_to_diagnostic(doc, uri, e)).collect()
+    diagnostic
 }
 
 #[cfg(test)]

@@ -90,7 +90,7 @@ pub fn measure(ctx: &Context, docs: &[Document], name: &str) -> Metrics {
         repeated_starter_runs: 0,
         monotonous_runs: 0,
         long_sentences: 0,
-        top_words: frequency::frequency(docs, lex, false, 3).into_iter().take(15).collect(),
+        top_words: frequency::top(docs, lex, false, 3, 15),
         top_repeats: Vec::new(),
         top_starters: Vec::new(),
     };
@@ -104,13 +104,18 @@ pub fn measure(ctx: &Context, docs: &[Document], name: &str) -> Metrics {
         lengths.extend(d.sentences().map(|s| s.words.len()));
         m.echoes +=
             echoes::echoes(d, lex, cfg.echoes.window, cfg.echoes.min_length, &ignore, cfg.echoes.include_names).len();
-        m.adverbs += adverbs::find(d, lex).len();
-        m.filter += filter_words::find(d, lex).len();
-        m.hedges += hedges::find(d, lex).len();
-        m.cliches += cliches::find(d, lex).len();
-        m.tics += tics::find(d, lex).len();
-        m.passive += passive::find(d, lex).len();
-        m.nominal += nominalization::find(d, lex).len();
+        let style = bluepencil::analysis::style::counts(&bluepencil::analysis::style::find(
+            d,
+            lex,
+            &bluepencil::analysis::style::LOCAL_DIAGNOSTICS,
+        ));
+        m.adverbs += style[0];
+        m.filter += style[1];
+        m.hedges += style[2];
+        m.cliches += style[3];
+        m.tics += style[4];
+        m.passive += style[5];
+        m.nominal += style[6];
         let st = starters::starters(d, cfg.starters.run);
         m.repeated_starter_runs += st.findings.len();
         for (w, n) in st.sentence {

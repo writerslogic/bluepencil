@@ -1,6 +1,7 @@
 import * as cp from "node:child_process";
 import * as vscode from "vscode";
-import { analyze_full } from "../engine/bluepencil_web";
+import { Worker } from "node:worker_threads";
+import { join } from "node:path";
 import {
     CloseAction,
     ErrorAction,
@@ -19,6 +20,35 @@ let output: vscode.OutputChannel;
 let diagnostics: vscode.DiagnosticCollection;
 let lspUnavailableWarned = false;
 const pending = new Map<string, NodeJS.Timeout>();
+interface BundledSession {
+    worker: Worker;
+    version: number;
+    generation: number;
+    reports: Map<number, { resolve: (analysis: BundledAnalysis) => void; reject: (error: Error) => void }>;
+}
+const sessions = new Map<string, BundledSession>();
+let nextReport = 0;
+
+function closeSession(key: string): void {
+    const session = sessions.get(key);
+    if (!session) return;
+    sessions.delete(key);
+    diagnostics.delete(vscode.Uri.parse(key));
+    for (const report of session.reports.values()) report.reject(new Error("Analysis session closed."));
+    session.reports.clear();
+    void session.worker.terminate();
+}
+
+function viewportFor(doc: vscode.TextDocument): { from: number; to: number } {
+    const last = doc.lineAt(doc.lineCount-1);
+    const length = doc.offsetAt(last.range.end);
+    const editor = vscode.window.visibleTextEditors.find(editor => editor.document.uri.toString() === doc.uri.toString());
+    if (!editor || !editor.visibleRanges.length) return { from: 0, to: Math.min(5000, length) };
+    return {
+        from: Math.max(0, doc.offsetAt(editor.visibleRanges[0].start)-500),
+        to: Math.min(length, doc.offsetAt(editor.visibleRanges[editor.visibleRanges.length-1].end)+500),
+    };
+}
 
 interface BundledFinding {
     rule: string;
@@ -72,9 +102,22 @@ export function activate(context: vscode.ExtensionContext): void {
         }),
     );
 
-    context.subscriptions.push(vscode.workspace.onDidChangeTextDocument(({ document }) => {
+    context.subscriptions.push(vscode.workspace.onDidChangeTextDocument(({ document, contentChanges }) => {
         if (!isSupportedDocument(document) || isLspRunning()) return;
         const key = document.uri.toString();
+        if (!vscode.workspace.getConfiguration("bluepencil", document.uri).get<boolean>("cli.enable", false)) {
+            const session = sessions.get(key);
+            diagnostics.delete(document.uri);
+            if (session) {
+                session.version = document.version;
+                session.worker.postMessage({ type: "edit", generation: ++session.generation, version: document.version, viewport: viewportFor(document),
+                    changes: [...contentChanges].sort((a,b) => b.rangeOffset-a.rangeOffset).map(change => ({
+                        from: change.rangeOffset, to: change.rangeOffset+change.rangeLength, text: change.text,
+                    })),
+                });
+            } else runBundledCheck(document);
+            return;
+        }
         const previous = pending.get(key);
         if (previous) clearTimeout(previous);
         pending.set(key, setTimeout(() => {
@@ -84,26 +127,35 @@ export function activate(context: vscode.ExtensionContext): void {
     }));
 
     context.subscriptions.push(vscode.workspace.onDidOpenTextDocument((doc) => {
-        if (isSupportedDocument(doc) && !isLspRunning()) void runCheck(doc);
+        if (isSupportedDocument(doc) && !isLspRunning() && vscode.window.visibleTextEditors.some(editor => editor.document === doc)) void runCheck(doc);
     }));
 
     context.subscriptions.push(
         vscode.workspace.onDidCloseTextDocument((doc) => {
             diagnostics.delete(doc.uri);
             const key = doc.uri.toString();
+            closeSession(key);
             const timer = pending.get(key);
             if (timer) clearTimeout(timer);
             pending.delete(key);
         }),
     );
 
+    context.subscriptions.push(vscode.window.onDidChangeTextEditorVisibleRanges(({ textEditor }) => {
+        if (!isSupportedDocument(textEditor.document) || isLspRunning()) return;
+        if (!sessions.has(textEditor.document.uri.toString())) runBundledCheck(textEditor.document);
+        const session = sessions.get(textEditor.document.uri.toString());
+        session?.worker.postMessage({ type: "visible", viewport: viewportFor(textEditor.document) });
+    }));
+
     void startLanguageClient(context);
-    for (const doc of vscode.workspace.textDocuments) {
+    for (const { document: doc } of vscode.window.visibleTextEditors) {
         if (isSupportedDocument(doc)) void runCheck(doc);
     }
 }
 
 export async function deactivate(): Promise<void> {
+    for (const key of sessions.keys()) closeSession(key);
     if (client) {
         await client.stop();
         client = undefined;
@@ -159,6 +211,7 @@ async function startLanguageClient(context: vscode.ExtensionContext): Promise<vo
         await client.start();
         output.appendLine(`bluepencil-lsp started (${serverPath}).`);
         diagnostics.clear();
+        for (const key of sessions.keys()) closeSession(key);
         context.subscriptions.push({ dispose: () => void client?.stop() });
     } catch (err) {
         output.appendLine(`bluepencil-lsp failed to start: ${errorMessage(err)}`);
@@ -202,29 +255,66 @@ function inputFormat(doc: vscode.TextDocument): string {
     return "markdown";
 }
 
-function bundledAnalysis(doc: vscode.TextDocument): BundledAnalysis {
-    return JSON.parse(analyze_full(doc.getText(), inputFormat(doc))) as BundledAnalysis;
+function ensureSession(doc: vscode.TextDocument): BundledSession {
+    const key = doc.uri.toString();
+    const existing = sessions.get(key);
+    if (existing) return existing;
+    if (sessions.size >= 4) closeSession(sessions.keys().next().value!);
+    const session: BundledSession = {
+        worker: new Worker(join(__dirname, "analysis-worker.js")),
+        version: doc.version,
+        generation: 0,
+        reports: new Map(),
+    };
+    sessions.set(key, session);
+    session.worker.on("message", message => {
+        if (sessions.get(key) !== session) return;
+        if (message.type === "report" || message.id !== undefined) {
+            const request = session.reports.get(message.id);
+            if (request) {
+                session.reports.delete(message.id);
+                if (message.type === "error" || message.version !== doc.version || message.generation !== session.generation) request.reject(new Error(message.message || "Manuscript changed during the report."));
+                else request.resolve(message.analysis);
+            }
+        }
+        if (message.version !== doc.version || message.generation !== session.generation || isLspRunning()) return;
+        if (message.type === "findings") {
+            diagnostics.set(doc.uri, (message.findings as BundledFinding[]).map(finding => {
+                const diagnostic = new vscode.Diagnostic(
+                    new vscode.Range(doc.positionAt(finding.start), doc.positionAt(finding.end)),
+                    finding.message, vscode.DiagnosticSeverity.Information,
+                );
+                diagnostic.source = "bluepencil";
+                diagnostic.code = finding.rule;
+                return diagnostic;
+            }));
+        } else if (message.type === "error") {
+            diagnostics.delete(doc.uri);
+            output.appendLine(`bluepencil could not analyze ${doc.uri.fsPath}: ${message.message}`);
+            if (message.id === undefined) closeSession(key);
+        }
+    });
+    session.worker.on("error", error => {
+        if (sessions.get(key) !== session) return;
+        output.appendLine(`bluepencil worker failed: ${error.message}`);
+        diagnostics.delete(doc.uri);
+        closeSession(key);
+    });
+    session.worker.postMessage({ type: "initialize", generation: session.generation, text: doc.getText(), format: inputFormat(doc), version: doc.version, viewport: viewportFor(doc) });
+    return session;
 }
 
-function runBundledCheck(doc: vscode.TextDocument): void {
-    try {
-        const analysis = bundledAnalysis(doc);
-        diagnostics.set(doc.uri, analysis.findings.map((finding) => {
-            const diagnostic = new vscode.Diagnostic(
-                new vscode.Range(doc.positionAt(finding.start), doc.positionAt(finding.end)),
-                finding.message,
-                vscode.DiagnosticSeverity.Information,
-            );
-            diagnostic.source = "bluepencil";
-            diagnostic.code = finding.rule;
-            return diagnostic;
-        }));
-        if (analysis.truncated) output.appendLine(`${doc.uri.fsPath}: showing the first 150 observations.`);
-    } catch (error) {
-        diagnostics.delete(doc.uri);
-        output.appendLine(`bluepencil could not analyze ${doc.uri.fsPath}: ${errorMessage(error)}`);
-    }
+function bundledAnalysis(doc: vscode.TextDocument): Promise<BundledAnalysis> {
+    const session = ensureSession(doc);
+    if (session.reports.size >= 8) return Promise.reject(new Error("Too many pending reports."));
+    const id = ++nextReport;
+    return new Promise((resolve,reject) => {
+        session.reports.set(id,{ resolve,reject });
+        session.worker.postMessage({ type: "report",id });
+    });
 }
+
+function runBundledCheck(doc: vscode.TextDocument): void { ensureSession(doc); }
 
 async function runCheck(doc: vscode.TextDocument): Promise<void> {
     if (!isSupportedDocument(doc)) return;
@@ -326,7 +416,7 @@ async function runReportCommand(): Promise<void> {
     const config = vscode.workspace.getConfiguration("bluepencil", editor.document.uri);
     if (!config.get<boolean>("cli.enable", false)) {
         try {
-            const analysis = bundledAnalysis(editor.document);
+            const analysis = await bundledAnalysis(editor.document);
             output.clear();
             output.appendLine(`bluepencil · ${editor.document.uri.fsPath}`);
             output.appendLine(`${analysis.words} words · ${analysis.sentences} sentences · ${analysis.findings.length} observations`);

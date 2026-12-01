@@ -102,3 +102,41 @@ test('empty input is safe everywhere', { skip }, () => {
   assert.strictEqual(addon.analyzeDialogue('').attributions.length, 0);
   assert.strictEqual(addon.report('').counts.words, 0);
 });
+
+test('retained worker preserves revision, Unicode, cancellation, and local finding identities', async (t) => {
+  const source = '😀 She moved slowly.\n\nHe moved quietly.';
+  const session = new addon.AnalysisSession(source, 'plain', { diagnostics: ['adverbs'], depth: 'local' });
+  t.after(() => session.close());
+  function finalized(revision) {
+    return new Promise((resolve, reject) => {
+      const timeout = setTimeout(() => { session.off('delta', listener); reject(new Error('analysis did not finalize')); }, 5000);
+      const listener = delta => {
+        if (delta.revision !== revision || !delta.status.every(s => s.assessment === 'finalized')) return;
+        clearTimeout(timeout); session.off('delta', listener); resolve(delta);
+      };
+      session.on('delta', listener);
+    });
+  }
+  const initial = finalized(0);
+  await session.ready;
+  await initial;
+  const before = await session.currentFindings();
+  const retained = before.findings.find(f => f.finding.message === 'quietly').id;
+  assert.deepStrictEqual(await session.utf16Position(4), { line: 1, column: 3 });
+  assert.strictEqual(await session.byteOffset(1, 3), 4);
+  await assert.rejects(session.byteOffset(1, 2), /UTF-16/);
+  await session.cancel();
+  const at = Buffer.byteLength(source.slice(0, source.indexOf('slowly')));
+  const edit = await session.replace(at, at + 6, 'boldly');
+  assert.strictEqual(edit.revision, 1);
+  assert.ok(edit.removed.length > 0);
+  const paused = await session.currentFindings();
+  assert.ok(paused.status.some(s => s.assessment !== 'finalized'));
+  const resumed = finalized(1);
+  await session.resume();
+  await resumed;
+  const after = await session.currentFindings();
+  assert.strictEqual(after.revision, 1);
+  assert.ok(after.findings.some(f => f.finding.message === 'boldly'));
+  assert.strictEqual(after.findings.find(f => f.finding.message === 'quietly').id, retained);
+});

@@ -1,7 +1,7 @@
 use bluepencil::{Document, Format};
 
 fn words(text: &str) -> Vec<String> {
-    Document::parse("t", text, Format::Plain).words().map(|w| w.lower.clone()).collect()
+    Document::parse("t", text, Format::Plain).words().map(|w| w.lower.as_str().to_owned()).collect()
 }
 
 #[test]

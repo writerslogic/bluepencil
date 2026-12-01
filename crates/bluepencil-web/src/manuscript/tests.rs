@@ -3,7 +3,7 @@ use super::*;
 fn analyzed(source: &str, format: Format) -> BrowserManuscript {
     let mut manuscript = BrowserManuscript::new(source, format, BROWSER_INPUT_BYTES).unwrap();
     while !manuscript.is_finished() {
-        manuscript.advance();
+        manuscript.advance().unwrap();
     }
     manuscript
 }
@@ -13,7 +13,9 @@ fn has(manuscript: &BrowserManuscript, rule: &str) -> bool {
 }
 
 fn for_rule(manuscript: &BrowserManuscript, rule: &str) -> VisibleReview {
-    manuscript.visible(0, manuscript.source_index.length, &serde_json::to_string(&[rule]).unwrap()).unwrap()
+    manuscript
+        .visible(0, manuscript.engine.document().source_index().length, &serde_json::to_string(&[rule]).unwrap())
+        .unwrap()
 }
 
 fn selected_text(source: &str, finding: &FindingView) -> String {
@@ -35,12 +37,12 @@ fn browser_size_limit_accepts_the_boundary_and_rejects_one_byte_more() {
 fn results_require_all_stages_and_advancing_again_is_idempotent() {
     let mut manuscript = BrowserManuscript::new("She moved very slowly.", Format::Plain, BROWSER_INPUT_BYTES).unwrap();
     assert!(manuscript.summary().is_err());
-    assert!(manuscript.visible(0, 0, "[]").is_err());
-    for _ in BrowserManuscript::STAGES {
-        manuscript.advance();
+    assert!(!manuscript.visible(0, 0, "[]").unwrap().complete);
+    while !manuscript.is_finished() {
+        manuscript.advance().unwrap();
     }
     let total = manuscript.summary().unwrap().total_findings;
-    manuscript.advance();
+    manuscript.advance().unwrap();
     assert_eq!(manuscript.summary().unwrap().total_findings, total);
 }
 

@@ -8,7 +8,15 @@ pub fn split(text: &str, breaks: &[usize]) -> Vec<Paragraph> {
     let mut offset = 0;
     let flush = |cur: &mut Option<Span>, out: &mut Vec<Paragraph>| {
         if let Some(s) = cur.take() {
-            out.push(Paragraph { span: s, sentences: Vec::new(), section: None });
+            out.push(Paragraph {
+                id: 0,
+                fingerprint: 0,
+                metrics: Default::default(),
+                readability: Default::default(),
+                span: s,
+                sentences: Vec::new(),
+                section: None,
+            });
         }
     };
 
@@ -22,7 +30,7 @@ pub fn split(text: &str, breaks: &[usize]) -> Vec<Paragraph> {
         }
         let lead = start + (line.len() - line.trim_start().len());
         let tail = lead + trimmed.len();
-        if breaks.iter().any(|&b| b >= start && b <= lead) {
+        if breaks.get(breaks.partition_point(|&b| b < start)).is_some_and(|&b| b <= lead) {
             flush(&mut current, &mut out);
         }
         match current.as_mut() {

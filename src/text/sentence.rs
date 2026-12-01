@@ -21,6 +21,14 @@ fn is_opener(c: char) -> bool {
 /// capital, digit, or opening quote. Lowercase continuations (`"Why?" she asked.`) and
 /// abbreviations (`Mr.`, `U.S.`, initials) do not end a sentence.
 pub fn split(text: &str, para: Span) -> Vec<Sentence> {
+    split_cached(text, para, &mut Default::default())
+}
+
+pub(crate) fn split_cached<'a>(
+    text: &'a str,
+    para: Span,
+    cache: &mut std::collections::HashMap<&'a str, std::sync::Arc<String>>,
+) -> Vec<Sentence> {
     let s = para.slice(text);
     let chars: Vec<(usize, char)> = s.char_indices().collect();
     let mut bounds = Vec::new();
@@ -72,7 +80,7 @@ pub fn split(text: &str, para: Span) -> Vec<Sentence> {
             let piece = &s[a..b];
             let lead = piece.len() - piece.trim_start().len();
             let span = Span::new(para.start + a + lead, para.start + a + piece.trim_end().len());
-            let words = tokenize::words(text, span);
+            let words = tokenize::words_cached(text, span, cache);
             (!words.is_empty()).then_some(Sentence { span, words })
         })
         .collect()

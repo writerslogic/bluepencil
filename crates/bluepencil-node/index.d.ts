@@ -306,3 +306,6 @@ export interface WordCount {
   word: string
   count: number
 }
+
+export { AnalysisSession } from './session.js';
+export type { AnalysisConfig, AnalysisDelta, AnalysisSnapshot, Diagnostic, TrackedFinding } from './session.js';

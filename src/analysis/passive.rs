@@ -33,40 +33,51 @@ fn is_participle(word: &str, lex: &Lexicons) -> bool {
 /// Common participles used as state adjectives are skipped unless a `by` clause
 /// follows; the remaining ambiguity needs a part-of-speech tagger to resolve.
 pub fn find(doc: &Document, lex: &Lexicons) -> Vec<Finding> {
-    let mut findings = Vec::new();
-    for sentence in doc.sentences() {
-        let words = &sentence.words;
+    find_sentences(doc.sentences(), lex)
+}
+
+pub(crate) fn find_sentences<'a>(sentences: impl Iterator<Item = &'a crate::Sentence>, lex: &Lexicons) -> Vec<Finding> {
+    let mut out = Vec::new();
+    for sentence in sentences {
         let mut i = 0;
-        while i < words.len() {
-            if !BE_VERBS.contains(&words[i].lower.as_str()) {
+        while i < sentence.words.len() {
+            if let Some((finding, end)) = match_at(&sentence.words, i, lex) {
+                out.push(finding);
+                i = end;
+            } else {
                 i += 1;
-                continue;
             }
-            let mut j = i + 1;
-            if j < words.len() && words[j].lower.ends_with("ly") && !is_participle(&words[j].lower, lex) {
-                j += 1;
-            }
-            if j < words.len() && is_participle(&words[j].lower, lex) {
-                if ADJECTIVAL_PARTICIPLES.contains(&words[j].lower.as_str())
-                    && words.get(j + 1).is_none_or(|word| word.lower != "by")
-                {
-                    i += 1;
-                    continue;
-                }
-                let mut end = j;
-                if end + 1 < words.len() && words[end + 1].lower == "by" {
-                    end += 1;
-                }
-                findings.push(Finding {
-                    rule: "passive",
-                    message: words[i..=end].iter().map(|w| w.lower.as_str()).collect::<Vec<_>>().join(" "),
-                    span: Span::new(words[i].span.start, words[end].span.end),
-                });
-                i = end + 1;
-                continue;
-            }
-            i += 1;
         }
     }
-    findings
+    out
+}
+
+pub(crate) fn match_at(words: &[crate::Word], i: usize, lex: &Lexicons) -> Option<(Finding, usize)> {
+    if !BE_VERBS.contains(&words[i].lower.as_str()) {
+        return None;
+    }
+    let mut j = i + 1;
+    if j < words.len() && words[j].lower.ends_with("ly") && !is_participle(&words[j].lower, lex) {
+        j += 1;
+    }
+    if j >= words.len() || !is_participle(&words[j].lower, lex) {
+        return None;
+    }
+    if ADJECTIVAL_PARTICIPLES.contains(&words[j].lower.as_str())
+        && words.get(j + 1).is_none_or(|word| word.lower.as_str() != "by")
+    {
+        return None;
+    }
+    let mut end = j;
+    if words.get(end + 1).is_some_and(|w| w.lower.as_str() == "by") {
+        end += 1;
+    }
+    let mut message = String::new();
+    for (index, w) in words[i..=end].iter().enumerate() {
+        if index > 0 {
+            message.push(' ');
+        }
+        message.push_str(&w.lower);
+    }
+    Some((Finding { rule: "passive", message, span: Span::new(words[i].span.start, words[end].span.end) }, end + 1))
 }

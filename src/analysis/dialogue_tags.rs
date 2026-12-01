@@ -31,6 +31,13 @@ pub struct Attribution {
 /// cached Narrative Graph evidence; no local coreference or identity inference runs here.
 pub fn attributions(doc: &Document, lex: &Lexicons) -> Vec<Attribution> {
     let mut out = Vec::new();
+    #[cfg(feature = "graph")]
+    let speakers: std::collections::HashMap<Span, _> = doc
+        .graph
+        .iter()
+        .flat_map(|graph| &graph.dialogue.lines)
+        .flat_map(|line| line.spoken_spans.iter().map(move |&[a, b]| (Span::new(a, b), &line.speaker)))
+        .collect();
     for p in &doc.paragraphs {
         let first = doc.dialogue.partition_point(|dialogue| dialogue.start < p.span.start);
         let dialogue = doc.dialogue[first..].iter().take_while(|dialogue| dialogue.end <= p.span.end);
@@ -42,7 +49,11 @@ pub fn attributions(doc: &Document, lex: &Lexicons) -> Vec<Attribution> {
             #[allow(unused_mut)]
             let mut attribution = attribution_for(*dlg, &words, lex);
             #[cfg(feature = "graph")]
-            if let Some(graph) = &doc.graph {
+            if let Some(speaker) = speakers.get(dlg) {
+                attribution.speaker = (*speaker).clone();
+            } else if doc.format == crate::Format::Fountain
+                && let Some(graph) = &doc.graph
+            {
                 attribution.speaker = graph
                     .dialogue
                     .lines
@@ -57,8 +68,10 @@ pub fn attributions(doc: &Document, lex: &Lexicons) -> Vec<Attribution> {
 }
 
 fn attribution_for(dialogue: Span, words: &[&Word], lex: &Lexicons) -> Attribution {
-    let after: Vec<usize> = (0..words.len()).filter(|&i| words[i].span.start >= dialogue.end).collect();
-    let before: Vec<usize> = (0..words.len()).filter(|&i| words[i].span.end <= dialogue.start).rev().collect();
+    let after_start = words.partition_point(|w| w.span.start < dialogue.end);
+    let before_end = words.partition_point(|w| w.span.end <= dialogue.start);
+    let after: Vec<usize> = (after_start..words.len().min(after_start + WINDOW + 1)).collect();
+    let before: Vec<usize> = (before_end.saturating_sub(WINDOW + 1)..before_end).rev().collect();
 
     for candidates in [&after, &before] {
         for (rank, &i) in candidates.iter().take(WINDOW).enumerate() {

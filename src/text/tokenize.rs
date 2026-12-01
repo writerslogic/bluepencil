@@ -8,6 +8,14 @@ const HYPHENS: [&str; 3] = ["-", "\u{2010}", "\u{2011}"];
 
 /// Words within `span`, joining hyphenated compounds the way word processors count them.
 pub fn words(text: &str, span: Span) -> Vec<Word> {
+    words_cached(text, span, &mut Default::default())
+}
+
+pub(crate) fn words_cached<'a>(
+    text: &'a str,
+    span: Span,
+    cache: &mut std::collections::HashMap<&'a str, std::sync::Arc<String>>,
+) -> Vec<Word> {
     let slice = span.slice(text);
     let mut spans: Vec<Span> = Vec::new();
     for (i, w) in slice.unicode_word_indices() {
@@ -23,5 +31,11 @@ pub fn words(text: &str, span: Span) -> Vec<Word> {
         }
         spans.push(Span::new(start, end));
     }
-    spans.into_iter().map(|s| Word { span: s, lower: fold(s.slice(text)) }).collect()
+    spans
+        .into_iter()
+        .map(|s| {
+            let lower = cache.entry(s.slice(text)).or_insert_with(|| std::sync::Arc::new(fold(s.slice(text)))).clone();
+            Word { span: s, lower }
+        })
+        .collect()
 }
