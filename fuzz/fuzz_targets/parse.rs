@@ -1,6 +1,6 @@
 #![no_main]
 
-use bluepencil_core::{Document, Format};
+use bluepencil::{Document, Format};
 use libfuzzer_sys::fuzz_target;
 
 fuzz_target!(|data: &[u8]| {

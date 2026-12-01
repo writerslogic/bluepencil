@@ -9,3 +9,12 @@
 *.vsix
 /report.html
 .bluepencil-cache
+
+**/node_modules/
+*.node
+*.wasm
+*.tgz
+/crates/bluepencil-node/browser/
+/fuzz/target/
+/fuzz/artifacts/
+/fuzz/corpus/

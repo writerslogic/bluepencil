@@ -1,9 +1,9 @@
 {
-  "name": "bluepencil-node",
-  "version": "0.2.0",
+  "name": "bluepencil",
+  "version": "0.3.0",
   "license": "MIT OR Apache-2.0",
   "author": "David Condrey",
-  "description": "Prose analysis for writers: echoes, repeats, rhythm, dialogue, readability, and more. Native Node.js bindings for bluepencil-core.",
+  "description": "WritersLogic mechanical prose analysis, powered by Rust",
   "repository": {
     "type": "git",
     "url": "https://github.com/writerslogic/bluepencil",
@@ -27,14 +27,24 @@
   "exports": {
     ".": {
       "types": "./index.d.ts",
-      "default": "./index.js"
+      "import": "./index.mjs",
+      "require": "./index.js"
+    },
+    "./browser": {
+      "types": "./browser/bluepencil_web.d.ts",
+      "default": "./browser/bluepencil_web.js"
     }
   },
   "types": "index.d.ts",
   "files": [
     "index.js",
+    "index.mjs",
     "index.d.ts",
-    "README.md"
+    "*.node",
+    "README.md",
+    "LICENSE-MIT",
+    "LICENSE-APACHE",
+    "browser/**"
   ],
   "napi": {
     "binaryName": "bluepencil",
@@ -47,16 +57,13 @@
     ]
   },
   "scripts": {
-    "build": "napi build --platform --release",
-    "build:debug": "napi build --platform",
-    "prepublishOnly": "napi prepublish -t npm --no-gh-release",
-    "artifacts": "napi artifacts",
-    "version": "napi version",
+    "build": "napi build --platform --release --no-js && node generate-entry.mjs",
+    "build:debug": "napi build --platform --no-js && node generate-entry.mjs",
     "test": "node --test tests/api.test.cjs",
     "test:types": "tsc --noEmit --strict --target es2022 --module nodenext --moduleResolution nodenext --types node tests/types.test.mts"
   },
   "devDependencies": {
-    "@napi-rs/cli": "^3",
+    "@napi-rs/cli": "3.2.0",
     "@types/node": "^26",
     "typescript": "^7"
   },

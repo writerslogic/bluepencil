@@ -8,14 +8,14 @@
 //! not consulted: defaults match `bluepencil init`, and each option can be
 //! overridden per call.
 
-use bluepencil_core::analysis::dialogue_tags::{self, TagKind};
-use bluepencil_core::analysis::{
+use bluepencil::analysis::dialogue_tags::{self, TagKind};
+use bluepencil::analysis::{
     adverbs, arc, cliches, counts, dialogue, diversity, echoes, filter_words, frequency, hedges, nominalization,
     overuse, passive, readability, repetition, rhythm, starters, tics,
 };
-use bluepencil_core::lexicon::WordSet;
-use bluepencil_core::stats::{Summary, per_thousand};
-use bluepencil_core::{Document, Finding, Format, Lexicons, Span};
+use bluepencil::lexicon::WordSet;
+use bluepencil::stats::{Summary, per_thousand};
+use bluepencil::{Document, Finding, Format, Lexicons, Span};
 use napi_derive::napi;
 
 const EXCERPT_CHARS: usize = 80;
@@ -168,7 +168,7 @@ fn distribution(s: &Summary) -> Distribution {
     Distribution { count: u(s.count), mean: s.mean, median: s.median, stdev: s.stdev, min: u(s.min), max: u(s.max) }
 }
 
-fn readability_of(r: &bluepencil_core::stats::readability::Readability) -> Readability {
+fn readability_of(r: &bluepencil::stats::readability::Readability) -> Readability {
     Readability {
         flesch_reading_ease: r.flesch_reading_ease,
         flesch_kincaid_grade: r.flesch_kincaid_grade,

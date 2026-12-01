@@ -10,8 +10,8 @@ cargo-fuzz = true
 [dependencies]
 libfuzzer-sys = "0.4"
 
-[dependencies.bluepencil-core]
-path = "../crates/bluepencil-core"
+[dependencies.bluepencil]
+path = ".."
 
 [[bin]]
 name = "parse"
@@ -19,3 +19,4 @@ path = "fuzz_targets/parse.rs"
 test = false
 doc = false
 bench = false
+default-features = false

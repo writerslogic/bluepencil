@@ -3,12 +3,12 @@ mod chart;
 use chart::{Chart, ChartData};
 use std::collections::{BTreeMap, HashSet};
 
-use bluepencil_core::analysis::{
+use bluepencil::analysis::{
     adverbs, cliches, counts::Counts, dialogue_tags, echoes, filter_words, hedges, nominalization, passive, pov,
     repetition, rhythm, starters, tense,
 };
-use bluepencil_core::lexicon::WordSet;
-use bluepencil_core::{Document, Finding, Format, Lexicons, Span};
+use bluepencil::lexicon::WordSet;
+use bluepencil::{Document, Finding, Format, Lexicons, Span};
 use serde::Serialize;
 
 pub const BROWSER_INPUT_BYTES: usize = 16 * 1024 * 1024;

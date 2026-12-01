@@ -4,13 +4,8 @@
 const test = require('node:test');
 const assert = require('node:assert');
 
-let addon;
-try {
-  addon = require('../index.js');
-} catch {
-  addon = null;
-}
-const skip = !addon && 'native addon not built -- run `npm run build:debug` first';
+const addon = process.env.BLUEPENCIL_PACKAGE ? require(process.env.BLUEPENCIL_PACKAGE) : require('../index.js');
+const skip = false;
 
 const prose =
   '# One\n\n' +

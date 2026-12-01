@@ -4,6 +4,16 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Breaking consolidation (0.3.0)
+
+- One public Rust library/CLI package, `bluepencil`; private Node and WASM build adapters.
+- One npm tarball with all five native targets, ESM/CommonJS declarations and browser WASM.
+- Optional published Narrative Graph 0.3.1 extraction with reusable precomputed evidence.
+- Remove developmental `facts`, `voice`, and `scenes`; gate line-editing provider notes behind `explain`.
+- Minimal library consumers use `default-features = false`; LSP uses the `lsp` feature.
+- Consolidated command documentation and release instructions. Legacy registry artifacts are not retired here.
+
+
 ### Added
 
 - A manuscript-sized browser editor with inline highlights, type switches, explanations above the text, and findings that follow the visible passage.

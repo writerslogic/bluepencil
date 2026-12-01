@@ -4,7 +4,7 @@ on:
   schedule:
     - cron: "0 7 * * 1"
   push:
-    paths: ["fuzz/**", "crates/bluepencil-core/src/parse/**"]
+    paths: ["fuzz/**", "src/parse/**"]
 
 permissions:
   contents: read

@@ -1,6 +1,6 @@
 [package]
 name = "bluepencil-node"
-description = "Node.js bindings (napi-rs) for bluepencil-core, published to npm as `bluepencil-node`"
+description = "Private native addon build adapter for the unified bluepencil npm package"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -8,14 +8,14 @@ license.workspace = true
 repository.workspace = true
 homepage.workspace = true
 authors.workspace = true
-# Distributed through npm as prebuilt per-platform packages, never through crates.io.
+# cdylib build adapter; distributed inside the single npm tarball.
 publish = false
 
 [lib]
 crate-type = ["cdylib"]
 
 [dependencies]
-bluepencil-core.workspace = true
+bluepencil = { workspace = true, features = ["graph"] }
 napi = { version = "3.12", default-features = false, features = ["napi4"] }
 napi-derive = "3.5"
 

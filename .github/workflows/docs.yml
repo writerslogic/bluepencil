@@ -3,7 +3,7 @@ name: Docs
 on:
   push:
     branches: [main]
-    paths: ["docs/**", "scripts/build-pages.sh", "crates/bluepencil-core/**", "crates/bluepencil-web/**", "Cargo.toml", "Cargo.lock"]
+    paths: ["docs/**", "scripts/build-pages.sh", "src/**", "data/**", "crates/bluepencil-web/**", "Cargo.toml", "Cargo.lock"]
   workflow_dispatch:
 
 permissions:

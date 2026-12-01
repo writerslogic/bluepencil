@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 use std::ops::Range;
 
-use bluepencil_core::{Document, Finding, Span};
+use bluepencil::{Document, Finding, Span};
 use serde::Serialize;
 
 use super::SourceIndex;

@@ -17,7 +17,7 @@ cargo install bluepencil
 ```sh
 git clone https://github.com/writerslogic/bluepencil
 cd bluepencil
-cargo install --path crates/bluepencil
+cargo install --path .
 ```
 
 ## Shell completions

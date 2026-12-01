@@ -17,7 +17,7 @@ demo:
     cd examples/novel && cargo run -q -p bluepencil -- report
 
 install:
-    cargo install --path crates/bluepencil
+    cargo install --path .
 
 docs:
     mdbook serve docs

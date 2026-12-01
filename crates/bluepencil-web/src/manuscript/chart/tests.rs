@@ -1,5 +1,5 @@
 use super::*;
-use bluepencil_core::{Format, Lexicons, analysis::filter_words};
+use bluepencil::{Format, Lexicons, analysis::filter_words};
 
 fn view(source: &str, scope: &str, detail: &str) -> Chart {
     let doc = Document::parse("test.md", source, Format::Markdown);
