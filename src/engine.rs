@@ -376,11 +376,11 @@ impl AnalysisEngine {
                 }
             }
             for p in &self.doc.paragraphs {
-                if let Some(cache) = self.local.get_mut(&p.id) {
-                    if cache.offset != p.span.start {
-                        relocated.push(Relocation { owner: p.id, from: cache.offset, to: p.span.start });
-                        cache.offset = p.span.start;
-                    }
+                if let Some(cache) = self.local.get_mut(&p.id)
+                    && cache.offset != p.span.start
+                {
+                    relocated.push(Relocation { owner: p.id, from: cache.offset, to: p.span.start });
+                    cache.offset = p.span.start;
                 }
             }
             self.invalidate_wider(&mut removed);

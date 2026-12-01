@@ -1,3 +1,6 @@
+use std::collections::{BTreeMap, HashMap};
+use std::sync::Arc;
+
 use schemars::JsonSchema;
 use serde::Serialize;
 
@@ -29,7 +32,7 @@ fn select_repeats(
     max: usize,
     min_count: usize,
     lex: &Lexicons,
-    mut grams: impl FnMut(usize) -> std::collections::HashMap<String, Vec<Span>>,
+    mut grams: impl FnMut(usize) -> HashMap<String, Vec<Span>>,
 ) -> Vec<Repeat> {
     let mut found: Vec<Repeat> = Vec::new();
     // Spans already claimed by a longer repeat (n descends from `max`), sorted by start.
@@ -72,17 +75,16 @@ fn is_covered(covered: &[Span], max_len: usize, s: Span) -> bool {
     covered[lo..hi].iter().any(|c| c.contains(s))
 }
 
+type PhraseOccurrences = HashMap<Arc<String>, BTreeMap<u64, Vec<Span>>>;
+
 /// Optional sentence-bounded n-gram occurrence index. Offsets are paragraph-relative,
 /// so moving a scene only changes the caller's paragraph origin table.
 #[derive(Default)]
 pub struct RepetitionIndex {
     min: usize,
     max: usize,
-    groups: std::collections::BTreeMap<
-        usize,
-        std::collections::HashMap<std::sync::Arc<String>, std::collections::BTreeMap<u64, Vec<Span>>>,
-    >,
-    owners: std::collections::HashMap<u64, Vec<(usize, std::sync::Arc<String>)>>,
+    groups: BTreeMap<usize, PhraseOccurrences>,
+    owners: HashMap<u64, Vec<(usize, Arc<String>)>>,
     bytes: usize,
 }
 
@@ -101,9 +103,7 @@ impl RepetitionIndex {
     }
     pub fn remove(&mut self, owner: u64) {
         if let Some(keys) = self.owners.remove(&owner) {
-            self.bytes = self
-                .bytes
-                .saturating_sub(keys.capacity() * std::mem::size_of::<(usize, std::sync::Arc<String>)>() + 64);
+            self.bytes = self.bytes.saturating_sub(keys.capacity() * std::mem::size_of::<(usize, Arc<String>)>() + 64);
             for (n, key) in keys {
                 let groups = self.groups.get_mut(&n).unwrap();
                 let occurrences = groups.get_mut(&key).unwrap();
@@ -129,7 +129,7 @@ impl RepetitionIndex {
                     Some((key, _)) => key.clone(),
                     None => {
                         self.bytes += phrase.capacity() + 128;
-                        let key = std::sync::Arc::new(phrase);
+                        let key = Arc::new(phrase);
                         groups.insert(key.clone(), Default::default());
                         key
                     }
@@ -143,11 +143,11 @@ impl RepetitionIndex {
                 keys.push((n, key));
             }
         }
-        self.bytes += keys.capacity() * std::mem::size_of::<(usize, std::sync::Arc<String>)>() + 64;
+        self.bytes += keys.capacity() * std::mem::size_of::<(usize, Arc<String>)>() + 64;
         self.owners.insert(paragraph.id, keys);
     }
     pub fn repeats(&self, doc: &Document, lex: &Lexicons, min_count: usize) -> Vec<Repeat> {
-        let origins: std::collections::HashMap<_, _> = doc.paragraphs.iter().map(|p| (p.id, p.span.start)).collect();
+        let origins: HashMap<_, _> = doc.paragraphs.iter().map(|p| (p.id, p.span.start)).collect();
         select_repeats(self.min, self.max, min_count, lex, |n| {
             self.groups
                 .get(&n)

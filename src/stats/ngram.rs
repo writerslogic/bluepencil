@@ -3,13 +3,15 @@ use crate::span::Span;
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 
+type NgramOccurrences<'a> = (&'a [Word], Vec<Span>);
+
 /// Rolling fingerprints select buckets; full token equality verifies every collision.
 /// Only distinct phrases allocate a string, regardless of occurrence count.
 pub fn collect<'a>(sentences: impl Iterator<Item = &'a [Word]>, n: usize) -> HashMap<String, Vec<Span>> {
     if n == 0 {
         return HashMap::new();
     }
-    let mut buckets: HashMap<u64, Vec<(&[Word], Vec<Span>)>> = HashMap::new();
+    let mut buckets: HashMap<u64, Vec<NgramOccurrences<'_>>> = HashMap::new();
     const BASE: u64 = 0x9e3779b185ebca87;
     let (mut power, mut base, mut exponent) = (1u64, BASE, n - 1);
     while exponent > 0 {

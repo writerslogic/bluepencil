@@ -311,7 +311,7 @@ impl Document {
         }
         for p in &mut paragraphs {
             let mut hasher = std::collections::hash_map::DefaultHasher::new();
-            p.span.slice(&prose).hash(&mut hasher);
+            p.span.slice(prose).hash(&mut hasher);
             p.fingerprint = hasher.finish();
             let old = previous.get_mut(&p.fingerprint).and_then(|candidates| {
                 let i = candidates.iter().position(|old| {
@@ -489,8 +489,8 @@ impl Document {
                 * (std::mem::size_of::<Arc<String>>() + std::mem::size_of::<VocabularyEntry>() + 1)
             + self
                 .vocabulary
-                .iter()
-                .map(|(_, v)| {
+                .values()
+                .map(|v| {
                     v.lower.capacity()
                         + std::mem::size_of::<String>()
                         + 2 * std::mem::size_of::<usize>()
