@@ -1,0 +1,83 @@
+[
+  {
+    "family": "imperative",
+    "cases": [
+      {"id": "edit-command", "text": "Report changes promptly.", "word": "changes", "replacement": null, "role": "imperative"},
+      {"id": "edit-statement", "text": "The report change promptly.", "word": "change", "replacement": "changes", "role": "finite"}
+    ]
+  },
+  {
+    "family": "governing-subject",
+    "cases": [
+      {"id": "intervening-adjunct", "text": "The keys, along with the map, was missing.", "word": "was", "replacement": "were", "subject": "keys"},
+      {"id": "singular-governor", "text": "The key, along with the maps, was missing.", "word": "was", "replacement": null, "subject": "key"}
+    ]
+  },
+  {
+    "family": "noun-verb",
+    "cases": [
+      {"id": "nominal-head", "text": "Her watch is broken.", "word": "watch", "replacement": null, "role": "noun"},
+      {"id": "verbal-head", "text": "She watch him.", "word": "watch", "replacement": "watches", "role": "finite"},
+      {"id": "lexical-prior-miss", "text": "The barn house them during the winter.", "word": "house", "replacement": "houses", "role": "finite"}
+    ]
+  },
+  {
+    "family": "indicative-irrealis",
+    "cases": [
+      {"id": "explicit-wish", "text": "I wish she were here.", "word": "were", "replacement": null, "role": "irrealis"},
+      {"id": "explicit-report", "text": "I know she were here.", "word": "were", "replacement": "was", "role": "finite"}
+    ]
+  },
+  {
+    "family": "author-preference",
+    "cases": [
+      {"id": "dialogue", "text": "“The doors is locked,” June said.", "word": "is", "replacement": null, "role": "protected-quotation"},
+      {"id": "dialogue-opt-in", "text": "“The doors is locked,” June said.", "word": "is", "replacement": "are", "role": "finite", "include_quotes": true},
+      {"id": "narration", "text": "The doors is locked.", "word": "is", "replacement": "are", "role": "finite"}
+    ]
+  },
+  {
+    "family": "finite-nonfinite",
+    "cases": [
+      {"id": "modal", "text": "She can sometimes help him.", "word": "help", "replacement": null, "role": "bare-complement"},
+      {"id": "infinitive", "text": "She promised to help him.", "word": "help", "replacement": null, "role": "infinitive"},
+      {"id": "finite", "text": "She sometimes help him.", "word": "help", "replacement": "helps", "role": "finite"}
+    ]
+  },
+  {
+    "family": "inversion",
+    "cases": [
+      {"id": "inverted-error", "text": "Why is the doors locked?", "word": "is", "replacement": "are", "subject": "doors"},
+      {"id": "inverted-control", "text": "Why is the door locked?", "word": "is", "replacement": null, "subject": "door"}
+    ]
+  },
+  {
+    "family": "ambiguous-antecedent",
+    "cases": [
+      {"id": "relative-conflict", "text": "The photo of the students who works here was blurred.", "word": "works", "replacement": null},
+      {"id": "relative-unique", "text": "The students who works here brought it.", "word": "works", "replacement": "work", "subject": "students"}
+    ]
+  }
+,
+  {
+    "family": "parenthetical-boundary",
+    "cases": [
+      {"id": "parenthetical-error", "text": "The locks (three spares) was rusted.", "word": "was", "replacement": "were", "subject": "locks"},
+      {"id": "parenthetical-control", "text": "The lock (three spares) was rusted.", "word": "was", "replacement": null, "subject": "lock"}
+    ]
+  },
+  {
+    "family": "existential-inversion",
+    "cases": [
+      {"id": "existential-error", "text": "Is there several mistakes here?", "word": "Is", "replacement": "Are", "subject": "mistakes"},
+      {"id": "existential-control", "text": "Is there a mistake here?", "word": "Is", "replacement": null, "subject": "mistake"}
+    ]
+  },
+  {
+    "family": "unmarked-relative",
+    "cases": [
+      {"id": "unmarked-error", "text": "The book she have is new.", "word": "have", "replacement": "has", "subject": "she"},
+      {"id": "unmarked-control", "text": "The book they have is new.", "word": "have", "replacement": null, "subject": "they"}
+    ]
+  }
+]

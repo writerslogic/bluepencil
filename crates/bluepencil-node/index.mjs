@@ -1,0 +1,12 @@
+import binding from './index.js';
+export default binding;
+export const AnalysisSession = binding.AnalysisSession;
+export const NativeAnalysisSession = binding.NativeAnalysisSession;
+export const analyzeDialogue = binding.analyzeDialogue;
+export const analyzeRhythm = binding.analyzeRhythm;
+export const checkStyle = binding.checkStyle;
+export const findEchoes = binding.findEchoes;
+export const findRepeats = binding.findRepeats;
+export const report = binding.report;
+export const sectionArc = binding.sectionArc;
+export const sentenceStarters = binding.sentenceStarters;

@@ -1,6 +1,7 @@
 export const MAX_INPUT_BYTES = 16 * 1024 * 1024;
 
 export const rules = {
+  "subject-verb-agreement": { label: "Subject–verb agreement", plural: "Agreement", why: "The verb form can be adjusted to agree with its subject." },
   "repeated-phrase": { label: "Repeated phrase", plural: "Repeated phrases", why: "A phrase of four to six words appears at least three times. Check whether it is a deliberate refrain or a habit." },
   "repeated-starter": { label: "Repeated opening", plural: "Repeated openings", why: "Several narration sentences begin the same way. Repetition can create emphasis; keep it when the rhythm is intentional." },
   echo: { label: "Word echo", plural: "Word echoes", why: "A content word returns within 50 words. Names and common function words are excluded; close repetition can still be intentional." },
@@ -19,6 +20,7 @@ export const rules = {
 };
 
 export const groups = [
+  { id: "grammar", label: "Grammar", color: "#a1d5cd", rules: ["subject-verb-agreement"] },
   { id: "repetition", label: "Repetition", color: "#9bbfff", rules: ["echo", "repeated-phrase", "repeated-starter"] },
   { id: "style", label: "Style", color: "#e2ba75", rules: ["nominal", "cliche", "passive", "filter", "hedge", "adverb"] },
   { id: "rhythm", label: "Rhythm", color: "#7dcfb2", rules: ["long-sentence", "monotony"] },

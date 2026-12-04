@@ -1,0 +1,1676 @@
+//! Retained, revisioned analysis. Work is resumed by the caller between editing events.
+use crate::analysis::{self, agreement, dialogue_tags, drift, echoes, repetition, rhythm, starters};
+use crate::{Document, Finding, Format, Lexicons, Span};
+pub use agreement::{
+    AgreementController, AgreementExplanation, AgreementNumber, AgreementOutcome, AgreementPerson, AgreementReading,
+    AgreementRelation, AgreementRole, AgreementStrategy,
+};
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, HashSet, VecDeque};
+use std::ops::Range;
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, Ordering},
+};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Diagnostic {
+    Adverbs,
+    Filter,
+    Hedges,
+    Cliches,
+    Tics,
+    Passive,
+    Nominalizations,
+    Rhythm,
+    Starters,
+    Echoes,
+    Repetition,
+    Tense,
+    Pov,
+    DialogueTags,
+    /// Finite English subject–verb agreement with a single-span replacement.
+    Agreement,
+}
+impl Diagnostic {
+    pub const ALL: [Self; 15] = [
+        Self::Adverbs,
+        Self::Filter,
+        Self::Hedges,
+        Self::Cliches,
+        Self::Tics,
+        Self::Passive,
+        Self::Nominalizations,
+        Self::Rhythm,
+        Self::Starters,
+        Self::Echoes,
+        Self::Repetition,
+        Self::Tense,
+        Self::Pov,
+        Self::DialogueTags,
+        Self::Agreement,
+    ];
+    fn bit(self) -> u16 {
+        1 << self as u8
+    }
+    fn local(self) -> bool {
+        self.bit() & LOCAL_MASK != 0
+    }
+    fn depth(self) -> Depth {
+        if self.local() {
+            Depth::Local
+        } else if matches!(self, Self::Repetition | Self::Tense | Self::Pov) {
+            Depth::Global
+        } else {
+            Depth::Contextual
+        }
+    }
+    fn needs_evidence(self, config: &AnalysisConfig) -> bool {
+        matches!(self, Self::Tense | Self::Pov | Self::DialogueTags) || self == Self::Echoes && !config.include_names
+    }
+}
+
+const STYLE_MASK: u16 = (1 << Diagnostic::Rhythm as u8) - 1;
+const AGREEMENT_MASK: u16 = 1 << Diagnostic::Agreement as u8;
+const LOCAL_MASK: u16 = STYLE_MASK | AGREEMENT_MASK;
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Depth {
+    Immediate,
+    Local,
+    Contextual,
+    #[default]
+    Global,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AnalysisConfig {
+    pub diagnostics: Vec<Diagnostic>,
+    pub depth: Depth,
+    pub visible: Option<Span>,
+    pub echo_window: usize,
+    pub echo_min_length: usize,
+    pub include_names: bool,
+    pub repeat_min: usize,
+    pub repeat_max: usize,
+    pub repeat_count: usize,
+    pub long_sentence: usize,
+    pub rhythm_run: usize,
+    pub rhythm_tolerance: usize,
+    pub starter_run: usize,
+    pub drift_run: usize,
+    pub min_drift_sentences: usize,
+    pub min_dominance_percent: usize,
+    /// Assess agreement inside dialogue and quotations when the author requests it.
+    pub agreement_in_quotes: bool,
+    /// Chooses how agreement readings and possible repairs are scored.
+    pub agreement_strategy: AgreementStrategy,
+    /// Minimum score advantage required to propose an agreement repair.
+    pub agreement_min_margin: u8,
+    /// Invoke Narrative Graph only in a deferred work unit when evidence is needed.
+    pub extract_evidence: bool,
+    /// Admission limit for source bytes, independent of the retained-state budget.
+    pub max_source_bytes: usize,
+    /// Stops scheduling additional work when estimated retained buffers exceed this limit.
+    pub memory_budget_bytes: usize,
+}
+impl Default for AnalysisConfig {
+    fn default() -> Self {
+        Self {
+            diagnostics: Diagnostic::ALL.to_vec(),
+            depth: Depth::Global,
+            visible: None,
+            echo_window: 50,
+            echo_min_length: 4,
+            include_names: false,
+            repeat_min: 4,
+            repeat_max: 6,
+            repeat_count: 3,
+            long_sentence: 40,
+            rhythm_run: 4,
+            rhythm_tolerance: 3,
+            starter_run: 3,
+            drift_run: 3,
+            min_drift_sentences: 0,
+            min_dominance_percent: 0,
+            agreement_in_quotes: false,
+            agreement_strategy: AgreementStrategy::default(),
+            agreement_min_margin: 6,
+            extract_evidence: true,
+            max_source_bytes: 128 * 1024 * 1024,
+            memory_budget_bytes: 512 * 1024 * 1024,
+        }
+    }
+}
+impl AnalysisConfig {
+    pub fn validate(&self) -> Result<(), &'static str> {
+        if !(1..=32).contains(&self.agreement_min_margin) {
+            return Err("agreement minimum margin must be between 1 and 32");
+        }
+        if self.repeat_min == 0
+            || self.repeat_max < self.repeat_min
+            || self.repeat_max > 32
+            || self.repeat_count < 2
+            || self.rhythm_run == 0
+            || self.starter_run == 0
+            || self.drift_run == 0
+            || self.min_dominance_percent > 100
+        {
+            return Err("invalid repetition or run bounds");
+        }
+        Ok(())
+    }
+    fn mask(&self) -> u16 {
+        self.diagnostics.iter().fold(0, |m, d| m | d.bit())
+    }
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct CancellationToken(Arc<AtomicBool>);
+impl CancellationToken {
+    pub fn cancel(&self) {
+        self.0.store(true, Ordering::Release);
+    }
+    pub fn is_cancelled(&self) -> bool {
+        self.0.load(Ordering::Acquire)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Assessment {
+    Unassessed,
+    Incomplete,
+    Finalized,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct RuleStatus {
+    pub diagnostic: Diagnostic,
+    pub assessment: Assessment,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct TrackedFinding {
+    pub id: u64,
+    /// Stable paragraph ID; zero denotes a finding that is not tracked by paragraph.
+    pub owner: u64,
+    pub finding: Finding,
+    pub related: Option<Span>,
+    /// In the finding's revision, replace exactly `finding.span` with this text.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub replacement: Option<String>,
+}
+
+/// Borrowed finding text with absolute ranges in the current revision.
+#[derive(Clone, Copy)]
+pub struct FindingRef<'a> {
+    pub id: u64,
+    pub owner: u64,
+    pub rule: &'static str,
+    pub message: &'a str,
+    pub span: Span,
+    pub related: Option<Span>,
+    pub replacement: Option<&'a str>,
+}
+
+impl FindingRef<'_> {
+    fn tracked(self) -> TrackedFinding {
+        TrackedFinding {
+            id: self.id,
+            owner: self.owner,
+            related: self.related,
+            replacement: self.replacement.map(str::to_owned),
+            finding: Finding { rule: self.rule, message: self.message.to_owned(), span: self.span },
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Relocation {
+    pub owner: u64,
+    pub from: usize,
+    pub to: usize,
+}
+
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct WorkCounters {
+    pub retokenized_words: usize,
+    pub rescanned_bytes: usize,
+    pub reused_paragraphs: usize,
+    pub local_paragraphs: usize,
+    pub contextual_passes: usize,
+    pub global_passes: usize,
+    pub echo_paragraphs: usize,
+    pub ngram_paragraphs: usize,
+    pub repetition_selections_reused: usize,
+    pub evidence_extractions: usize,
+    pub agreement_words: usize,
+    pub agreement_candidates: usize,
+    pub agreement_abstained: usize,
+    pub agreement_model_calls: usize,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct AnalysisDelta {
+    pub revision: u64,
+    pub sequence: u64,
+    pub added: Vec<TrackedFinding>,
+    pub removed: Vec<u64>,
+    /// Translate existing finding spans and related spans for this owner by to-from.
+    pub relocated: Vec<Relocation>,
+    pub status: Vec<RuleStatus>,
+    pub pending: usize,
+    pub cancelled: bool,
+    pub resource_limited: bool,
+    pub retained_bytes: usize,
+    pub work: WorkCounters,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct AnalysisSnapshot {
+    pub revision: u64,
+    pub sequence: u64,
+    pub findings: Vec<TrackedFinding>,
+    pub status: Vec<RuleStatus>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct AggregateMeasurements {
+    pub revision: u64,
+    pub sequence: u64,
+    pub counts: analysis::counts::Counts,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub readability: Option<crate::stats::readability::Readability>,
+}
+
+#[derive(Default)]
+struct LocalCache {
+    offset: usize,
+    assessed: u16,
+    findings: Vec<RelativeFinding>,
+    style: Option<StyleScan>,
+}
+
+struct RelativeFinding {
+    id: u64,
+    rule: &'static str,
+    message: Arc<str>,
+    span: Span,
+    related: Option<(isize, isize)>,
+    replacement: Option<Box<str>>,
+}
+impl RelativeFinding {
+    fn project(&self, owner: u64, offset: usize) -> FindingRef<'_> {
+        let span = Span::new(self.span.start + offset, self.span.end + offset);
+        let related = self
+            .related
+            .map(|(start, end)| Span::new(offset.wrapping_add_signed(start), offset.wrapping_add_signed(end)));
+        FindingRef {
+            id: self.id,
+            owner,
+            rule: self.rule,
+            message: &self.message,
+            span,
+            related,
+            replacement: self.replacement.as_deref(),
+        }
+    }
+}
+
+#[derive(Default)]
+struct StyleScan {
+    mask: u16,
+    sentence: usize,
+    word: usize,
+    next: [usize; 6],
+}
+
+struct RepeatBatch {
+    phrase: Arc<String>,
+    message: String,
+    occurrences: Vec<(u64, Span)>,
+    ordered: bool,
+}
+
+impl RepeatBatch {
+    fn retained_bytes(&self) -> usize {
+        size_of::<Self>() + self.message.capacity() + self.occurrences.capacity() * size_of::<(u64, Span)>()
+    }
+
+    fn visit<'a>(&'a self, visible: Option<Span>, visit: &mut impl FnMut(FindingRef<'a>)) {
+        let candidates = match visible {
+            Some(v) if self.ordered => {
+                let first = self.occurrences.partition_point(|(_, span)| span.end <= v.start);
+                let last = self.occurrences.partition_point(|(_, span)| span.start < v.end);
+                &self.occurrences[first.min(last)..last]
+            }
+            _ => self.occurrences.as_slice(),
+        };
+        for &(id, span) in candidates {
+            if visible.is_none_or(|v| overlaps(v, span)) {
+                visit(FindingRef {
+                    id,
+                    owner: 0,
+                    rule: "repeated-phrase",
+                    message: &self.message,
+                    span,
+                    related: None,
+                    replacement: None,
+                });
+            }
+        }
+    }
+}
+
+struct EchoScan {
+    window: echoes::EchoWindow,
+    output: Range<usize>,
+    paragraph: usize,
+    sentence: usize,
+    word: usize,
+}
+
+impl EchoScan {
+    fn new(doc: &Document, config: &AnalysisConfig, output: Range<usize>) -> Self {
+        let mut paragraph = output.start;
+        let mut sentence = 0;
+        let mut word = 0;
+        let mut remaining = config.echo_window;
+        while paragraph > 0 && remaining > 0 {
+            paragraph -= 1;
+            let seed = &doc.paragraphs[paragraph];
+            if remaining <= seed.word_count() {
+                for (index, s) in seed.sentences.iter().enumerate().rev() {
+                    if remaining <= s.words.len() {
+                        sentence = index;
+                        word = s.words.len() - remaining;
+                        break;
+                    }
+                    remaining -= s.words.len();
+                }
+                break;
+            }
+            remaining -= seed.word_count();
+        }
+        Self {
+            window: echoes::EchoWindow::new(config.echo_window, config.echo_min_length, config.include_names),
+            output,
+            paragraph,
+            sentence,
+            word,
+        }
+    }
+}
+
+enum ContextRule {
+    Rhythm(rhythm::RhythmStream),
+    Starters(starters::StarterStream),
+    DialogueTags,
+    Drift(drift::DriftStream),
+}
+
+struct ContextScan {
+    rule: ContextRule,
+    paragraph: usize,
+    sentence: usize,
+}
+
+impl ContextScan {
+    fn new(diagnostic: Diagnostic, config: &AnalysisConfig) -> Self {
+        let rule = match diagnostic {
+            Diagnostic::Rhythm => ContextRule::Rhythm(rhythm::RhythmStream::new(
+                config.rhythm_run,
+                config.rhythm_tolerance,
+                config.long_sentence,
+            )),
+            Diagnostic::Starters => ContextRule::Starters(starters::StarterStream::new(config.starter_run)),
+            Diagnostic::DialogueTags => ContextRule::DialogueTags,
+            Diagnostic::Tense | Diagnostic::Pov => ContextRule::Drift(drift::DriftStream::new(
+                if diagnostic == Diagnostic::Tense { drift::Signal::Tense } else { drift::Signal::Person },
+                config.drift_run,
+                config.min_drift_sentences,
+                config.min_dominance_percent,
+            )),
+            _ => unreachable!("unhandled contextual diagnostic"),
+        };
+        Self { rule, paragraph: 0, sentence: 0 }
+    }
+
+    fn advance(&mut self, doc: &Document, lex: &Lexicons, out: &mut Vec<Finding>) -> bool {
+        if let ContextRule::Drift(stream) = &mut self.rule {
+            return stream.advance(doc, WORDS_PER_JOB, out);
+        }
+        for _ in 0..WORDS_PER_JOB {
+            if let ContextRule::DialogueTags = self.rule {
+                let Some(&span) = doc.dialogue.get(self.sentence) else { return true };
+                self.sentence += 1;
+                if let Some(attribution) = dialogue_tags::nearby(doc, span, lex)
+                    && let Some(tag) = attribution.tag
+                {
+                    if attribution.kind == Some(dialogue_tags::TagKind::Showy) {
+                        out.push(Finding {
+                            rule: "dialogue-tag",
+                            message: format!("\"{}\" is an expressive dialogue tag", doc.text(tag)),
+                            span: tag,
+                        });
+                    }
+                    if attribution.adverb {
+                        out.push(Finding {
+                            rule: "adverbial-tag",
+                            message: format!("\"{}\" is modified by an adverb", doc.text(tag)),
+                            span: tag,
+                        });
+                    }
+                }
+                continue;
+            }
+            let Some(p) = doc.paragraphs.get(self.paragraph) else {
+                match &mut self.rule {
+                    ContextRule::Rhythm(stream) => stream.finish(out),
+                    ContextRule::Starters(stream) => stream.finish(out),
+                    ContextRule::DialogueTags | ContextRule::Drift(_) => unreachable!("rule has its own cursor"),
+                }
+                return true;
+            };
+            match &mut self.rule {
+                ContextRule::Rhythm(stream) => {
+                    if !stream.observe(p, self.sentence, out) {
+                        continue;
+                    }
+                }
+                ContextRule::Starters(stream) => stream.observe(p, self.sentence, out),
+                ContextRule::DialogueTags | ContextRule::Drift(_) => unreachable!("rule has its own cursor"),
+            }
+            self.sentence += 1;
+            if self.sentence == p.sentences.len() {
+                self.paragraph += 1;
+                self.sentence = 0;
+            }
+        }
+        false
+    }
+
+    fn retained_bytes(&self) -> usize {
+        match &self.rule {
+            ContextRule::Rhythm(stream) => stream.retained_bytes(),
+            ContextRule::Drift(stream) => stream.retained_bytes(),
+            ContextRule::Starters(_) | ContextRule::DialogueTags => 0,
+        }
+    }
+}
+
+const WORDS_PER_JOB: usize = 512;
+
+#[derive(Debug, Clone, Copy)]
+enum Job {
+    Local(usize),
+    Echo,
+    RepetitionParagraph(usize),
+    ReleaseRepeats,
+    #[cfg(feature = "graph")]
+    ReleaseEvidence,
+    Evidence,
+    Wider(Diagnostic),
+}
+
+pub struct AnalysisEngine {
+    doc: Document,
+    lex: Arc<Lexicons>,
+    config: AnalysisConfig,
+    revision: u64,
+    sequence: u64,
+    next_finding: u64,
+    local: BTreeMap<u64, LocalCache>,
+    wider: BTreeMap<Diagnostic, Vec<TrackedFinding>>,
+    contextual: BTreeMap<Diagnostic, ContextScan>,
+    queue: VecDeque<Job>,
+    counters: WorkCounters,
+    assessed: [usize; Diagnostic::ALL.len()],
+    finding_bytes: usize,
+    messages: HashSet<Arc<str>>,
+    repetition: Option<repetition::RepetitionIndex>,
+    repeat_scan: Option<repetition::RepetitionScan>,
+    repeats: Vec<RepeatBatch>,
+    repeat_bytes: usize,
+    repeat_checking: bool,
+    retired_repeats: Vec<RepeatBatch>,
+    retired_repeat_bytes: usize,
+    finding_count: usize,
+    echo_scan: Option<EchoScan>,
+    echo_finalized: bool,
+    #[cfg(feature = "graph")]
+    echo_names: Option<std::collections::HashSet<String>>,
+    #[cfg(feature = "graph")]
+    retired_graph: Option<Arc<crate::narrative_graph::DocumentAnalysis>>,
+}
+
+impl AnalysisEngine {
+    pub fn new(
+        name: impl Into<String>,
+        source: impl Into<String>,
+        format: Format,
+        config: AnalysisConfig,
+        lex: impl Into<Arc<Lexicons>>,
+    ) -> Result<Self, &'static str> {
+        config.validate()?;
+        let source = source.into();
+        if source.len() > config.max_source_bytes {
+            return Err("source exceeds the configured byte limit");
+        }
+        let doc = Document::mechanical(name, source, format);
+        Self::from_document(doc, config, lex)
+    }
+
+    pub fn from_document(
+        doc: Document,
+        config: AnalysisConfig,
+        lex: impl Into<Arc<Lexicons>>,
+    ) -> Result<Self, &'static str> {
+        config.validate()?;
+        if doc.source.len() > config.max_source_bytes {
+            return Err("source exceeds the configured byte limit");
+        }
+        let counters = WorkCounters {
+            retokenized_words: doc.word_count(),
+            rescanned_bytes: doc.source.len(),
+            ..Default::default()
+        };
+        let mut engine = Self {
+            doc,
+            lex: lex.into(),
+            config,
+            revision: 0,
+            sequence: 0,
+            next_finding: 1,
+            local: BTreeMap::new(),
+            wider: BTreeMap::new(),
+            contextual: BTreeMap::new(),
+            queue: VecDeque::new(),
+            counters,
+            assessed: [0; Diagnostic::ALL.len()],
+            finding_bytes: 0,
+            messages: HashSet::new(),
+            repetition: None,
+            repeat_scan: None,
+            repeats: Vec::new(),
+            repeat_bytes: 0,
+            repeat_checking: false,
+            retired_repeats: Vec::new(),
+            retired_repeat_bytes: 0,
+            finding_count: 0,
+            echo_scan: None,
+            echo_finalized: false,
+            #[cfg(feature = "graph")]
+            echo_names: None,
+            #[cfg(feature = "graph")]
+            retired_graph: None,
+        };
+        engine.requeue();
+        Ok(engine)
+    }
+
+    pub fn document(&self) -> &Document {
+        &self.doc
+    }
+    pub fn revision(&self) -> u64 {
+        self.revision
+    }
+    pub fn config(&self) -> &AnalysisConfig {
+        &self.config
+    }
+    pub fn pending(&self) -> usize {
+        self.queue.len()
+    }
+    pub fn counters(&self) -> &WorkCounters {
+        &self.counters
+    }
+    pub fn finding_count(&self) -> usize {
+        self.finding_count
+    }
+    pub fn snapshot(&self, visible: Option<Span>) -> AnalysisSnapshot {
+        AnalysisSnapshot {
+            revision: self.revision,
+            sequence: self.sequence,
+            findings: self.findings(visible),
+            status: self.status(),
+        }
+    }
+    pub fn measurements(&self, readability: bool) -> AggregateMeasurements {
+        AggregateMeasurements {
+            revision: self.revision,
+            sequence: self.sequence,
+            counts: analysis::counts::Counts::of(&self.doc),
+            readability: readability.then(|| analysis::readability::document(&self.doc)),
+        }
+    }
+
+    /// An edit is accepted only against its exact base revision.
+    pub fn replace(&mut self, revision: u64, span: Span, replacement: &str) -> Result<AnalysisDelta, &'static str> {
+        if revision != self.revision {
+            return Err("edit revision is obsolete");
+        }
+        if span.start > span.end || span.end > self.doc.source.len() {
+            return Err("edit range is invalid");
+        }
+        if self.doc.source.len() - span.len() + replacement.len() > self.config.max_source_bytes {
+            return Err("source exceeds the configured byte limit");
+        }
+        if self.doc.source.get(span.start..span.end) == Some(replacement) {
+            return Ok(self.delta(Vec::new(), Vec::new(), Vec::new(), false, false));
+        }
+        let shifts_suffix = span.len() != replacement.len();
+        let had_pending = self.pending() != 0;
+        #[cfg(feature = "graph")]
+        let previous_names =
+            self.echo_finalized.then(|| self.doc.graph.as_ref().map(|_| self.doc.names.clone())).flatten();
+        #[cfg(not(feature = "graph"))]
+        let lose_evidence = false;
+        let change = self.doc.replace(span, replacement)?;
+        let mut removed = Vec::new();
+        let mut relocated = Vec::new();
+        if change.changed {
+            #[cfg(feature = "graph")]
+            let lose_evidence = previous_names.is_some()
+                && self.doc.graph.is_none()
+                && !self.config.include_names
+                && !self.config.extract_evidence;
+            #[cfg(feature = "graph")]
+            {
+                self.echo_names = previous_names.filter(|_| self.doc.graph.is_none() && !self.config.include_names);
+                if change.retired_graph.is_some() {
+                    self.retired_graph = change.retired_graph;
+                }
+            }
+            self.revision += 1;
+            self.counters.retokenized_words += change.retokenized_words;
+            self.counters.rescanned_bytes += change.rescanned_bytes;
+            self.counters.reused_paragraphs += change.reused;
+            if let Some(index) = &mut self.repetition
+                && !self.repeat_checking
+            {
+                index.reset_candidate_changes();
+            }
+            for id in change.removed {
+                if let Some(index) = &mut self.repetition {
+                    index.remove_at_threshold(id, self.config.repeat_count);
+                }
+                if let Some(cache) = self.local.remove(&id) {
+                    for d in Diagnostic::ALL.into_iter().filter(|d| d.local()) {
+                        self.assessed[d as usize] -= usize::from(cache.assessed & d.bit() != 0);
+                    }
+                    for finding in cache.findings {
+                        self.finding_bytes -= forget_local(&mut self.messages, &finding);
+                        removed.push(finding.id);
+                    }
+                }
+            }
+            let paragraphs = &self.doc.paragraphs;
+            let affected = change.region.clone().unwrap_or(0..paragraphs.len());
+            let mut requeue = change.region.clone();
+            if (!self.config.agreement_in_quotes || self.config.agreement_strategy != AgreementStrategy::Incumbent)
+                && self.local_mask() & AGREEMENT_MASK != 0
+            {
+                for id in change.quote_changed {
+                    if let Some(cache) = self.local.get_mut(&id) {
+                        invalidate_local(
+                            cache,
+                            AGREEMENT_MASK,
+                            &mut self.assessed,
+                            &mut self.messages,
+                            &mut self.finding_bytes,
+                            &mut removed,
+                        );
+                        if let Some(range) = &mut requeue {
+                            let index = self.doc.paragraph_index(id);
+                            range.start = range.start.min(index);
+                            range.end = range.end.max(index + 1);
+                        }
+                    }
+                }
+            }
+            let echo_active =
+                self.config.mask() & Diagnostic::Echoes.bit() != 0 && self.config.depth >= Depth::Contextual;
+            if self.echo_finalized || self.echo_scan.is_some() {
+                let mut echo_affected = affected.clone();
+                if change.region.is_some() {
+                    let first_inserted = change.inserted.first().copied().unwrap_or(u64::MAX);
+                    let mut dirty = paragraphs[affected.clone()]
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, p)| {
+                            p.id >= first_inserted
+                                || (p.span.end >= span.start && p.span.start <= span.start + replacement.len())
+                        })
+                        .map(|(i, _)| affected.start + i);
+                    if let Some(first) = dirty.next() {
+                        echo_affected = first..dirty.last().unwrap_or(first) + 1;
+                    } else {
+                        let end = paragraphs.partition_point(|p| p.span.end < span.start);
+                        echo_affected = end..end;
+                    }
+                }
+                if !self.echo_finalized || lose_evidence {
+                    echo_affected = 0..paragraphs.len();
+                } else {
+                    let mut remaining = self.config.echo_window;
+                    while echo_affected.end < paragraphs.len() && remaining > 0 {
+                        remaining = remaining.saturating_sub(paragraphs[echo_affected.end].word_count());
+                        echo_affected.end += 1;
+                    }
+                }
+                for p in &paragraphs[echo_affected.clone()] {
+                    if let Some(cache) = self.local.get_mut(&p.id) {
+                        cache.findings.retain(|f| {
+                            if f.rule == "echo" {
+                                self.finding_bytes -= forget_local(&mut self.messages, f);
+                                removed.push(f.id);
+                                false
+                            } else {
+                                true
+                            }
+                        });
+                    }
+                }
+                self.echo_finalized = false;
+                self.echo_scan = echo_active.then(|| EchoScan::new(&self.doc, &self.config, echo_affected));
+            }
+            let move_end = if shifts_suffix { paragraphs.len() } else { affected.end };
+            for p in &paragraphs[affected.start..move_end] {
+                if let Some(cache) = self.local.get_mut(&p.id)
+                    && cache.offset != p.span.start
+                {
+                    if !cache.findings.is_empty() {
+                        relocated.push(Relocation { owner: p.id, from: cache.offset, to: p.span.start });
+                    }
+                    cache.offset = p.span.start;
+                }
+            }
+            self.finding_count -= removed.len();
+            let keep_repeats = self.wider.contains_key(&Diagnostic::Repetition)
+                && !shifts_suffix
+                && change.region.is_some()
+                && !change.moved
+                && self.repetition.as_ref().is_some_and(|index| !index.changed_candidate());
+            let mut keep = 0;
+            if keep_repeats {
+                self.repeat_checking = true;
+                keep |= Diagnostic::Repetition.bit();
+            }
+            if change.same_sentence_shape {
+                keep |= Diagnostic::Rhythm.bit() | Diagnostic::Starters.bit();
+            }
+            self.invalidate_wider(keep, &mut removed);
+            self.requeue_range(if had_pending { None } else { requeue });
+        }
+        Ok(self.delta(Vec::new(), removed, relocated, false, false))
+    }
+
+    /// Selection changes preserve unaffected caches. Parameter changes invalidate their dependents.
+    pub fn configure(&mut self, config: AnalysisConfig) -> Result<AnalysisDelta, &'static str> {
+        if config == self.config {
+            return Ok(self.delta(Vec::new(), Vec::new(), Vec::new(), false, false));
+        }
+        config.validate()?;
+        if self.doc.source.len() > config.max_source_bytes {
+            return Err("source exceeds the configured byte limit");
+        }
+        let old = &self.config;
+        let mut dirty = old.mask() & !config.mask();
+        dirty |= Diagnostic::ALL
+            .into_iter()
+            .filter(|diagnostic| config.depth < diagnostic.depth() && old.depth >= diagnostic.depth())
+            .fold(0, |mask, diagnostic| mask | diagnostic.bit());
+        #[cfg(feature = "graph")]
+        if old.extract_evidence && !config.extract_evidence && self.doc.graph.is_none() {
+            dirty |= Diagnostic::ALL
+                .into_iter()
+                .filter(|diagnostic| diagnostic.needs_evidence(&config))
+                .fold(0, |mask, diagnostic| mask | diagnostic.bit());
+        }
+        if (old.echo_window, old.echo_min_length, old.include_names)
+            != (config.echo_window, config.echo_min_length, config.include_names)
+        {
+            dirty |= Diagnostic::Echoes.bit();
+        }
+        if (old.repeat_min, old.repeat_max, old.repeat_count)
+            != (config.repeat_min, config.repeat_max, config.repeat_count)
+        {
+            dirty |= Diagnostic::Repetition.bit();
+        }
+        if (old.long_sentence, old.rhythm_run, old.rhythm_tolerance)
+            != (config.long_sentence, config.rhythm_run, config.rhythm_tolerance)
+        {
+            dirty |= Diagnostic::Rhythm.bit();
+        }
+        if old.starter_run != config.starter_run {
+            dirty |= Diagnostic::Starters.bit();
+        }
+        if (old.agreement_in_quotes, old.agreement_strategy, old.agreement_min_margin)
+            != (config.agreement_in_quotes, config.agreement_strategy, config.agreement_min_margin)
+        {
+            dirty |= AGREEMENT_MASK;
+        }
+        if (old.drift_run, old.min_drift_sentences, old.min_dominance_percent)
+            != (config.drift_run, config.min_drift_sentences, config.min_dominance_percent)
+        {
+            dirty |= Diagnostic::Tense.bit() | Diagnostic::Pov.bit();
+        }
+        self.config = config;
+        if self
+            .repetition
+            .as_ref()
+            .is_some_and(|index| index.bounds() != (self.config.repeat_min, self.config.repeat_max))
+            || self.config.mask() & Diagnostic::Repetition.bit() == 0
+        {
+            self.repetition = None;
+        }
+        let removed = self.invalidate_mask(dirty);
+        self.requeue();
+        Ok(self.delta(Vec::new(), removed, Vec::new(), false, false))
+    }
+
+    pub fn set_lexicons(&mut self, lex: impl Into<Arc<Lexicons>>) -> AnalysisDelta {
+        let lex = lex.into();
+        if Arc::ptr_eq(&lex, &self.lex) {
+            return self.delta(Vec::new(), Vec::new(), Vec::new(), false, false);
+        }
+        self.lex = lex;
+        let removed = self.invalidate_mask(u16::MAX);
+        self.requeue();
+        self.delta(Vec::new(), removed, Vec::new(), false, false)
+    }
+
+    #[cfg(feature = "graph")]
+    pub fn set_evidence(
+        &mut self,
+        revision: u64,
+        evidence: Arc<crate::narrative_graph::DocumentAnalysis>,
+    ) -> Result<AnalysisDelta, &'static str> {
+        if revision != self.revision {
+            return Err("evidence revision is obsolete");
+        }
+        if self.doc.graph.as_ref().is_some_and(|current| Arc::ptr_eq(current, &evidence)) {
+            return Ok(self.delta(Vec::new(), Vec::new(), Vec::new(), false, false));
+        }
+        self.doc.set_graph(evidence)?;
+        let dirty = Diagnostic::ALL.into_iter().filter(|d| d.needs_evidence(&self.config)).fold(0, |m, d| m | d.bit());
+        let removed = self.invalidate_mask(dirty);
+        self.requeue();
+        Ok(self.delta(Vec::new(), removed, Vec::new(), false, false))
+    }
+
+    pub fn clear_caches(&mut self) -> AnalysisDelta {
+        self.doc.clear_caches();
+        let removed = self.invalidate_mask(u16::MAX);
+        self.local.clear();
+        self.messages.shrink_to_fit();
+        self.repetition = None;
+        self.retired_repeats = Vec::new();
+        self.retired_repeat_bytes = 0;
+        self.requeue();
+        self.queue.shrink_to_fit();
+        self.delta(Vec::new(), removed, Vec::new(), false, false)
+    }
+
+    /// Runs at most max_jobs work units; cancellation is checked before every unit.
+    pub fn advance(&mut self, max_jobs: usize, cancellation: &CancellationToken) -> AnalysisDelta {
+        self.advance_while(max_jobs, cancellation, || true)
+    }
+
+    /// Native deadline is cooperative: a single analyzer unit may overrun the budget.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn advance_for(
+        &mut self,
+        max_jobs: usize,
+        milliseconds: u64,
+        cancellation: &CancellationToken,
+    ) -> AnalysisDelta {
+        let start = std::time::Instant::now();
+        self.advance_while(max_jobs, cancellation, || start.elapsed().as_millis() < u128::from(milliseconds))
+    }
+
+    fn advance_while(
+        &mut self,
+        max_jobs: usize,
+        cancellation: &CancellationToken,
+        mut within_budget: impl FnMut() -> bool,
+    ) -> AnalysisDelta {
+        let mut added = Vec::new();
+        #[allow(unused_mut)]
+        let mut removed = Vec::new();
+        let mut limited = false;
+        let mut priority = None;
+        for _ in 0..max_jobs {
+            if cancellation.is_cancelled() || !within_budget() {
+                break;
+            }
+            if self.retained_bytes() > self.config.memory_budget_bytes {
+                if !self.retired_repeats.is_empty() {
+                    self.release_repeats();
+                    continue;
+                }
+                limited = true;
+                break;
+            }
+            let next_priority = self.queue.front().map(|job| match job {
+                Job::Local(_) => 1,
+                #[cfg(feature = "graph")]
+                Job::ReleaseEvidence => 2,
+                Job::Evidence | Job::Echo | Job::ReleaseRepeats => 2,
+                Job::RepetitionParagraph(_) => 3,
+                Job::Wider(d) => {
+                    if d.depth() == Depth::Global {
+                        3
+                    } else {
+                        2
+                    }
+                }
+            });
+            if priority.is_some() && priority != next_priority {
+                break;
+            }
+            priority = next_priority;
+            let Some(job) = self.queue.pop_front() else { break };
+            match job {
+                Job::Local(index) => {
+                    if !self.advance_style(index, &mut added) {
+                        self.queue.push_front(job);
+                    }
+                }
+                Job::Echo => {
+                    if !self.advance_echo(&mut added) {
+                        self.queue.push_front(job);
+                    }
+                }
+                Job::ReleaseRepeats => {
+                    self.release_repeats();
+                    if !self.retired_repeats.is_empty() {
+                        self.queue.push_front(job);
+                    }
+                }
+                #[cfg(feature = "graph")]
+                Job::ReleaseEvidence => drop(self.retired_graph.take()),
+                Job::Evidence => {
+                    #[cfg(feature = "graph")]
+                    {
+                        self.doc.ensure_graph();
+                        self.counters.evidence_extractions += 1;
+                        if self.echo_names.take().is_some_and(|previous| previous != self.doc.names) {
+                            removed.extend(self.invalidate_mask(Diagnostic::Echoes.bit()));
+                            if self.queue.iter().any(|job| matches!(job, Job::Echo)) {
+                                self.echo_scan =
+                                    Some(EchoScan::new(&self.doc, &self.config, 0..self.doc.paragraphs.len()));
+                            }
+                        }
+                    }
+                }
+                Job::RepetitionParagraph(index) => {
+                    let repetition = self.repetition.as_mut().expect("index job has an index");
+                    if repetition.insert_chunk(&self.doc.paragraphs[index], WORDS_PER_JOB, self.config.repeat_count) {
+                        self.counters.ngram_paragraphs += 1;
+                    } else {
+                        self.queue.push_front(job);
+                    }
+                }
+                Job::Wider(Diagnostic::Repetition) => {
+                    if self.repeat_checking {
+                        self.repeat_checking = false;
+                        if self.repetition.as_ref().is_some_and(|index| !index.changed_candidate()) {
+                            self.counters.repetition_selections_reused += 1;
+                            continue;
+                        }
+                        self.wider.remove(&Diagnostic::Repetition);
+                        self.discard_repeats(&mut removed);
+                    }
+                    if !self.advance_repetition(&mut added) {
+                        self.queue.push_front(job);
+                    }
+                }
+                Job::Wider(diagnostic) => {
+                    let mut findings = Vec::new();
+                    let scan =
+                        self.contextual.entry(diagnostic).or_insert_with(|| ContextScan::new(diagnostic, &self.config));
+                    let done = scan.advance(&self.doc, &self.lex, &mut findings);
+                    let stored = self.wider.entry(diagnostic).or_default();
+                    for finding in findings {
+                        let id = self.next_finding;
+                        self.next_finding += 1;
+                        let tracked = TrackedFinding { id, owner: 0, finding, related: None, replacement: None };
+                        added.push(tracked.clone());
+                        self.finding_bytes += finding_bytes(&tracked);
+                        self.finding_count += 1;
+                        stored.push(tracked);
+                    }
+                    if !done {
+                        self.queue.push_front(job);
+                    } else {
+                        self.contextual.remove(&diagnostic);
+                        if diagnostic.depth() == Depth::Global {
+                            self.counters.global_passes += 1;
+                        } else {
+                            self.counters.contextual_passes += 1;
+                        }
+                    }
+                }
+            }
+        }
+        self.delta(added, removed, Vec::new(), cancellation.is_cancelled(), limited)
+    }
+
+    /// Explicit materialization, optionally restricted to an overlapping viewport.
+    pub fn findings(&self, visible: Option<Span>) -> Vec<TrackedFinding> {
+        let mut out = Vec::new();
+        self.visit_findings(visible, |finding| out.push(finding.tracked()));
+        out.sort_by(|a, b| {
+            (a.finding.span, a.finding.rule, &a.finding.message).cmp(&(
+                b.finding.span,
+                b.finding.rule,
+                &b.finding.message,
+            ))
+        });
+        out
+    }
+
+    /// Explain the agreement choices at a UTF-8 byte in the requested revision.
+    /// Returns an empty result outside an analyzed word or with the original rules.
+    ///
+    /// # Errors
+    /// Returns an error for a stale revision or an invalid UTF-8 offset.
+    pub fn explain_agreement(&self, revision: u64, byte: usize) -> Result<Option<AgreementExplanation>, &'static str> {
+        if revision != self.revision {
+            return Err("agreement revision is obsolete");
+        }
+        if byte > self.doc.source.len() || !self.doc.source.is_char_boundary(byte) {
+            return Err("invalid UTF-8 position");
+        }
+        if self.local_mask() & AGREEMENT_MASK == 0 || self.config.agreement_strategy == AgreementStrategy::Incumbent {
+            return Ok(None);
+        }
+        let paragraphs = &self.doc.paragraphs;
+        let Some(p) = paragraphs.get(paragraphs.partition_point(|p| p.span.end <= byte)) else { return Ok(None) };
+        let Some(s) = p.sentences.get(p.sentences.partition_point(|s| s.span.end <= byte)) else { return Ok(None) };
+        let at = s.words.partition_point(|w| w.span.end <= byte);
+        if s.words.get(at).is_none_or(|w| w.span.start > byte) {
+            return Ok(None);
+        }
+        Ok(agreement::explain(&self.doc, p, s, at, &self.config, revision))
+    }
+
+    /// Apply an active agreement finding by ID and return the resulting revision delta.
+    ///
+    /// # Errors
+    /// Returns an error if the revision is stale, the finding was withdrawn, or the edit cannot be applied.
+    pub fn apply_agreement(&mut self, revision: u64, id: u64) -> Result<AnalysisDelta, &'static str> {
+        if revision != self.revision {
+            return Err("agreement revision is obsolete");
+        }
+        let (span, replacement) = self
+            .local
+            .iter()
+            .find_map(|(&owner, cache)| {
+                let finding = cache.findings.iter().find(|f| f.id == id && f.rule == agreement::RULE)?;
+                let current = finding.project(owner, cache.offset);
+                Some((current.span, current.replacement?.to_owned()))
+            })
+            .ok_or("agreement finding is no longer active")?;
+        self.replace(revision, span, &replacement)
+    }
+
+    /// Visit findings with borrowed messages. Order is unspecified.
+    pub fn visit_findings<'a>(&'a self, visible: Option<Span>, mut visit: impl FnMut(FindingRef<'a>)) {
+        let first = visible.map_or(0, |v| self.doc.paragraphs.partition_point(|p| p.span.end <= v.start));
+        let last = visible
+            .map_or(self.doc.paragraphs.len(), |v| self.doc.paragraphs.partition_point(|p| p.span.start < v.end));
+        for p in &self.doc.paragraphs[first.min(last)..last] {
+            let Some(cache) = self.local.get(&p.id) else { continue };
+            for f in &cache.findings {
+                let span = f.span;
+                if visible.is_none_or(|v| overlaps(v, Span::new(span.start + p.span.start, span.end + p.span.start))) {
+                    visit(f.project(p.id, p.span.start));
+                }
+            }
+        }
+        for finding in self.wider.values().flatten() {
+            if visible.is_none_or(|v| overlaps(v, finding.finding.span)) {
+                visit(FindingRef {
+                    id: finding.id,
+                    owner: 0,
+                    rule: finding.finding.rule,
+                    message: &finding.finding.message,
+                    span: finding.finding.span,
+                    related: finding.related,
+                    replacement: finding.replacement.as_deref(),
+                });
+            }
+        }
+        for repeat in &self.repeats {
+            repeat.visit(visible, &mut visit);
+        }
+    }
+
+    pub fn status(&self) -> Vec<RuleStatus> {
+        let in_progress = match self.queue.front() {
+            Some(Job::Local(index)) => self
+                .local
+                .get(&self.doc.paragraphs[*index].id)
+                .and_then(|cache| cache.style.as_ref())
+                .map_or(0, |scan| scan.mask),
+            _ => 0,
+        };
+        Diagnostic::ALL
+            .into_iter()
+            .filter(|d| self.config.mask() & d.bit() != 0)
+            .map(|diagnostic| {
+                let assessment = if self.config.depth < diagnostic.depth() {
+                    Assessment::Unassessed
+                } else if diagnostic.local() {
+                    let count = self.assessed[diagnostic as usize];
+                    if count == self.doc.paragraphs.len() {
+                        Assessment::Finalized
+                    } else if count > 0 || in_progress & diagnostic.bit() != 0 {
+                        Assessment::Incomplete
+                    } else {
+                        Assessment::Unassessed
+                    }
+                } else if self.contextual.contains_key(&diagnostic)
+                    || (diagnostic == Diagnostic::Repetition && self.repeat_checking)
+                {
+                    Assessment::Incomplete
+                } else if self.wider.contains_key(&diagnostic)
+                    || (diagnostic == Diagnostic::Echoes && self.echo_finalized)
+                {
+                    Assessment::Finalized
+                } else if (diagnostic == Diagnostic::Repetition && self.repetition.is_some())
+                    || (diagnostic == Diagnostic::Echoes && self.echo_scan.is_some())
+                {
+                    Assessment::Incomplete
+                } else {
+                    Assessment::Unassessed
+                };
+                RuleStatus { diagnostic, assessment }
+            })
+            .collect()
+    }
+
+    pub fn retained_bytes(&self) -> usize {
+        self.doc.retained_bytes()
+            + self.finding_bytes
+            + self.messages.capacity() * (size_of::<Arc<str>>() + 1)
+            + self.repeat_bytes
+            + self.retired_repeat_bytes
+            + self.contextual.values().map(ContextScan::retained_bytes).sum::<usize>()
+            + self.repeat_scan.as_ref().map_or(0, repetition::RepetitionScan::retained_bytes)
+            + self.local.len() * (std::mem::size_of::<LocalCache>() + std::mem::size_of::<u64>())
+            + self.repetition.as_ref().map_or(0, repetition::RepetitionIndex::retained_bytes)
+            + self.echo_scan.as_ref().map_or(0, |scan| scan.window.retained_bytes())
+            + self.queue.capacity() * std::mem::size_of::<Job>()
+    }
+
+    fn store_local(
+        &mut self,
+        owner: u64,
+        offset: usize,
+        mut finding: Finding,
+        related: Option<Span>,
+        replacement: Option<String>,
+        added: &mut Vec<TrackedFinding>,
+    ) {
+        let id = self.next_finding;
+        self.next_finding += 1;
+        added.push(TrackedFinding { id, owner, finding: finding.clone(), related, replacement: replacement.clone() });
+        finding.span.start -= offset;
+        finding.span.end -= offset;
+        let related = related.map(|s| (s.start as isize - offset as isize, s.end as isize - offset as isize));
+        let message = if let Some(existing) = self.messages.get(finding.message.as_str()) {
+            existing.clone()
+        } else {
+            let message: Arc<str> = Arc::from(finding.message);
+            self.finding_bytes += message.len() + 2 * size_of::<usize>();
+            self.messages.insert(message.clone());
+            message
+        };
+        let stored = RelativeFinding {
+            id,
+            rule: finding.rule,
+            message,
+            span: finding.span,
+            related,
+            replacement: replacement.map(String::into_boxed_str),
+        };
+        self.finding_bytes += size_of::<RelativeFinding>() + stored.replacement.as_deref().map_or(0, str::len);
+        self.finding_count += 1;
+        self.local.entry(owner).or_insert_with(|| LocalCache { offset, ..Default::default() }).findings.push(stored);
+    }
+
+    fn advance_repetition(&mut self, added: &mut Vec<TrackedFinding>) -> bool {
+        let index = self.repetition.as_ref().expect("n-gram index precedes diagnostics");
+        let scan = self.repeat_scan.get_or_insert_with(|| repetition::RepetitionScan::new(index));
+        let done = scan.advance(index, &self.doc, &self.lex, self.config.repeat_count, WORDS_PER_JOB, |occurrence| {
+            let batch = if let Some(last) = self.repeats.last_mut()
+                && Arc::ptr_eq(&last.phrase, &occurrence.phrase)
+            {
+                last
+            } else {
+                let message = format!("\"{}\" appears {} times", occurrence.phrase, occurrence.count);
+                self.repeat_bytes += message.capacity() + size_of::<RepeatBatch>();
+                self.repeats.push(RepeatBatch {
+                    phrase: occurrence.phrase,
+                    message,
+                    occurrences: Vec::new(),
+                    ordered: true,
+                });
+                self.repeats.last_mut().expect("inserted repetition batch")
+            };
+            let id = self.next_finding;
+            self.next_finding += 1;
+            let span = occurrence.span;
+            if batch.ordered && batch.occurrences.last().is_some_and(|(_, previous)| *previous > span) {
+                batch.ordered = false;
+            }
+            let capacity = batch.occurrences.capacity();
+            batch.occurrences.push((id, span));
+            self.repeat_bytes += (batch.occurrences.capacity() - capacity) * size_of::<(u64, Span)>();
+            self.finding_count += 1;
+            added.push(TrackedFinding {
+                id,
+                owner: 0,
+                related: None,
+                replacement: None,
+                finding: Finding { rule: "repeated-phrase", message: batch.message.clone(), span },
+            });
+        });
+        if done {
+            self.repeat_scan = None;
+            self.wider.insert(Diagnostic::Repetition, Vec::new());
+            self.counters.global_passes += 1;
+        }
+        done
+    }
+
+    fn advance_style(&mut self, index: usize, added: &mut Vec<TrackedFinding>) -> bool {
+        let mask = self.local_mask();
+        let p = &self.doc.paragraphs[index];
+        let (owner, offset) = (p.id, p.span.start);
+        let cache = self.local.entry(owner).or_insert_with(|| LocalCache { offset, ..Default::default() });
+        let mut scan =
+            cache.style.take().unwrap_or_else(|| StyleScan { mask: mask & !cache.assessed, ..Default::default() });
+        let mut findings = Vec::new();
+        let mut repairs = Vec::new();
+        let mut remaining = WORDS_PER_JOB;
+        while remaining > 0 && scan.sentence < p.sentences.len() {
+            let sentence = &p.sentences[scan.sentence];
+            let end = (scan.word + remaining).min(sentence.words.len());
+            if scan.mask & STYLE_MASK != 0 {
+                analysis::style::find_words(
+                    sentence,
+                    &self.lex,
+                    scan.mask,
+                    scan.word..end,
+                    &mut scan.next,
+                    &mut findings,
+                );
+            }
+            if scan.mask & AGREEMENT_MASK != 0 {
+                self.counters.agreement_words += end - scan.word;
+                for i in scan.word..end {
+                    let check = agreement::check(&self.doc, p, sentence, i, &self.config);
+                    self.counters.agreement_model_calls += usize::from(check.model_used);
+                    match check.decision {
+                        agreement::Decision::OutsideScope => {}
+                        agreement::Decision::Abstain => {
+                            self.counters.agreement_candidates += 1;
+                            self.counters.agreement_abstained += 1;
+                        }
+                        agreement::Decision::Accepted => self.counters.agreement_candidates += 1,
+                        agreement::Decision::Repair { span, subject, replacement } => {
+                            self.counters.agreement_candidates += 1;
+                            repairs.push((span, subject, replacement, check.subject));
+                        }
+                    }
+                }
+            }
+            remaining -= (end - scan.word).max(1);
+            if end == sentence.words.len() {
+                scan.sentence += 1;
+                scan.word = 0;
+                scan.next = [0; 6];
+            } else {
+                scan.word = end;
+            }
+        }
+        if scan.sentence == p.sentences.len() {
+            cache.assessed |= scan.mask;
+            for d in Diagnostic::ALL.into_iter().filter(|d| d.local() && scan.mask & d.bit() != 0) {
+                self.assessed[d as usize] += 1;
+            }
+            self.counters.local_paragraphs += 1;
+        } else {
+            cache.style = Some(scan);
+        }
+        let done = cache.assessed & mask == mask;
+        for finding in findings {
+            self.store_local(owner, offset, finding, None, None, added);
+        }
+        for (span, subject, replacement, reading) in repairs {
+            let message = if let Some(reading) = reading {
+                let person = reading.description();
+                let relation = match reading.relation {
+                    AgreementRelation::Subject | AgreementRelation::Interrupted => "subject",
+                    AgreementRelation::Relative => "relative clause's subject",
+                    AgreementRelation::Coordinated => "coordinated subject",
+                    AgreementRelation::Inverted => "subject after the verb",
+                    AgreementRelation::Existential => "subject after ‘there’",
+                };
+                format!("Use “{replacement}” to agree with the {person} {relation}.")
+            } else {
+                format!("Use “{replacement}” to agree with the subject.")
+            };
+            let finding = Finding { rule: agreement::RULE, span, message };
+            self.store_local(owner, offset, finding, Some(subject), Some(replacement), added);
+        }
+        done
+    }
+
+    fn advance_echo(&mut self, added: &mut Vec<TrackedFinding>) -> bool {
+        let mut scan = self.echo_scan.take().expect("echo job has a scan");
+        let ignore = crate::lexicon::WordSet::default();
+        let mut remaining = WORDS_PER_JOB;
+        while remaining > 0 && scan.paragraph < scan.output.end {
+            let p = &self.doc.paragraphs[scan.paragraph];
+            let (owner, offset) = (p.id, p.span.start);
+            let sentence = &p.sentences[scan.sentence];
+            let result = sentence
+                .words
+                .get(scan.word)
+                .and_then(|_| scan.window.observe(&self.doc, &self.lex, &ignore, p, scan.sentence, scan.word));
+            scan.word += 1;
+            if scan.word >= sentence.words.len() {
+                scan.word = 0;
+                scan.sentence += 1;
+            }
+            let output = scan.paragraph >= scan.output.start;
+            if scan.sentence == p.sentences.len() {
+                self.counters.echo_paragraphs += usize::from(output);
+                scan.paragraph += 1;
+                scan.sentence = 0;
+            }
+            if output && let Some(e) = result {
+                self.store_local(
+                    owner,
+                    offset,
+                    Finding {
+                        rule: "echo",
+                        message: format!("echo: \"{}\" repeated within {} words", e.word, e.distance),
+                        span: e.second,
+                    },
+                    Some(e.first),
+                    None,
+                    added,
+                );
+            }
+            remaining -= 1;
+        }
+        if scan.paragraph < scan.output.end {
+            self.echo_scan = Some(scan);
+            return false;
+        }
+        self.counters.contextual_passes += 1;
+        self.echo_finalized = true;
+        true
+    }
+
+    fn local_mask(&self) -> u16 {
+        if self.config.depth < Depth::Local { 0 } else { self.config.mask() & LOCAL_MASK }
+    }
+    fn requeue(&mut self) {
+        self.requeue_range(None);
+    }
+
+    fn requeue_range(&mut self, range: Option<Range<usize>>) {
+        self.queue.clear();
+        let range = range.unwrap_or(0..self.doc.paragraphs.len());
+        let mask = self.local_mask();
+        if mask != 0 {
+            for visible in [true, false] {
+                for (i, p) in self.doc.paragraphs[range.clone()].iter().enumerate() {
+                    if self.config.visible.is_some_and(|v| overlaps(v, p.span)) != visible {
+                        continue;
+                    }
+                    if self.local.get(&p.id).map_or(0, |c| c.assessed) & mask != mask {
+                        self.queue.push_back(Job::Local(range.start + i));
+                    }
+                }
+            }
+        }
+        #[cfg(feature = "graph")]
+        let evidence_missing = self.doc.graph.is_none();
+        if !self.retired_repeats.is_empty() {
+            self.queue.push_back(Job::ReleaseRepeats);
+        }
+        #[cfg(feature = "graph")]
+        if self.retired_graph.is_some() {
+            self.queue.push_back(Job::ReleaseEvidence);
+        }
+        #[cfg(not(feature = "graph"))]
+        let evidence_missing = false;
+        let needs_evidence = self
+            .config
+            .diagnostics
+            .iter()
+            .any(|d| !d.local() && d.depth() <= self.config.depth && d.needs_evidence(&self.config));
+        if evidence_missing && needs_evidence && self.config.extract_evidence {
+            self.queue.push_back(Job::Evidence);
+        }
+        for depth in [Depth::Contextual, Depth::Global] {
+            if depth == Depth::Global
+                && self.config.depth >= depth
+                && self.config.mask() & Diagnostic::Repetition.bit() != 0
+            {
+                let index = self.repetition.get_or_insert_with(|| {
+                    repetition::RepetitionIndex::new(self.config.repeat_min, self.config.repeat_max)
+                });
+                for (i, p) in self.doc.paragraphs[range.clone()].iter().enumerate() {
+                    if !index.contains(p.id) {
+                        self.queue.push_back(Job::RepetitionParagraph(range.start + i));
+                    }
+                }
+            }
+            for diagnostic in Diagnostic::ALL {
+                if diagnostic.local()
+                    || diagnostic.depth() != depth
+                    || depth > self.config.depth
+                    || self.config.mask() & diagnostic.bit() == 0
+                    || (self.wider.contains_key(&diagnostic)
+                        && !self.contextual.contains_key(&diagnostic)
+                        && !(diagnostic == Diagnostic::Repetition && self.repeat_checking))
+                {
+                    continue;
+                }
+                if evidence_missing && !self.config.extract_evidence && diagnostic.needs_evidence(&self.config) {
+                    continue;
+                }
+                if diagnostic == Diagnostic::Echoes {
+                    if !self.echo_finalized {
+                        self.echo_scan.get_or_insert_with(|| {
+                            EchoScan::new(&self.doc, &self.config, 0..self.doc.paragraphs.len())
+                        });
+                        self.queue.push_back(Job::Echo);
+                    }
+                    continue;
+                }
+                self.queue.push_back(Job::Wider(diagnostic));
+            }
+        }
+    }
+    fn discard_repeats(&mut self, removed: &mut Vec<u64>) {
+        self.repeat_scan = None;
+        self.repeat_bytes = 0;
+        self.repeat_checking = false;
+        for batch in self.repeats.drain(..) {
+            self.finding_count -= batch.occurrences.len();
+            removed.extend(batch.occurrences.into_iter().map(|(id, _)| id));
+        }
+    }
+
+    fn release_repeats(&mut self) {
+        for _ in 0..64 {
+            let Some(batch) = self.retired_repeats.pop() else { break };
+            self.retired_repeat_bytes -= batch.retained_bytes();
+        }
+        if self.retired_repeats.is_empty() {
+            self.retired_repeats = Vec::new();
+        }
+    }
+
+    fn invalidate_wider(&mut self, keep: u16, removed: &mut Vec<u64>) {
+        if keep & Diagnostic::Repetition.bit() == 0 {
+            self.repeat_scan = None;
+            self.repeat_checking = false;
+            if !self.repeats.is_empty() {
+                for batch in &self.repeats {
+                    self.finding_count -= batch.occurrences.len();
+                    removed.extend(batch.occurrences.iter().map(|&(id, _)| id));
+                }
+                self.retired_repeat_bytes += std::mem::take(&mut self.repeat_bytes);
+                debug_assert!(self.retired_repeats.is_empty());
+                self.retired_repeats = std::mem::take(&mut self.repeats);
+            }
+        }
+        self.contextual.retain(|d, _| keep & d.bit() != 0);
+        self.wider.retain(|d, findings| {
+            if keep & d.bit() != 0 {
+                return true;
+            }
+            self.finding_count -= findings.len();
+            self.finding_bytes -= findings.iter().map(finding_bytes).sum::<usize>();
+            removed.extend(findings.iter().map(|f| f.id));
+            false
+        });
+    }
+    fn invalidate_mask(&mut self, mask: u16) -> Vec<u64> {
+        let mut removed = Vec::new();
+        self.contextual.retain(|d, _| mask & d.bit() == 0);
+        if mask & Diagnostic::Echoes.bit() != 0 {
+            self.echo_scan = None;
+            self.echo_finalized = false;
+            #[cfg(feature = "graph")]
+            {
+                self.echo_names = None;
+            }
+        }
+        for cache in self.local.values_mut().filter(|_| mask & (LOCAL_MASK | Diagnostic::Echoes.bit()) != 0) {
+            invalidate_local(
+                cache,
+                mask,
+                &mut self.assessed,
+                &mut self.messages,
+                &mut self.finding_bytes,
+                &mut removed,
+            );
+        }
+        self.wider.retain(|d, findings| {
+            if mask & d.bit() != 0 {
+                removed.extend(findings.iter().map(|f| f.id));
+                self.finding_bytes -= findings.iter().map(finding_bytes).sum::<usize>();
+                false
+            } else {
+                true
+            }
+        });
+        self.finding_count -= removed.len();
+        if mask & Diagnostic::Repetition.bit() != 0 {
+            self.discard_repeats(&mut removed);
+        }
+        removed
+    }
+    fn delta(
+        &mut self,
+        added: Vec<TrackedFinding>,
+        mut removed: Vec<u64>,
+        relocated: Vec<Relocation>,
+        cancelled: bool,
+        resource_limited: bool,
+    ) -> AnalysisDelta {
+        self.sequence += 1;
+        removed.sort_unstable();
+        AnalysisDelta {
+            revision: self.revision,
+            sequence: self.sequence,
+            added,
+            removed,
+            relocated,
+            status: self.status(),
+            pending: self.queue.len(),
+            cancelled,
+            resource_limited,
+            retained_bytes: self.retained_bytes(),
+            work: self.counters.clone(),
+        }
+    }
+}
+
+fn overlaps(a: Span, b: Span) -> bool {
+    a.start < b.end && b.start < a.end
+}
+
+fn finding_bytes(f: &TrackedFinding) -> usize {
+    std::mem::size_of::<TrackedFinding>()
+        + f.finding.message.capacity()
+        + f.replacement.as_ref().map_or(0, String::capacity)
+}
+
+fn invalidate_local(
+    cache: &mut LocalCache,
+    mask: u16,
+    assessed: &mut [usize; Diagnostic::ALL.len()],
+    messages: &mut HashSet<Arc<str>>,
+    finding_bytes: &mut usize,
+    removed: &mut Vec<u64>,
+) {
+    for d in Diagnostic::ALL.into_iter().filter(|d| d.local() && mask & cache.assessed & d.bit() != 0) {
+        assessed[d as usize] -= 1;
+    }
+    cache.assessed &= !mask;
+    if let Some(scan) = &mut cache.style {
+        scan.mask &= !mask;
+        if scan.mask == 0 {
+            cache.style = None;
+        }
+    }
+    cache.findings.retain(|f| {
+        if mask & diagnostic_for(f.rule).bit() == 0 {
+            return true;
+        }
+        removed.push(f.id);
+        *finding_bytes -= forget_local(messages, f);
+        false
+    });
+}
+
+fn forget_local(messages: &mut HashSet<Arc<str>>, finding: &RelativeFinding) -> usize {
+    let mut bytes = size_of::<RelativeFinding>() + finding.replacement.as_deref().map_or(0, str::len);
+    if Arc::strong_count(&finding.message) == 2 {
+        messages.remove(finding.message.as_ref());
+        bytes += finding.message.len() + 2 * size_of::<usize>();
+    }
+    bytes
+}
+
+fn diagnostic_for(rule: &str) -> Diagnostic {
+    match rule {
+        "adverb" => Diagnostic::Adverbs,
+        "filter" => Diagnostic::Filter,
+        "hedge" => Diagnostic::Hedges,
+        "cliche" => Diagnostic::Cliches,
+        "tic" => Diagnostic::Tics,
+        "passive" => Diagnostic::Passive,
+        "nominal" => Diagnostic::Nominalizations,
+        "echo" => Diagnostic::Echoes,
+        agreement::RULE => Diagnostic::Agreement,
+        _ => unreachable!("only local rules are cached by paragraph"),
+    }
+}

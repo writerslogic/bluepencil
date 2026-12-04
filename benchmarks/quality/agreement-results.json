@@ -1,0 +1,5678 @@
+{
+  "description": "English finite subject–verb agreement, independent single systems, 2026-12-01. FCE and BLiMP follow-up scores are retrospective.",
+  "environment": {
+    "cpu": "Intel Core Ultra 9 185H",
+    "os": "Linux / WSL",
+    "rust": "1.99.1",
+    "java": "21.0.13.0.2",
+    "onnxruntime": "1.24.4",
+    "paid_api_calls": 0,
+    "languagetool_total_run_peak_rss_kib": 1269712,
+    "replay_timing_core": 12,
+    "cancellation_cores": [12, 13]
+  },
+  "inputs_sha256": {
+    "harper-cli.tar.gz": "2717831c144fbba3cdad947c273b030621f4195dffce3c999b7010adb8ee1b1f",
+    "LanguageTool-20261201-snapshot.zip": "1e0f302f133ba2ba6f05de3dba57add9b9250c4280e4f9903e5a7c5b9334d98a",
+    "blimp.tar.gz": "cbada5cc59b41798f0f0a6b2525166c7a1d82c4a40ed726c78810b898e1979f6",
+    "fce.tar.gz": "c574c1cdba6d3ab5a87280f180133cdcf0609848f5dc87cfa2c3f4b0c07ec67e",
+    "wi-locness.tar.gz": "d5cbf68cda3da0c3af69dd672614d07287bfe996b87da0c75051d5349d76c666",
+    "conll14.tar.gz": "d45784ef928b47521d2fb30f4fa24e59d316357f1567eae922ce02560ba6cf04",
+    "deepquill/model.onnx": "c8ce4fcc952f33d399cd668e200527f28b94136b61bec24d7852504d5c7c53e9",
+    "kotoshu/gec-tagger.int8.onnx": "f792726053ded2024ad2a0450548ec2943abfd9e304862b1b3baede6242306db",
+    "ewt-train.conllu": "5f4f424e1cf2424b411737a549972b3625e15f80d110f3c245011bf79b100ace",
+    "verb-form-vocab.txt": "5906804ec8a1acd8cbfc2918522bf429ce5edded8bbc46ffc2be861d280d3abf"
+  },
+  "initial_engine_sha256": "24bb2f939eafbe3afe2d34a42931dd4765c629965548b9276999893a3bd9344f",
+  "final_engine_sha256": "409410b40472f6ca5b83597422628870ec3540f6b7ce1b560e477e613ca1c2ce",
+  "initial_development": {
+    "first_fce": {
+      "docs": 2191,
+      "clean": 821,
+      "groups": 80,
+      "detection": {
+        "tp": 6,
+        "predicted": 61,
+        "gold": 46,
+        "precision": 0.09836065573770492,
+        "recall": 0.13043478260869565,
+        "f0.5": 0.10344827586206896
+      },
+      "repair": {
+        "tp": 6,
+        "predicted": 61,
+        "gold": 46,
+        "precision": 0.09836065573770492,
+        "recall": 0.13043478260869565,
+        "f0.5": 0.10344827586206896
+      },
+      "all_edits": {
+        "tp": 6,
+        "predicted": 61,
+        "gold": 3421,
+        "precision": 0.09836065573770492,
+        "recall": 0.0017538731365097924,
+        "f0.5": 0.008185538881309686
+      },
+      "agreement_on_clean": 13,
+      "all_on_clean": 13,
+      "multiword_expansion": 0,
+      "word_count": 30875,
+      "exact_by_gold_category": {
+        "R:SPELL": [0, 349],
+        "R:ADJ": [0, 36],
+        "M:OTHER": [0, 42],
+        "M:DET": [0, 228],
+        "R:PREP": [0, 206],
+        "R:VERB:FORM": [0, 81],
+        "R:ADV": [0, 26],
+        "R:VERB": [0, 175],
+        "M:PRON": [0, 82],
+        "U:DET": [0, 93],
+        "M:PREP": [0, 107],
+        "R:VERB:TENSE": [0, 139],
+        "U:ADV": [0, 21],
+        "M:PART": [0, 6],
+        "R:OTHER": [0, 398],
+        "R:DET": [0, 74],
+        "R:PUNCT": [0, 112],
+        "R:NOUN:INFL": [0, 18],
+        "M:PUNCT": [0, 204],
+        "R:ORTH": [0, 103],
+        "M:CONJ": [0, 18],
+        "R:NOUN:NUM": [0, 131],
+        "R:MORPH": [0, 68],
+        "U:CONJ": [0, 4],
+        "U:PUNCT": [0, 50],
+        "M:VERB:TENSE": [0, 48],
+        "U:PREP": [0, 59],
+        "R:NOUN": [0, 120],
+        "R:CONTR": [0, 6],
+        "U:OTHER": [0, 22],
+        "M:VERB:FORM": [0, 19],
+        "R:WO": [0, 79],
+        "R:PRON": [0, 40],
+        "U:NOUN": [0, 15],
+        "U:PRON": [0, 19],
+        "R:VERB:SVA": [6, 46],
+        "M:NOUN": [0, 20],
+        "U:CONTR": [0, 5],
+        "M:ADJ": [0, 6],
+        "M:VERB": [0, 43],
+        "R:ADJ:FORM": [0, 9],
+        "M:NOUN:POSS": [0, 9],
+        "U:PART": [0, 3],
+        "R:NOUN:POSS": [0, 1],
+        "U:VERB:TENSE": [0, 26],
+        "M:ADV": [0, 14],
+        "R:VERB:INFL": [0, 5],
+        "U:VERB": [0, 13],
+        "U:VERB:FORM": [0, 3],
+        "U:ADJ": [0, 9],
+        "U:NOUN:POSS": [0, 6],
+        "R:PART": [0, 1],
+        "R:CONJ": [0, 4]
+      }
+    },
+    "selected_fce": {
+      "docs": 2191,
+      "clean": 821,
+      "groups": 80,
+      "detection": {
+        "tp": 14,
+        "predicted": 30,
+        "gold": 46,
+        "precision": 0.4666666666666667,
+        "recall": 0.30434782608695654,
+        "f0.5": 0.4216867469879518
+      },
+      "repair": {
+        "tp": 14,
+        "predicted": 30,
+        "gold": 46,
+        "precision": 0.4666666666666667,
+        "recall": 0.30434782608695654,
+        "f0.5": 0.4216867469879518
+      },
+      "all_edits": {
+        "tp": 15,
+        "predicted": 30,
+        "gold": 3421,
+        "precision": 0.5,
+        "recall": 0.0043846828412744815,
+        "f0.5": 0.021180457497881958
+      },
+      "agreement_on_clean": 0,
+      "all_on_clean": 0,
+      "agreement_alerts": 30,
+      "all_alerts": 30,
+      "clean_agreement_alerts": 0,
+      "unadjudicated_agreement_alerts": 0,
+      "multiword_expansion": 0,
+      "word_count": 30875,
+      "exact_by_gold_category": {
+        "R:SPELL": [0, 349],
+        "R:ADJ": [0, 36],
+        "M:OTHER": [0, 42],
+        "M:DET": [0, 228],
+        "R:PREP": [0, 206],
+        "R:VERB:FORM": [0, 81],
+        "R:ADV": [0, 26],
+        "R:VERB": [0, 175],
+        "M:PRON": [0, 82],
+        "U:DET": [0, 93],
+        "M:PREP": [0, 107],
+        "R:VERB:TENSE": [0, 139],
+        "U:ADV": [0, 21],
+        "M:PART": [0, 6],
+        "R:OTHER": [1, 398],
+        "R:DET": [0, 74],
+        "R:PUNCT": [0, 112],
+        "R:NOUN:INFL": [0, 18],
+        "M:PUNCT": [0, 204],
+        "R:ORTH": [0, 103],
+        "M:CONJ": [0, 18],
+        "R:NOUN:NUM": [0, 131],
+        "R:MORPH": [0, 68],
+        "U:CONJ": [0, 4],
+        "U:PUNCT": [0, 50],
+        "M:VERB:TENSE": [0, 48],
+        "U:PREP": [0, 59],
+        "R:NOUN": [0, 120],
+        "R:CONTR": [0, 6],
+        "U:OTHER": [0, 22],
+        "M:VERB:FORM": [0, 19],
+        "R:WO": [0, 79],
+        "R:PRON": [0, 40],
+        "U:NOUN": [0, 15],
+        "U:PRON": [0, 19],
+        "R:VERB:SVA": [14, 46],
+        "M:NOUN": [0, 20],
+        "U:CONTR": [0, 5],
+        "M:ADJ": [0, 6],
+        "M:VERB": [0, 43],
+        "R:ADJ:FORM": [0, 9],
+        "M:NOUN:POSS": [0, 9],
+        "U:PART": [0, 3],
+        "R:NOUN:POSS": [0, 1],
+        "U:VERB:TENSE": [0, 26],
+        "M:ADV": [0, 14],
+        "R:VERB:INFL": [0, 5],
+        "U:VERB": [0, 13],
+        "U:VERB:FORM": [0, 3],
+        "U:ADJ": [0, 9],
+        "U:NOUN:POSS": [0, 6],
+        "R:PART": [0, 1],
+        "R:CONJ": [0, 4]
+      }
+    }
+  },
+  "initial_confirmation": {
+    "fce": {
+      "systems": {
+        "bluepencil": {
+          "overall": {
+            "docs": 2695,
+            "clean": 903,
+            "groups": 99,
+            "detection": {
+              "tp": 19,
+              "predicted": 42,
+              "gold": 89,
+              "precision": 0.4523809523809524,
+              "recall": 0.21348314606741572,
+              "f0.5": 0.3696498054474708
+            },
+            "repair": {
+              "tp": 19,
+              "predicted": 42,
+              "gold": 89,
+              "precision": 0.4523809523809524,
+              "recall": 0.21348314606741572,
+              "f0.5": 0.3696498054474708
+            },
+            "all_edits": {
+              "tp": 20,
+              "predicted": 42,
+              "gold": 4549,
+              "precision": 0.47619047619047616,
+              "recall": 0.004396570674873599,
+              "f0.5": 0.0211999152003392
+            },
+            "agreement_on_clean": 3,
+            "all_on_clean": 3,
+            "agreement_alerts": 42,
+            "all_alerts": 42,
+            "clean_agreement_alerts": 3,
+            "unadjudicated_agreement_alerts": 0,
+            "multiword_expansion": 0,
+            "word_count": 37338,
+            "exact_by_gold_category": {
+              "R:OTHER": [0, 497],
+              "M:DET": [0, 366],
+              "R:ORTH": [0, 214],
+              "M:PUNCT": [0, 248],
+              "R:VERB": [0, 184],
+              "R:NOUN": [0, 157],
+              "R:NOUN:NUM": [0, 174],
+              "R:PREP": [0, 255],
+              "R:MORPH": [0, 91],
+              "R:PUNCT": [0, 118],
+              "M:PRON": [0, 72],
+              "R:WO": [0, 86],
+              "R:VERB:INFL": [0, 11],
+              "M:PREP": [0, 116],
+              "R:DET": [0, 117],
+              "U:PUNCT": [0, 105],
+              "R:VERB:TENSE": [1, 168],
+              "M:VERB": [0, 31],
+              "R:ADV": [0, 45],
+              "M:OTHER": [0, 55],
+              "U:DET": [0, 142],
+              "R:SPELL": [0, 452],
+              "U:PREP": [0, 106],
+              "U:ADV": [0, 23],
+              "M:NOUN": [0, 22],
+              "R:ADJ": [0, 68],
+              "M:VERB:FORM": [0, 10],
+              "U:VERB": [0, 28],
+              "R:VERB:SVA": [19, 89],
+              "U:OTHER": [0, 28],
+              "M:NOUN:POSS": [0, 19],
+              "M:VERB:TENSE": [0, 38],
+              "R:VERB:FORM": [0, 124],
+              "R:CONJ": [0, 8],
+              "U:VERB:FORM": [0, 32],
+              "R:NOUN:INFL": [0, 35],
+              "R:PRON": [0, 51],
+              "M:ADV": [0, 19],
+              "R:ADJ:FORM": [0, 10],
+              "U:PRON": [0, 25],
+              "M:PART": [0, 4],
+              "U:VERB:TENSE": [0, 26],
+              "R:NOUN:POSS": [0, 8],
+              "U:ADJ": [0, 9],
+              "U:NOUN": [0, 23],
+              "M:CONJ": [0, 17],
+              "M:ADJ": [0, 7],
+              "U:NOUN:POSS": [0, 4],
+              "U:CONJ": [0, 5],
+              "U:CONTR": [0, 2],
+              "R:CONTR": [0, 1],
+              "R:PART": [0, 2],
+              "U:PART": [0, 2]
+            }
+          },
+          "resources": {
+            "process_batches": [
+              [0.08, 0.04, 0.03, 15100.0],
+              [0.09, 0.06, 0.03, 15192.0],
+              [0.07, 0.06, 0.01, 12908.0]
+            ],
+            "work": {
+              "retokenized_words": 36849,
+              "rescanned_bytes": 198933,
+              "reused_paragraphs": 0,
+              "local_paragraphs": 2671,
+              "contextual_passes": 0,
+              "global_passes": 0,
+              "echo_paragraphs": 0,
+              "ngram_paragraphs": 0,
+              "repetition_selections_reused": 0,
+              "evidence_extractions": 0,
+              "agreement_words": 36849,
+              "agreement_candidates": 5375,
+              "agreement_abstained": 3975
+            },
+            "wall_seconds": 0.2982373459999508
+          }
+        },
+        "harper": {
+          "overall": {
+            "docs": 2695,
+            "clean": 903,
+            "groups": 99,
+            "detection": {
+              "tp": 2,
+              "predicted": 13,
+              "gold": 89,
+              "precision": 0.15384615384615385,
+              "recall": 0.02247191011235955,
+              "f0.5": 0.07092198581560284
+            },
+            "repair": {
+              "tp": 2,
+              "predicted": 13,
+              "gold": 89,
+              "precision": 0.15384615384615385,
+              "recall": 0.02247191011235955,
+              "f0.5": 0.07092198581560284
+            },
+            "all_edits": {
+              "tp": 454,
+              "predicted": 1094,
+              "gold": 4549,
+              "precision": 0.4149908592321755,
+              "recall": 0.09980215431963069,
+              "f0.5": 0.2543417366946779
+            },
+            "agreement_on_clean": 0,
+            "all_on_clean": 97,
+            "agreement_alerts": 13,
+            "all_alerts": 1231,
+            "clean_agreement_alerts": 0,
+            "unadjudicated_agreement_alerts": 0,
+            "multiword_expansion": 0,
+            "word_count": 37338,
+            "exact_by_gold_category": {
+              "R:OTHER": [17, 497],
+              "M:DET": [1, 366],
+              "R:ORTH": [57, 214],
+              "M:PUNCT": [3, 248],
+              "R:VERB": [3, 184],
+              "R:NOUN": [1, 157],
+              "R:NOUN:NUM": [9, 174],
+              "R:PREP": [3, 255],
+              "R:MORPH": [10, 91],
+              "R:PUNCT": [0, 118],
+              "M:PRON": [0, 72],
+              "R:WO": [0, 86],
+              "R:VERB:INFL": [7, 11],
+              "M:PREP": [0, 116],
+              "R:DET": [13, 117],
+              "U:PUNCT": [0, 105],
+              "R:VERB:TENSE": [1, 168],
+              "M:VERB": [0, 31],
+              "R:ADV": [1, 45],
+              "M:OTHER": [0, 55],
+              "U:DET": [3, 142],
+              "R:SPELL": [286, 452],
+              "U:PREP": [0, 106],
+              "U:ADV": [0, 23],
+              "M:NOUN": [0, 22],
+              "R:ADJ": [1, 68],
+              "M:VERB:FORM": [0, 10],
+              "U:VERB": [0, 28],
+              "R:VERB:SVA": [2, 89],
+              "U:OTHER": [0, 28],
+              "M:NOUN:POSS": [0, 19],
+              "M:VERB:TENSE": [0, 38],
+              "R:VERB:FORM": [5, 124],
+              "R:CONJ": [0, 8],
+              "U:VERB:FORM": [0, 32],
+              "R:NOUN:INFL": [27, 35],
+              "R:PRON": [1, 51],
+              "M:ADV": [0, 19],
+              "R:ADJ:FORM": [0, 10],
+              "U:PRON": [0, 25],
+              "M:PART": [0, 4],
+              "U:VERB:TENSE": [1, 26],
+              "R:NOUN:POSS": [2, 8],
+              "U:ADJ": [0, 9],
+              "U:NOUN": [0, 23],
+              "M:CONJ": [0, 17],
+              "M:ADJ": [0, 7],
+              "U:NOUN:POSS": [0, 4],
+              "U:CONJ": [0, 5],
+              "U:CONTR": [0, 2],
+              "R:CONTR": [0, 1],
+              "R:PART": [0, 2],
+              "U:PART": [0, 2]
+            }
+          },
+          "resources": {
+            "process_batches": [
+              [26.3, 21.71, 0.59, 207084.0],
+              [28.12, 24.71, 0.47, 214988.0],
+              [21.19, 20.13, 0.73, 207208.0]
+            ],
+            "wall_seconds": 68.423579702001
+          }
+        },
+        "languagetool": {
+          "overall": {
+            "docs": 2695,
+            "clean": 903,
+            "groups": 99,
+            "detection": {
+              "tp": 22,
+              "predicted": 41,
+              "gold": 89,
+              "precision": 0.5365853658536586,
+              "recall": 0.24719101123595505,
+              "f0.5": 0.4347826086956522
+            },
+            "repair": {
+              "tp": 22,
+              "predicted": 41,
+              "gold": 89,
+              "precision": 0.5365853658536586,
+              "recall": 0.24719101123595505,
+              "f0.5": 0.4347826086956522
+            },
+            "all_edits": {
+              "tp": 521,
+              "predicted": 1364,
+              "gold": 4549,
+              "precision": 0.3819648093841642,
+              "recall": 0.11453066608045724,
+              "f0.5": 0.26036981509245377
+            },
+            "agreement_on_clean": 0,
+            "all_on_clean": 91,
+            "agreement_alerts": 41,
+            "all_alerts": 1426,
+            "clean_agreement_alerts": 0,
+            "unadjudicated_agreement_alerts": 0,
+            "multiword_expansion": 0,
+            "word_count": 37338,
+            "exact_by_gold_category": {
+              "R:OTHER": [31, 497],
+              "M:DET": [2, 366],
+              "R:ORTH": [75, 214],
+              "M:PUNCT": [3, 248],
+              "R:VERB": [1, 184],
+              "R:NOUN": [0, 157],
+              "R:NOUN:NUM": [11, 174],
+              "R:PREP": [7, 255],
+              "R:MORPH": [11, 91],
+              "R:PUNCT": [3, 118],
+              "M:PRON": [1, 72],
+              "R:WO": [0, 86],
+              "R:VERB:INFL": [6, 11],
+              "M:PREP": [2, 116],
+              "R:DET": [16, 117],
+              "U:PUNCT": [0, 105],
+              "R:VERB:TENSE": [2, 168],
+              "M:VERB": [0, 31],
+              "R:ADV": [0, 45],
+              "M:OTHER": [0, 55],
+              "U:DET": [2, 142],
+              "R:SPELL": [264, 452],
+              "U:PREP": [4, 106],
+              "U:ADV": [0, 23],
+              "M:NOUN": [0, 22],
+              "R:ADJ": [0, 68],
+              "M:VERB:FORM": [3, 10],
+              "U:VERB": [0, 28],
+              "R:VERB:SVA": [22, 89],
+              "U:OTHER": [0, 28],
+              "M:NOUN:POSS": [0, 19],
+              "M:VERB:TENSE": [1, 38],
+              "R:VERB:FORM": [24, 124],
+              "R:CONJ": [0, 8],
+              "U:VERB:FORM": [0, 32],
+              "R:NOUN:INFL": [29, 35],
+              "R:PRON": [0, 51],
+              "M:ADV": [0, 19],
+              "R:ADJ:FORM": [0, 10],
+              "U:PRON": [0, 25],
+              "M:PART": [0, 4],
+              "U:VERB:TENSE": [0, 26],
+              "R:NOUN:POSS": [0, 8],
+              "U:ADJ": [0, 9],
+              "U:NOUN": [0, 23],
+              "M:CONJ": [0, 17],
+              "M:ADJ": [0, 7],
+              "U:NOUN:POSS": [0, 4],
+              "U:CONJ": [1, 5],
+              "U:CONTR": [0, 2],
+              "R:CONTR": [0, 1],
+              "R:PART": [0, 2],
+              "U:PART": [0, 2]
+            }
+          },
+          "resources": {
+            "wall_seconds": 35.76787589000014,
+            "threads": 4,
+            "request_p95_ms": 123.92697599898383,
+            "software": {
+              "name": "LanguageTool",
+              "version": "6.9-SNAPSHOT",
+              "buildDate": "2026-12-01 18:47:47 +0100",
+              "apiVersion": 1,
+              "premium": false,
+              "premiumHint": "You might be missing errors only the Premium version can find. Contact us at support<at>languagetoolplus.com.",
+              "status": ""
+            }
+          }
+        },
+        "deepquill": {
+          "overall": {
+            "docs": 2695,
+            "clean": 903,
+            "groups": 99,
+            "detection": {
+              "tp": 24,
+              "predicted": 59,
+              "gold": 89,
+              "precision": 0.4067796610169492,
+              "recall": 0.2696629213483146,
+              "f0.5": 0.3692307692307692
+            },
+            "repair": {
+              "tp": 24,
+              "predicted": 59,
+              "gold": 89,
+              "precision": 0.4067796610169492,
+              "recall": 0.2696629213483146,
+              "f0.5": 0.3692307692307692
+            },
+            "all_edits": {
+              "tp": 760,
+              "predicted": 1163,
+              "gold": 4549,
+              "precision": 0.6534823731728289,
+              "recall": 0.16706968564519675,
+              "f0.5": 0.4129985871100967
+            },
+            "agreement_on_clean": 1,
+            "all_on_clean": 57,
+            "agreement_alerts": 59,
+            "all_alerts": 1163,
+            "clean_agreement_alerts": 1,
+            "unadjudicated_agreement_alerts": 0,
+            "multiword_expansion": 0,
+            "word_count": 37338,
+            "exact_by_gold_category": {
+              "R:OTHER": [31, 497],
+              "M:DET": [57, 366],
+              "R:ORTH": [36, 214],
+              "M:PUNCT": [17, 248],
+              "R:VERB": [5, 184],
+              "R:NOUN": [1, 157],
+              "R:NOUN:NUM": [63, 174],
+              "R:PREP": [71, 255],
+              "R:MORPH": [20, 91],
+              "R:PUNCT": [10, 118],
+              "M:PRON": [7, 72],
+              "R:WO": [0, 86],
+              "R:VERB:INFL": [6, 11],
+              "M:PREP": [16, 116],
+              "R:DET": [16, 117],
+              "U:PUNCT": [16, 105],
+              "R:VERB:TENSE": [21, 168],
+              "M:VERB": [2, 31],
+              "R:ADV": [3, 45],
+              "M:OTHER": [0, 55],
+              "U:DET": [22, 142],
+              "R:SPELL": [172, 452],
+              "U:PREP": [35, 106],
+              "U:ADV": [2, 23],
+              "M:NOUN": [0, 22],
+              "R:ADJ": [1, 68],
+              "M:VERB:FORM": [3, 10],
+              "U:VERB": [5, 28],
+              "R:VERB:SVA": [26, 89],
+              "U:OTHER": [0, 28],
+              "M:NOUN:POSS": [0, 19],
+              "M:VERB:TENSE": [3, 38],
+              "R:VERB:FORM": [44, 124],
+              "R:CONJ": [0, 8],
+              "U:VERB:FORM": [1, 32],
+              "R:NOUN:INFL": [24, 35],
+              "R:PRON": [3, 51],
+              "M:ADV": [1, 19],
+              "R:ADJ:FORM": [1, 10],
+              "U:PRON": [5, 25],
+              "M:PART": [0, 4],
+              "U:VERB:TENSE": [11, 26],
+              "R:NOUN:POSS": [0, 8],
+              "U:ADJ": [0, 9],
+              "U:NOUN": [0, 23],
+              "M:CONJ": [0, 17],
+              "M:ADJ": [0, 7],
+              "U:NOUN:POSS": [1, 4],
+              "U:CONJ": [1, 5],
+              "U:CONTR": [1, 2],
+              "R:CONTR": [0, 1],
+              "R:PART": [0, 2],
+              "U:PART": [0, 2]
+            }
+          },
+          "resources": {
+            "model_bytes": 256279090,
+            "rss_kib": 891348,
+            "user_seconds": 372.608855,
+            "system_seconds": 8.7004,
+            "initialization_seconds": 1.7677663800004666,
+            "inference_seconds": 188.2266420169999,
+            "request_p95_ms": 146.6553889986244,
+            "threads": 2,
+            "truncated_passes": 6,
+            "unsupported_tags": 1
+          }
+        },
+        "kotoshu": {
+          "overall": {
+            "docs": 2695,
+            "clean": 903,
+            "groups": 99,
+            "detection": {
+              "tp": 39,
+              "predicted": 67,
+              "gold": 89,
+              "precision": 0.582089552238806,
+              "recall": 0.43820224719101125,
+              "f0.5": 0.546218487394958
+            },
+            "repair": {
+              "tp": 39,
+              "predicted": 67,
+              "gold": 89,
+              "precision": 0.582089552238806,
+              "recall": 0.43820224719101125,
+              "f0.5": 0.546218487394958
+            },
+            "all_edits": {
+              "tp": 553,
+              "predicted": 1487,
+              "gold": 4549,
+              "precision": 0.3718897108271688,
+              "recall": 0.121565179160255,
+              "f0.5": 0.26340859293131375
+            },
+            "agreement_on_clean": 2,
+            "all_on_clean": 125,
+            "agreement_alerts": 67,
+            "all_alerts": 1487,
+            "clean_agreement_alerts": 2,
+            "unadjudicated_agreement_alerts": 0,
+            "multiword_expansion": 1,
+            "word_count": 37338,
+            "exact_by_gold_category": {
+              "R:OTHER": [7, 497],
+              "M:DET": [139, 366],
+              "R:ORTH": [39, 214],
+              "M:PUNCT": [29, 248],
+              "R:VERB": [2, 184],
+              "R:NOUN": [0, 157],
+              "R:NOUN:NUM": [11, 174],
+              "R:PREP": [53, 255],
+              "R:MORPH": [6, 91],
+              "R:PUNCT": [0, 118],
+              "M:PRON": [6, 72],
+              "R:WO": [0, 86],
+              "R:VERB:INFL": [0, 11],
+              "M:PREP": [5, 116],
+              "R:DET": [19, 117],
+              "U:PUNCT": [3, 105],
+              "R:VERB:TENSE": [8, 168],
+              "M:VERB": [2, 31],
+              "R:ADV": [0, 45],
+              "M:OTHER": [0, 55],
+              "U:DET": [66, 142],
+              "R:SPELL": [40, 452],
+              "U:PREP": [22, 106],
+              "U:ADV": [1, 23],
+              "M:NOUN": [0, 22],
+              "R:ADJ": [0, 68],
+              "M:VERB:FORM": [3, 10],
+              "U:VERB": [7, 28],
+              "R:VERB:SVA": [41, 89],
+              "U:OTHER": [0, 28],
+              "M:NOUN:POSS": [0, 19],
+              "M:VERB:TENSE": [2, 38],
+              "R:VERB:FORM": [1, 124],
+              "R:CONJ": [0, 8],
+              "U:VERB:FORM": [15, 32],
+              "R:NOUN:INFL": [10, 35],
+              "R:PRON": [1, 51],
+              "M:ADV": [0, 19],
+              "R:ADJ:FORM": [0, 10],
+              "U:PRON": [5, 25],
+              "M:PART": [0, 4],
+              "U:VERB:TENSE": [7, 26],
+              "R:NOUN:POSS": [0, 8],
+              "U:ADJ": [0, 9],
+              "U:NOUN": [1, 23],
+              "M:CONJ": [2, 17],
+              "M:ADJ": [0, 7],
+              "U:NOUN:POSS": [0, 4],
+              "U:CONJ": [0, 5],
+              "U:CONTR": [0, 2],
+              "R:CONTR": [0, 1],
+              "R:PART": [0, 2],
+              "U:PART": [0, 2]
+            }
+          },
+          "resources": {
+            "model_bytes": 128754455,
+            "rss_kib": 292004,
+            "user_seconds": 274.4387,
+            "system_seconds": 1.595268,
+            "initialization_seconds": 0.7812075540005026,
+            "inference_seconds": 134.25937475499995,
+            "request_p95_ms": 131.7316260010557,
+            "threads": 2,
+            "truncated_passes": 0,
+            "unsupported_tags": 0
+          }
+        }
+      },
+      "matched_recall": {
+        "harper": {
+          "recall": 0.02247191011235955,
+          "first_alerts_per_clean_case": 0.0003497114880223815,
+          "second_alerts_per_clean_case": 0.0,
+          "difference": 0.0003497114880223815,
+          "difference_ci95": [0.0, 0.0015874695734998411],
+          "valid_bootstrap_trials": 1052,
+          "clusters": 99
+        },
+        "languagetool": {
+          "recall": 0.21348314606741572,
+          "first_alerts_per_clean_case": 0.0033222591362126247,
+          "second_alerts_per_clean_case": 0.0,
+          "difference": 0.0033222591362126247,
+          "difference_ci95": [0.0, 0.007329842931937173],
+          "valid_bootstrap_trials": 1200,
+          "clusters": 99
+        },
+        "deepquill": {
+          "recall": 0.21348314606741572,
+          "first_alerts_per_clean_case": 0.0033222591362126247,
+          "second_alerts_per_clean_case": 0.0008767072720561092,
+          "difference": 0.0024455518641565152,
+          "difference_ci95": [-0.0011290005890437858, 0.006593406593406593],
+          "valid_bootstrap_trials": 1200,
+          "clusters": 99
+        },
+        "kotoshu": {
+          "recall": 0.21348314606741572,
+          "first_alerts_per_clean_case": 0.0033222591362126247,
+          "second_alerts_per_clean_case": 0.0010790243348382882,
+          "difference": 0.0022432348013743364,
+          "difference_ci95": [-0.001709216202284381, 0.00685215493726132],
+          "valid_bootstrap_trials": 1200,
+          "clusters": 99
+        }
+      }
+    },
+    "blimp": {
+      "systems": {
+        "bluepencil": {
+          "overall": {
+            "docs": 10800,
+            "clean": 5400,
+            "groups": 5400,
+            "detection": {
+              "tp": 3042,
+              "predicted": 3146,
+              "gold": 5400,
+              "precision": 0.9669421487603306,
+              "recall": 0.5633333333333334,
+              "f0.5": 0.8457517793594306
+            },
+            "repair": {
+              "tp": 1662,
+              "predicted": 2024,
+              "gold": 3600,
+              "precision": 0.8211462450592886,
+              "recall": 0.46166666666666667,
+              "f0.5": 0.710499316005472
+            },
+            "agreement_on_clean": 33,
+            "all_on_clean": 33,
+            "agreement_alerts": 3146,
+            "all_alerts": 3146,
+            "clean_agreement_alerts": 33,
+            "unadjudicated_agreement_alerts": 0,
+            "multiword_expansion": 0,
+            "word_count": 67110
+          },
+          "resources": {
+            "process_batches": [
+              [0.09, 0.06, 0.02, 13728.0],
+              [0.08, 0.06, 0.02, 13736.0],
+              [0.09, 0.06, 0.03, 13436.0],
+              [0.09, 0.05, 0.04, 13448.0],
+              [0.08, 0.05, 0.03, 13436.0],
+              [0.09, 0.06, 0.03, 13644.0],
+              [0.07, 0.03, 0.02, 13556.0],
+              [0.11, 0.04, 0.07, 13876.0],
+              [0.09, 0.06, 0.04, 14144.0],
+              [0.09, 0.05, 0.03, 14404.0],
+              [0.05, 0.04, 0.02, 13628.0]
+            ],
+            "work": {
+              "retokenized_words": 67110,
+              "rescanned_bytes": 422270,
+              "reused_paragraphs": 0,
+              "local_paragraphs": 10800,
+              "contextual_passes": 0,
+              "global_passes": 0,
+              "echo_paragraphs": 0,
+              "ngram_paragraphs": 0,
+              "repetition_selections_reused": 0,
+              "evidence_extractions": 0,
+              "agreement_words": 67110,
+              "agreement_candidates": 13624,
+              "agreement_abstained": 6491
+            },
+            "wall_seconds": 1.2619943610006885
+          },
+          "families": {
+            "distractor_agreement_relational_noun": {
+              "docs": 1800,
+              "clean": 900,
+              "groups": 900,
+              "detection": {
+                "tp": 487,
+                "predicted": 496,
+                "gold": 900,
+                "precision": 0.9818548387096774,
+                "recall": 0.5411111111111111,
+                "f0.5": 0.8443134535367545
+              },
+              "repair": {
+                "tp": 420,
+                "predicted": 496,
+                "gold": 900,
+                "precision": 0.8467741935483871,
+                "recall": 0.4666666666666667,
+                "f0.5": 0.7281553398058254
+              },
+              "agreement_on_clean": 0,
+              "all_on_clean": 0,
+              "agreement_alerts": 496,
+              "all_alerts": 496,
+              "clean_agreement_alerts": 0,
+              "unadjudicated_agreement_alerts": 0,
+              "multiword_expansion": 0,
+              "word_count": 14490
+            },
+            "distractor_agreement_relative_clause": {
+              "docs": 1800,
+              "clean": 900,
+              "groups": 900,
+              "detection": {
+                "tp": 393,
+                "predicted": 460,
+                "gold": 900,
+                "precision": 0.8543478260869565,
+                "recall": 0.43666666666666665,
+                "f0.5": 0.7171532846715328
+              },
+              "repair": {
+                "tp": 350,
+                "predicted": 460,
+                "gold": 900,
+                "precision": 0.7608695652173914,
+                "recall": 0.3888888888888889,
+                "f0.5": 0.6386861313868614
+              },
+              "agreement_on_clean": 15,
+              "all_on_clean": 15,
+              "agreement_alerts": 460,
+              "all_alerts": 460,
+              "clean_agreement_alerts": 15,
+              "unadjudicated_agreement_alerts": 0,
+              "multiword_expansion": 0,
+              "word_count": 17826
+            },
+            "irregular_plural_subject_verb_agreement_1": {
+              "docs": 1800,
+              "clean": 900,
+              "groups": 900,
+              "detection": {
+                "tp": 534,
+                "predicted": 548,
+                "gold": 900,
+                "precision": 0.9744525547445255,
+                "recall": 0.5933333333333334,
+                "f0.5": 0.8635187580853815
+              },
+              "repair": {
+                "tp": 438,
+                "predicted": 548,
+                "gold": 900,
+                "precision": 0.7992700729927007,
+                "recall": 0.4866666666666667,
+                "f0.5": 0.7082794307891332
+              },
+              "agreement_on_clean": 7,
+              "all_on_clean": 7,
+              "agreement_alerts": 548,
+              "all_alerts": 548,
+              "clean_agreement_alerts": 7,
+              "unadjudicated_agreement_alerts": 0,
+              "multiword_expansion": 0,
+              "word_count": 9528
+            },
+            "irregular_plural_subject_verb_agreement_2": {
+              "docs": 1800,
+              "clean": 900,
+              "groups": 900,
+              "detection": {
+                "tp": 555,
+                "predicted": 558,
+                "gold": 900,
+                "precision": 0.9946236559139785,
+                "recall": 0.6166666666666667,
+                "f0.5": 0.886015325670498
+              },
+              "agreement_on_clean": 2,
+              "all_on_clean": 2,
+              "agreement_alerts": 558,
+              "all_alerts": 558,
+              "clean_agreement_alerts": 2,
+              "unadjudicated_agreement_alerts": 0,
+              "multiword_expansion": 0,
+              "word_count": 8322
+            },
+            "regular_plural_subject_verb_agreement_1": {
+              "docs": 1800,
+              "clean": 900,
+              "groups": 900,
+              "detection": {
+                "tp": 512,
+                "predicted": 520,
+                "gold": 900,
+                "precision": 0.9846153846153847,
+                "recall": 0.5688888888888889,
+                "f0.5": 0.8590604026845637
+              },
+              "repair": {
+                "tp": 454,
+                "predicted": 520,
+                "gold": 900,
+                "precision": 0.8730769230769231,
+                "recall": 0.5044444444444445,
+                "f0.5": 0.761744966442953
+              },
+              "agreement_on_clean": 6,
+              "all_on_clean": 6,
+              "agreement_alerts": 520,
+              "all_alerts": 520,
+              "clean_agreement_alerts": 6,
+              "unadjudicated_agreement_alerts": 0,
+              "multiword_expansion": 0,
+              "word_count": 8732
+            },
+            "regular_plural_subject_verb_agreement_2": {
+              "docs": 1800,
+              "clean": 900,
+              "groups": 900,
+              "detection": {
+                "tp": 561,
+                "predicted": 564,
+                "gold": 900,
+                "precision": 0.9946808510638298,
+                "recall": 0.6233333333333333,
+                "f0.5": 0.8887832699619771
+              },
+              "agreement_on_clean": 3,
+              "all_on_clean": 3,
+              "agreement_alerts": 564,
+              "all_alerts": 564,
+              "clean_agreement_alerts": 3,
+              "unadjudicated_agreement_alerts": 0,
+              "multiword_expansion": 0,
+              "word_count": 8212
+            }
+          }
+        },
+        "harper": {
+          "overall": {
+            "docs": 10800,
+            "clean": 5400,
+            "groups": 5400,
+            "detection": {
+              "tp": 1,
+              "predicted": 1,
+              "gold": 5400,
+              "precision": 1.0,
+              "recall": 0.00018518518518518518,
+              "f0.5": 0.000925240562546262
+            },
+            "repair": {
+              "tp": 1,
+              "predicted": 1,
+              "gold": 3600,
+              "precision": 1.0,
+              "recall": 0.0002777777777777778,
+              "f0.5": 0.0013873473917869036
+            },
+            "agreement_on_clean": 0,
+            "all_on_clean": 311,
+            "agreement_alerts": 1,
+            "all_alerts": 633,
+            "clean_agreement_alerts": 0,
+            "unadjudicated_agreement_alerts": 0,
+            "multiword_expansion": 0,
+            "word_count": 67110
+          },
+          "resources": {
+            "process_batches": [
+              [22.39, 18.48, 0.43, 168444.0],
+              [13.49, 14.7, 0.28, 169212.0],
+              [27.82, 22.69, 0.79, 169028.0],
+              [26.86, 21.68, 0.63, 168804.0],
+              [29.01, 22.88, 0.73, 168640.0],
+              [21.02, 18.98, 0.41, 169108.0],
+              [25.77, 21.69, 0.56, 169252.0],
+              [20.64, 20.16, 0.67, 168948.0],
+              [29.42, 24.02, 0.86, 168816.0],
+              [22.4, 18.94, 0.53, 168764.0],
+              [11.73, 12.11, 0.4, 169212.0]
+            ],
+            "wall_seconds": 228.40151146500102
+          },
+          "families": {
+            "distractor_agreement_relational_noun": {
+              "docs": 1800,
+              "clean": 900,
+              "groups": 900,
+              "detection": {
+                "tp": 0,
+                "predicted": 0,
+                "gold": 900,
+                "precision": null,
+                "recall": 0.0,
+                "f0.5": 0
+              },
+              "repair": {
+                "tp": 0,
+                "predicted": 0,
+                "gold": 900,
+                "precision": null,
+                "recall": 0.0,
+                "f0.5": 0
+              },
+              "agreement_on_clean": 0,
+              "all_on_clean": 66,
+              "agreement_alerts": 0,
+              "all_alerts": 136,
+              "clean_agreement_alerts": 0,
+              "unadjudicated_agreement_alerts": 0,
+              "multiword_expansion": 0,
+              "word_count": 14490
+            },
+            "distractor_agreement_relative_clause": {
+              "docs": 1800,
+              "clean": 900,
+              "groups": 900,
+              "detection": {
+                "tp": 0,
+                "predicted": 0,
+                "gold": 900,
+                "precision": null,
+                "recall": 0.0,
+                "f0.5": 0
+              },
+              "repair": {
+                "tp": 0,
+                "predicted": 0,
+                "gold": 900,
+                "precision": null,
+                "recall": 0.0,
+                "f0.5": 0
+              },
+              "agreement_on_clean": 0,
+              "all_on_clean": 61,
+              "agreement_alerts": 0,
+              "all_alerts": 128,
+              "clean_agreement_alerts": 0,
+              "unadjudicated_agreement_alerts": 0,
+              "multiword_expansion": 0,
+              "word_count": 17826
+            },
+            "irregular_plural_subject_verb_agreement_1": {
+              "docs": 1800,
+              "clean": 900,
+              "groups": 900,
+              "detection": {
+                "tp": 1,
+                "predicted": 1,
+                "gold": 900,
+                "precision": 1.0,
+                "recall": 0.0011111111111111111,
+                "f0.5": 0.0055309734513274336
+              },
+              "repair": {
+                "tp": 1,
+                "predicted": 1,
+                "gold": 900,
+                "precision": 1.0,
+                "recall": 0.0011111111111111111,
+                "f0.5": 0.0055309734513274336
+              },
+              "agreement_on_clean": 0,
+              "all_on_clean": 69,
+              "agreement_alerts": 1,
+              "all_alerts": 142,
+              "clean_agreement_alerts": 0,
+              "unadjudicated_agreement_alerts": 0,
+              "multiword_expansion": 0,
+              "word_count": 9528
+            },
+            "irregular_plural_subject_verb_agreement_2": {
+              "docs": 1800,
+              "clean": 900,
+              "groups": 900,
+              "detection": {
+                "tp": 0,
+                "predicted": 0,
+                "gold": 900,
+                "precision": null,
+                "recall": 0.0,
+                "f0.5": 0
+              },
+              "agreement_on_clean": 0,
+              "all_on_clean": 37,
+              "agreement_alerts": 0,
+              "all_alerts": 67,
+              "clean_agreement_alerts": 0,
+              "unadjudicated_agreement_alerts": 0,
+              "multiword_expansion": 0,
+              "word_count": 8322
+            },
+            "regular_plural_subject_verb_agreement_1": {
+              "docs": 1800,
+              "clean": 900,
+              "groups": 900,
+              "detection": {
+                "tp": 0,
+                "predicted": 0,
+                "gold": 900,
+                "precision": null,
+                "recall": 0.0,
+                "f0.5": 0
+              },
+              "repair": {
+                "tp": 0,
+                "predicted": 0,
+                "gold": 900,
+                "precision": null,
+                "recall": 0.0,
+                "f0.5": 0
+              },
+              "agreement_on_clean": 0,
+              "all_on_clean": 51,
+              "agreement_alerts": 0,
+              "all_alerts": 103,
+              "clean_agreement_alerts": 0,
+              "unadjudicated_agreement_alerts": 0,
+              "multiword_expansion": 0,
+              "word_count": 8732
+            },
+            "regular_plural_subject_verb_agreement_2": {
+              "docs": 1800,
+              "clean": 900,
+              "groups": 900,
+              "detection": {
+                "tp": 0,
+                "predicted": 0,
+                "gold": 900,
+                "precision": null,
+                "recall": 0.0,
+                "f0.5": 0
+              },
+              "agreement_on_clean": 0,
+              "all_on_clean": 27,
+              "agreement_alerts": 0,
+              "all_alerts": 57,
+              "clean_agreement_alerts": 0,
+              "unadjudicated_agreement_alerts": 0,
+              "multiword_expansion": 0,
+              "word_count": 8212
+            }
+          }
+        },
+        "languagetool": {
+          "overall": {
+            "docs": 10800,
+            "clean": 5400,
+            "groups": 5400,
+            "detection": {
+              "tp": 2035,
+              "predicted": 2102,
+              "gold": 5400,
+              "precision": 0.9681255946717412,
+              "recall": 0.3768518518518518,
+              "f0.5": 0.7368916570104288
+            },
+            "repair": {
+              "tp": 1053,
+              "predicted": 1243,
+              "gold": 3600,
+              "precision": 0.8471440064360418,
+              "recall": 0.2925,
+              "f0.5": 0.614209052729818
+            },
+            "agreement_on_clean": 41,
+            "all_on_clean": 200,
+            "agreement_alerts": 2102,
+            "all_alerts": 2470,
+            "clean_agreement_alerts": 42,
+            "unadjudicated_agreement_alerts": 0,
+            "multiword_expansion": 0,
+            "word_count": 67110
+          },
+          "resources": {
+            "wall_seconds": 81.4367552950007,
+            "threads": 4,
+            "request_p95_ms": 60.899451998920995,
+            "software": {
+              "name": "LanguageTool",
+              "version": "6.9-SNAPSHOT",
+              "buildDate": "2026-12-01 18:47:47 +0100",
+              "apiVersion": 1,
+              "premium": false,
+              "premiumHint": "You might be missing errors only the Premium version can find. Contact us at support<at>languagetoolplus.com.",
+              "status": ""
+            }
+          },
+          "families": {
+            "distractor_agreement_relational_noun": {
+              "docs": 1800,
+              "clean": 900,
+              "groups": 900,
+              "detection": {
+                "tp": 369,
+                "predicted": 381,
+                "gold": 900,
+                "precision": 0.968503937007874,
+                "recall": 0.41,
+                "f0.5": 0.761138613861386
+              },
+              "repair": {
+                "tp": 325,
+                "predicted": 381,
+                "gold": 900,
+                "precision": 0.8530183727034121,
+                "recall": 0.3611111111111111,
+                "f0.5": 0.6703795379537955
+              },
+              "agreement_on_clean": 3,
+              "all_on_clean": 64,
+              "agreement_alerts": 381,
+              "all_alerts": 495,
+              "clean_agreement_alerts": 3,
+              "unadjudicated_agreement_alerts": 0,
+              "multiword_expansion": 0,
+              "word_count": 14490
+            },
+            "distractor_agreement_relative_clause": {
+              "docs": 1800,
+              "clean": 900,
+              "groups": 900,
+              "detection": {
+                "tp": 1,
+                "predicted": 36,
+                "gold": 900,
+                "precision": 0.027777777777777776,
+                "recall": 0.0011111111111111111,
+                "f0.5": 0.004789272030651341
+              },
+              "repair": {
+                "tp": 1,
+                "predicted": 36,
+                "gold": 900,
+                "precision": 0.027777777777777776,
+                "recall": 0.0011111111111111111,
+                "f0.5": 0.004789272030651341
+              },
+              "agreement_on_clean": 22,
+              "all_on_clean": 59,
+              "agreement_alerts": 36,
+              "all_alerts": 112,
+              "clean_agreement_alerts": 23,
+              "unadjudicated_agreement_alerts": 0,
+              "multiword_expansion": 0,
+              "word_count": 17826
+            },
+            "irregular_plural_subject_verb_agreement_1": {
+              "docs": 1800,
+              "clean": 900,
+              "groups": 900,
+              "detection": {
+                "tp": 402,
+                "predicted": 403,
+                "gold": 900,
+                "precision": 0.9975186104218362,
+                "recall": 0.44666666666666666,
+                "f0.5": 0.8001592356687899
+              },
+              "repair": {
+                "tp": 327,
+                "predicted": 403,
+                "gold": 900,
+                "precision": 0.8114143920595533,
+                "recall": 0.36333333333333334,
+                "f0.5": 0.6508757961783439
+              },
+              "agreement_on_clean": 1,
+              "all_on_clean": 13,
+              "agreement_alerts": 403,
+              "all_alerts": 470,
+              "clean_agreement_alerts": 1,
+              "unadjudicated_agreement_alerts": 0,
+              "multiword_expansion": 0,
+              "word_count": 9528
+            },
+            "irregular_plural_subject_verb_agreement_2": {
+              "docs": 1800,
+              "clean": 900,
+              "groups": 900,
+              "detection": {
+                "tp": 427,
+                "predicted": 431,
+                "gold": 900,
+                "precision": 0.9907192575406032,
+                "recall": 0.47444444444444445,
+                "f0.5": 0.8136432926829268
+              },
+              "agreement_on_clean": 4,
+              "all_on_clean": 12,
+              "agreement_alerts": 431,
+              "all_alerts": 450,
+              "clean_agreement_alerts": 4,
+              "unadjudicated_agreement_alerts": 0,
+              "multiword_expansion": 0,
+              "word_count": 8322
+            },
+            "regular_plural_subject_verb_agreement_1": {
+              "docs": 1800,
+              "clean": 900,
+              "groups": 900,
+              "detection": {
+                "tp": 413,
+                "predicted": 423,
+                "gold": 900,
+                "precision": 0.9763593380614657,
+                "recall": 0.4588888888888889,
+                "f0.5": 0.7966820987654321
+              },
+              "repair": {
+                "tp": 400,
+                "predicted": 423,
+                "gold": 900,
+                "precision": 0.9456264775413712,
+                "recall": 0.4444444444444444,
+                "f0.5": 0.7716049382716048
+              },
+              "agreement_on_clean": 6,
+              "all_on_clean": 40,
+              "agreement_alerts": 423,
+              "all_alerts": 494,
+              "clean_agreement_alerts": 6,
+              "unadjudicated_agreement_alerts": 0,
+              "multiword_expansion": 0,
+              "word_count": 8732
+            },
+            "regular_plural_subject_verb_agreement_2": {
+              "docs": 1800,
+              "clean": 900,
+              "groups": 900,
+              "detection": {
+                "tp": 423,
+                "predicted": 428,
+                "gold": 900,
+                "precision": 0.9883177570093458,
+                "recall": 0.47,
+                "f0.5": 0.8097243491577336
+              },
+              "agreement_on_clean": 5,
+              "all_on_clean": 12,
+              "agreement_alerts": 428,
+              "all_alerts": 449,
+              "clean_agreement_alerts": 5,
+              "unadjudicated_agreement_alerts": 0,
+              "multiword_expansion": 0,
+              "word_count": 8212
+            }
+          }
+        },
+        "kotoshu": {
+          "overall": {
+            "docs": 10800,
+            "clean": 5400,
+            "groups": 5400,
+            "detection": {
+              "tp": 1374,
+              "predicted": 1565,
+              "gold": 5400,
+              "precision": 0.8779552715654952,
+              "recall": 0.2544444444444444,
+              "f0.5": 0.5891938250428816
+            },
+            "repair": {
+              "tp": 806,
+              "predicted": 1135,
+              "gold": 3600,
+              "precision": 0.7101321585903083,
+              "recall": 0.2238888888888889,
+              "f0.5": 0.49508599508599505
+            },
+            "agreement_on_clean": 91,
+            "all_on_clean": 689,
+            "agreement_alerts": 1565,
+            "all_alerts": 3787,
+            "clean_agreement_alerts": 110,
+            "unadjudicated_agreement_alerts": 0,
+            "multiword_expansion": 2,
+            "word_count": 67110
+          },
+          "resources": {
+            "model_bytes": 128754455,
+            "rss_kib": 330900,
+            "user_seconds": 717.611165,
+            "system_seconds": 3.217392,
+            "initialization_seconds": 0.8615764950009179,
+            "inference_seconds": 332.16162131499914,
+            "request_p95_ms": 71.05711599979259,
+            "threads": 2,
+            "truncated_passes": 0,
+            "unsupported_tags": 0
+          },
+          "families": {
+            "distractor_agreement_relational_noun": {
+              "docs": 1800,
+              "clean": 900,
+              "groups": 900,
+              "detection": {
+                "tp": 273,
+                "predicted": 394,
+                "gold": 900,
+                "precision": 0.6928934010152284,
+                "recall": 0.30333333333333334,
+                "f0.5": 0.5512924071082391
+              },
+              "repair": {
+                "tp": 229,
+                "predicted": 394,
+                "gold": 900,
+                "precision": 0.5812182741116751,
+                "recall": 0.2544444444444444,
+                "f0.5": 0.4624394184168013
+              },
+              "agreement_on_clean": 50,
+              "all_on_clean": 182,
+              "agreement_alerts": 394,
+              "all_alerts": 855,
+              "clean_agreement_alerts": 69,
+              "unadjudicated_agreement_alerts": 0,
+              "multiword_expansion": 0,
+              "word_count": 14490
+            },
+            "distractor_agreement_relative_clause": {
+              "docs": 1800,
+              "clean": 900,
+              "groups": 900,
+              "detection": {
+                "tp": 202,
+                "predicted": 224,
+                "gold": 900,
+                "precision": 0.9017857142857143,
+                "recall": 0.22444444444444445,
+                "f0.5": 0.5623608017817371
+              },
+              "repair": {
+                "tp": 175,
+                "predicted": 224,
+                "gold": 900,
+                "precision": 0.78125,
+                "recall": 0.19444444444444445,
+                "f0.5": 0.4871937639198219
+              },
+              "agreement_on_clean": 9,
+              "all_on_clean": 152,
+              "agreement_alerts": 224,
+              "all_alerts": 632,
+              "clean_agreement_alerts": 9,
+              "unadjudicated_agreement_alerts": 0,
+              "multiword_expansion": 0,
+              "word_count": 17826
+            },
+            "irregular_plural_subject_verb_agreement_1": {
+              "docs": 1800,
+              "clean": 900,
+              "groups": 900,
+              "detection": {
+                "tp": 263,
+                "predicted": 274,
+                "gold": 900,
+                "precision": 0.9598540145985401,
+                "recall": 0.2922222222222222,
+                "f0.5": 0.6588176352705412
+              },
+              "repair": {
+                "tp": 206,
+                "predicted": 274,
+                "gold": 900,
+                "precision": 0.7518248175182481,
+                "recall": 0.2288888888888889,
+                "f0.5": 0.5160320641282565
+              },
+              "agreement_on_clean": 10,
+              "all_on_clean": 117,
+              "agreement_alerts": 274,
+              "all_alerts": 681,
+              "clean_agreement_alerts": 10,
+              "unadjudicated_agreement_alerts": 0,
+              "multiword_expansion": 2,
+              "word_count": 9528
+            },
+            "irregular_plural_subject_verb_agreement_2": {
+              "docs": 1800,
+              "clean": 900,
+              "groups": 900,
+              "detection": {
+                "tp": 210,
+                "predicted": 216,
+                "gold": 900,
+                "precision": 0.9722222222222222,
+                "recall": 0.23333333333333334,
+                "f0.5": 0.5952380952380951
+              },
+              "agreement_on_clean": 6,
+              "all_on_clean": 53,
+              "agreement_alerts": 216,
+              "all_alerts": 479,
+              "clean_agreement_alerts": 6,
+              "unadjudicated_agreement_alerts": 0,
+              "multiword_expansion": 0,
+              "word_count": 8322
+            },
+            "regular_plural_subject_verb_agreement_1": {
+              "docs": 1800,
+              "clean": 900,
+              "groups": 900,
+              "detection": {
+                "tp": 238,
+                "predicted": 243,
+                "gold": 900,
+                "precision": 0.9794238683127572,
+                "recall": 0.2644444444444444,
+                "f0.5": 0.6356837606837608
+              },
+              "repair": {
+                "tp": 196,
+                "predicted": 243,
+                "gold": 900,
+                "precision": 0.8065843621399177,
+                "recall": 0.21777777777777776,
+                "f0.5": 0.5235042735042734
+              },
+              "agreement_on_clean": 5,
+              "all_on_clean": 129,
+              "agreement_alerts": 243,
+              "all_alerts": 650,
+              "clean_agreement_alerts": 5,
+              "unadjudicated_agreement_alerts": 0,
+              "multiword_expansion": 0,
+              "word_count": 8732
+            },
+            "regular_plural_subject_verb_agreement_2": {
+              "docs": 1800,
+              "clean": 900,
+              "groups": 900,
+              "detection": {
+                "tp": 188,
+                "predicted": 214,
+                "gold": 900,
+                "precision": 0.8785046728971962,
+                "recall": 0.2088888888888889,
+                "f0.5": 0.5353075170842826
+              },
+              "agreement_on_clean": 11,
+              "all_on_clean": 56,
+              "agreement_alerts": 214,
+              "all_alerts": 490,
+              "clean_agreement_alerts": 11,
+              "unadjudicated_agreement_alerts": 0,
+              "multiword_expansion": 0,
+              "word_count": 8212
+            }
+          }
+        },
+        "deepquill": {
+          "overall": {
+            "docs": 10800,
+            "clean": 5400,
+            "groups": 5400,
+            "detection": {
+              "tp": 283,
+              "predicted": 339,
+              "gold": 5400,
+              "precision": 0.8348082595870207,
+              "recall": 0.05240740740740741,
+              "f0.5": 0.20944345766725872
+            },
+            "repair": {
+              "tp": 198,
+              "predicted": 272,
+              "gold": 3600,
+              "precision": 0.7279411764705882,
+              "recall": 0.055,
+              "f0.5": 0.2111774744027304
+            },
+            "agreement_on_clean": 10,
+            "all_on_clean": 227,
+            "agreement_alerts": 339,
+            "all_alerts": 1124,
+            "clean_agreement_alerts": 10,
+            "unadjudicated_agreement_alerts": 0,
+            "multiword_expansion": 0,
+            "word_count": 67110
+          },
+          "resources": {
+            "model_bytes": 256279090,
+            "rss_kib": 902508,
+            "user_seconds": 1217.571265,
+            "system_seconds": 6.64997,
+            "initialization_seconds": 1.2489878610012966,
+            "inference_seconds": 585.295871508999,
+            "request_p95_ms": 98.33761599838908,
+            "threads": 2,
+            "truncated_passes": 0,
+            "unsupported_tags": 7
+          },
+          "families": {
+            "distractor_agreement_relational_noun": {
+              "docs": 1800,
+              "clean": 900,
+              "groups": 900,
+              "detection": {
+                "tp": 22,
+                "predicted": 47,
+                "gold": 900,
+                "precision": 0.46808510638297873,
+                "recall": 0.024444444444444446,
+                "f0.5": 0.1011029411764706
+              },
+              "repair": {
+                "tp": 17,
+                "predicted": 47,
+                "gold": 900,
+                "precision": 0.3617021276595745,
+                "recall": 0.01888888888888889,
+                "f0.5": 0.078125
+              },
+              "agreement_on_clean": 1,
+              "all_on_clean": 54,
+              "agreement_alerts": 47,
+              "all_alerts": 241,
+              "clean_agreement_alerts": 1,
+              "unadjudicated_agreement_alerts": 0,
+              "multiword_expansion": 0,
+              "word_count": 14490
+            },
+            "distractor_agreement_relative_clause": {
+              "docs": 1800,
+              "clean": 900,
+              "groups": 900,
+              "detection": {
+                "tp": 44,
+                "predicted": 57,
+                "gold": 900,
+                "precision": 0.7719298245614035,
+                "recall": 0.04888888888888889,
+                "f0.5": 0.1950354609929078
+              },
+              "repair": {
+                "tp": 41,
+                "predicted": 57,
+                "gold": 900,
+                "precision": 0.7192982456140351,
+                "recall": 0.04555555555555556,
+                "f0.5": 0.18173758865248227
+              },
+              "agreement_on_clean": 5,
+              "all_on_clean": 86,
+              "agreement_alerts": 57,
+              "all_alerts": 261,
+              "clean_agreement_alerts": 5,
+              "unadjudicated_agreement_alerts": 0,
+              "multiword_expansion": 0,
+              "word_count": 17826
+            },
+            "irregular_plural_subject_verb_agreement_1": {
+              "docs": 1800,
+              "clean": 900,
+              "groups": 900,
+              "detection": {
+                "tp": 41,
+                "predicted": 41,
+                "gold": 900,
+                "precision": 1.0,
+                "recall": 0.04555555555555556,
+                "f0.5": 0.19266917293233082
+              },
+              "repair": {
+                "tp": 33,
+                "predicted": 41,
+                "gold": 900,
+                "precision": 0.8048780487804879,
+                "recall": 0.03666666666666667,
+                "f0.5": 0.15507518796992478
+              },
+              "agreement_on_clean": 0,
+              "all_on_clean": 23,
+              "agreement_alerts": 41,
+              "all_alerts": 117,
+              "clean_agreement_alerts": 0,
+              "unadjudicated_agreement_alerts": 0,
+              "multiword_expansion": 0,
+              "word_count": 9528
+            },
+            "irregular_plural_subject_verb_agreement_2": {
+              "docs": 1800,
+              "clean": 900,
+              "groups": 900,
+              "detection": {
+                "tp": 27,
+                "predicted": 28,
+                "gold": 900,
+                "precision": 0.9642857142857143,
+                "recall": 0.03,
+                "f0.5": 0.133399209486166
+              },
+              "agreement_on_clean": 1,
+              "all_on_clean": 12,
+              "agreement_alerts": 28,
+              "all_alerts": 115,
+              "clean_agreement_alerts": 1,
+              "unadjudicated_agreement_alerts": 0,
+              "multiword_expansion": 0,
+              "word_count": 8322
+            },
+            "regular_plural_subject_verb_agreement_1": {
+              "docs": 1800,
+              "clean": 900,
+              "groups": 900,
+              "detection": {
+                "tp": 123,
+                "predicted": 127,
+                "gold": 900,
+                "precision": 0.968503937007874,
+                "recall": 0.13666666666666666,
+                "f0.5": 0.4367897727272727
+              },
+              "repair": {
+                "tp": 107,
+                "predicted": 127,
+                "gold": 900,
+                "precision": 0.84251968503937,
+                "recall": 0.11888888888888889,
+                "f0.5": 0.3799715909090909
+              },
+              "agreement_on_clean": 1,
+              "all_on_clean": 33,
+              "agreement_alerts": 127,
+              "all_alerts": 227,
+              "clean_agreement_alerts": 1,
+              "unadjudicated_agreement_alerts": 0,
+              "multiword_expansion": 0,
+              "word_count": 8732
+            },
+            "regular_plural_subject_verb_agreement_2": {
+              "docs": 1800,
+              "clean": 900,
+              "groups": 900,
+              "detection": {
+                "tp": 26,
+                "predicted": 39,
+                "gold": 900,
+                "precision": 0.6666666666666666,
+                "recall": 0.028888888888888888,
+                "f0.5": 0.1231060606060606
+              },
+              "agreement_on_clean": 2,
+              "all_on_clean": 19,
+              "agreement_alerts": 39,
+              "all_alerts": 163,
+              "clean_agreement_alerts": 2,
+              "unadjudicated_agreement_alerts": 0,
+              "multiword_expansion": 0,
+              "word_count": 8212
+            }
+          }
+        }
+      },
+      "matched_recall": {
+        "harper": {
+          "recall": 0.00018518518518518518,
+          "first_alerts_per_clean_case": 2.0089122653225216e-06,
+          "second_alerts_per_clean_case": 0.0,
+          "difference": 2.0089122653225216e-06,
+          "difference_ci95": [
+            1.4131583474649168e-06,
+            7.990991972685337e-06
+          ],
+          "valid_bootstrap_trials": 776,
+          "clusters": 5400
+        },
+        "languagetool": {
+          "recall": 0.3768518518518518,
+          "first_alerts_per_clean_case": 0.004088136459931332,
+          "second_alerts_per_clean_case": 0.0077777777777777776,
+          "difference": -0.003689641317846446,
+          "difference_ci95": [-0.005806100217864923, -0.0016230901068446197],
+          "valid_bootstrap_trials": 1200,
+          "clusters": 5400
+        },
+        "kotoshu": {
+          "recall": 0.2544444444444444,
+          "first_alerts_per_clean_case": 0.002760245452553145,
+          "second_alerts_per_clean_case": 0.020370370370370372,
+          "difference": -0.017610124917817226,
+          "difference_ci95": [-0.02224337048070911, -0.013248243362138576],
+          "valid_bootstrap_trials": 1200,
+          "clusters": 5400
+        },
+        "deepquill": {
+          "recall": 0.05240740740740741,
+          "first_alerts_per_clean_case": 0.0005685221710862736,
+          "second_alerts_per_clean_case": 0.001851851851851852,
+          "difference": -0.0012833296807655782,
+          "difference_ci95": [-0.002574336618187591, -0.00026096846761929895],
+          "valid_bootstrap_trials": 1200,
+          "clusters": 5400
+        }
+      }
+    }
+  },
+  "retrospective_final": {
+    "fce": {
+      "systems": {
+        "bluepencil": {
+          "overall": {
+            "docs": 2695,
+            "clean": 903,
+            "groups": 99,
+            "detection": {
+              "tp": 19,
+              "predicted": 32,
+              "gold": 89,
+              "precision": 0.59375,
+              "recall": 0.21348314606741572,
+              "f0.5": 0.4377880184331797
+            },
+            "repair": {
+              "tp": 19,
+              "predicted": 32,
+              "gold": 89,
+              "precision": 0.59375,
+              "recall": 0.21348314606741572,
+              "f0.5": 0.4377880184331797
+            },
+            "all_edits": {
+              "tp": 20,
+              "predicted": 32,
+              "gold": 4549,
+              "precision": 0.625,
+              "recall": 0.004396570674873599,
+              "f0.5": 0.021381227282446014
+            },
+            "agreement_on_clean": 0,
+            "all_on_clean": 0,
+            "agreement_alerts": 32,
+            "all_alerts": 32,
+            "clean_agreement_alerts": 0,
+            "unadjudicated_agreement_alerts": 0,
+            "multiword_expansion": 0,
+            "word_count": 37338,
+            "exact_by_gold_category": {
+              "R:OTHER": [0, 497],
+              "M:DET": [0, 366],
+              "R:ORTH": [0, 214],
+              "M:PUNCT": [0, 248],
+              "R:VERB": [0, 184],
+              "R:NOUN": [0, 157],
+              "R:NOUN:NUM": [0, 174],
+              "R:PREP": [0, 255],
+              "R:MORPH": [0, 91],
+              "R:PUNCT": [0, 118],
+              "M:PRON": [0, 72],
+              "R:WO": [0, 86],
+              "R:VERB:INFL": [0, 11],
+              "M:PREP": [0, 116],
+              "R:DET": [0, 117],
+              "U:PUNCT": [0, 105],
+              "R:VERB:TENSE": [1, 168],
+              "M:VERB": [0, 31],
+              "R:ADV": [0, 45],
+              "M:OTHER": [0, 55],
+              "U:DET": [0, 142],
+              "R:SPELL": [0, 452],
+              "U:PREP": [0, 106],
+              "U:ADV": [0, 23],
+              "M:NOUN": [0, 22],
+              "R:ADJ": [0, 68],
+              "M:VERB:FORM": [0, 10],
+              "U:VERB": [0, 28],
+              "R:VERB:SVA": [19, 89],
+              "U:OTHER": [0, 28],
+              "M:NOUN:POSS": [0, 19],
+              "M:VERB:TENSE": [0, 38],
+              "R:VERB:FORM": [0, 124],
+              "R:CONJ": [0, 8],
+              "U:VERB:FORM": [0, 32],
+              "R:NOUN:INFL": [0, 35],
+              "R:PRON": [0, 51],
+              "M:ADV": [0, 19],
+              "R:ADJ:FORM": [0, 10],
+              "U:PRON": [0, 25],
+              "M:PART": [0, 4],
+              "U:VERB:TENSE": [0, 26],
+              "R:NOUN:POSS": [0, 8],
+              "U:ADJ": [0, 9],
+              "U:NOUN": [0, 23],
+              "M:CONJ": [0, 17],
+              "M:ADJ": [0, 7],
+              "U:NOUN:POSS": [0, 4],
+              "U:CONJ": [0, 5],
+              "U:CONTR": [0, 2],
+              "R:CONTR": [0, 1],
+              "R:PART": [0, 2],
+              "U:PART": [0, 2]
+            }
+          },
+          "resources": {
+            "process_batches": [
+              [0.07, 0.06, 0.02, 15192.0],
+              [0.09, 0.05, 0.04, 15004.0],
+              [0.06, 0.04, 0.02, 13032.0]
+            ],
+            "work": {
+              "retokenized_words": 36849,
+              "rescanned_bytes": 198933,
+              "reused_paragraphs": 0,
+              "local_paragraphs": 2671,
+              "contextual_passes": 0,
+              "global_passes": 0,
+              "echo_paragraphs": 0,
+              "ngram_paragraphs": 0,
+              "repetition_selections_reused": 0,
+              "evidence_extractions": 0,
+              "agreement_words": 36849,
+              "agreement_candidates": 5375,
+              "agreement_abstained": 3988
+            },
+            "wall_seconds": 0.27694901999893773
+          }
+        },
+        "harper": {
+          "overall": {
+            "docs": 2695,
+            "clean": 903,
+            "groups": 99,
+            "detection": {
+              "tp": 2,
+              "predicted": 13,
+              "gold": 89,
+              "precision": 0.15384615384615385,
+              "recall": 0.02247191011235955,
+              "f0.5": 0.07092198581560284
+            },
+            "repair": {
+              "tp": 2,
+              "predicted": 13,
+              "gold": 89,
+              "precision": 0.15384615384615385,
+              "recall": 0.02247191011235955,
+              "f0.5": 0.07092198581560284
+            },
+            "all_edits": {
+              "tp": 454,
+              "predicted": 1094,
+              "gold": 4549,
+              "precision": 0.4149908592321755,
+              "recall": 0.09980215431963069,
+              "f0.5": 0.2543417366946779
+            },
+            "agreement_on_clean": 0,
+            "all_on_clean": 97,
+            "agreement_alerts": 13,
+            "all_alerts": 1231,
+            "clean_agreement_alerts": 0,
+            "unadjudicated_agreement_alerts": 0,
+            "multiword_expansion": 0,
+            "word_count": 37338,
+            "exact_by_gold_category": {
+              "R:OTHER": [17, 497],
+              "M:DET": [1, 366],
+              "R:ORTH": [57, 214],
+              "M:PUNCT": [3, 248],
+              "R:VERB": [3, 184],
+              "R:NOUN": [1, 157],
+              "R:NOUN:NUM": [9, 174],
+              "R:PREP": [3, 255],
+              "R:MORPH": [10, 91],
+              "R:PUNCT": [0, 118],
+              "M:PRON": [0, 72],
+              "R:WO": [0, 86],
+              "R:VERB:INFL": [7, 11],
+              "M:PREP": [0, 116],
+              "R:DET": [13, 117],
+              "U:PUNCT": [0, 105],
+              "R:VERB:TENSE": [1, 168],
+              "M:VERB": [0, 31],
+              "R:ADV": [1, 45],
+              "M:OTHER": [0, 55],
+              "U:DET": [3, 142],
+              "R:SPELL": [286, 452],
+              "U:PREP": [0, 106],
+              "U:ADV": [0, 23],
+              "M:NOUN": [0, 22],
+              "R:ADJ": [1, 68],
+              "M:VERB:FORM": [0, 10],
+              "U:VERB": [0, 28],
+              "R:VERB:SVA": [2, 89],
+              "U:OTHER": [0, 28],
+              "M:NOUN:POSS": [0, 19],
+              "M:VERB:TENSE": [0, 38],
+              "R:VERB:FORM": [5, 124],
+              "R:CONJ": [0, 8],
+              "U:VERB:FORM": [0, 32],
+              "R:NOUN:INFL": [27, 35],
+              "R:PRON": [1, 51],
+              "M:ADV": [0, 19],
+              "R:ADJ:FORM": [0, 10],
+              "U:PRON": [0, 25],
+              "M:PART": [0, 4],
+              "U:VERB:TENSE": [1, 26],
+              "R:NOUN:POSS": [2, 8],
+              "U:ADJ": [0, 9],
+              "U:NOUN": [0, 23],
+              "M:CONJ": [0, 17],
+              "M:ADJ": [0, 7],
+              "U:NOUN:POSS": [0, 4],
+              "U:CONJ": [0, 5],
+              "U:CONTR": [0, 2],
+              "R:CONTR": [0, 1],
+              "R:PART": [0, 2],
+              "U:PART": [0, 2]
+            }
+          },
+          "resources": {
+            "process_batches": [
+              [26.3, 21.71, 0.59, 207084.0],
+              [28.12, 24.71, 0.47, 214988.0],
+              [21.19, 20.13, 0.73, 207208.0]
+            ],
+            "wall_seconds": 68.423579702001
+          }
+        },
+        "languagetool": {
+          "overall": {
+            "docs": 2695,
+            "clean": 903,
+            "groups": 99,
+            "detection": {
+              "tp": 22,
+              "predicted": 41,
+              "gold": 89,
+              "precision": 0.5365853658536586,
+              "recall": 0.24719101123595505,
+              "f0.5": 0.4347826086956522
+            },
+            "repair": {
+              "tp": 22,
+              "predicted": 41,
+              "gold": 89,
+              "precision": 0.5365853658536586,
+              "recall": 0.24719101123595505,
+              "f0.5": 0.4347826086956522
+            },
+            "all_edits": {
+              "tp": 521,
+              "predicted": 1364,
+              "gold": 4549,
+              "precision": 0.3819648093841642,
+              "recall": 0.11453066608045724,
+              "f0.5": 0.26036981509245377
+            },
+            "agreement_on_clean": 0,
+            "all_on_clean": 91,
+            "agreement_alerts": 41,
+            "all_alerts": 1426,
+            "clean_agreement_alerts": 0,
+            "unadjudicated_agreement_alerts": 0,
+            "multiword_expansion": 0,
+            "word_count": 37338,
+            "exact_by_gold_category": {
+              "R:OTHER": [31, 497],
+              "M:DET": [2, 366],
+              "R:ORTH": [75, 214],
+              "M:PUNCT": [3, 248],
+              "R:VERB": [1, 184],
+              "R:NOUN": [0, 157],
+              "R:NOUN:NUM": [11, 174],
+              "R:PREP": [7, 255],
+              "R:MORPH": [11, 91],
+              "R:PUNCT": [3, 118],
+              "M:PRON": [1, 72],
+              "R:WO": [0, 86],
+              "R:VERB:INFL": [6, 11],
+              "M:PREP": [2, 116],
+              "R:DET": [16, 117],
+              "U:PUNCT": [0, 105],
+              "R:VERB:TENSE": [2, 168],
+              "M:VERB": [0, 31],
+              "R:ADV": [0, 45],
+              "M:OTHER": [0, 55],
+              "U:DET": [2, 142],
+              "R:SPELL": [264, 452],
+              "U:PREP": [4, 106],
+              "U:ADV": [0, 23],
+              "M:NOUN": [0, 22],
+              "R:ADJ": [0, 68],
+              "M:VERB:FORM": [3, 10],
+              "U:VERB": [0, 28],
+              "R:VERB:SVA": [22, 89],
+              "U:OTHER": [0, 28],
+              "M:NOUN:POSS": [0, 19],
+              "M:VERB:TENSE": [1, 38],
+              "R:VERB:FORM": [24, 124],
+              "R:CONJ": [0, 8],
+              "U:VERB:FORM": [0, 32],
+              "R:NOUN:INFL": [29, 35],
+              "R:PRON": [0, 51],
+              "M:ADV": [0, 19],
+              "R:ADJ:FORM": [0, 10],
+              "U:PRON": [0, 25],
+              "M:PART": [0, 4],
+              "U:VERB:TENSE": [0, 26],
+              "R:NOUN:POSS": [0, 8],
+              "U:ADJ": [0, 9],
+              "U:NOUN": [0, 23],
+              "M:CONJ": [0, 17],
+              "M:ADJ": [0, 7],
+              "U:NOUN:POSS": [0, 4],
+              "U:CONJ": [1, 5],
+              "U:CONTR": [0, 2],
+              "R:CONTR": [0, 1],
+              "R:PART": [0, 2],
+              "U:PART": [0, 2]
+            }
+          },
+          "resources": {
+            "wall_seconds": 35.76787589000014,
+            "threads": 4,
+            "request_p95_ms": 123.92697599898383,
+            "software": {
+              "name": "LanguageTool",
+              "version": "6.9-SNAPSHOT",
+              "buildDate": "2026-12-01 18:47:47 +0100",
+              "apiVersion": 1,
+              "premium": false,
+              "premiumHint": "You might be missing errors only the Premium version can find. Contact us at support<at>languagetoolplus.com.",
+              "status": ""
+            }
+          }
+        },
+        "deepquill": {
+          "overall": {
+            "docs": 2695,
+            "clean": 903,
+            "groups": 99,
+            "detection": {
+              "tp": 24,
+              "predicted": 59,
+              "gold": 89,
+              "precision": 0.4067796610169492,
+              "recall": 0.2696629213483146,
+              "f0.5": 0.3692307692307692
+            },
+            "repair": {
+              "tp": 24,
+              "predicted": 59,
+              "gold": 89,
+              "precision": 0.4067796610169492,
+              "recall": 0.2696629213483146,
+              "f0.5": 0.3692307692307692
+            },
+            "all_edits": {
+              "tp": 760,
+              "predicted": 1163,
+              "gold": 4549,
+              "precision": 0.6534823731728289,
+              "recall": 0.16706968564519675,
+              "f0.5": 0.4129985871100967
+            },
+            "agreement_on_clean": 1,
+            "all_on_clean": 57,
+            "agreement_alerts": 59,
+            "all_alerts": 1163,
+            "clean_agreement_alerts": 1,
+            "unadjudicated_agreement_alerts": 0,
+            "multiword_expansion": 0,
+            "word_count": 37338,
+            "exact_by_gold_category": {
+              "R:OTHER": [31, 497],
+              "M:DET": [57, 366],
+              "R:ORTH": [36, 214],
+              "M:PUNCT": [17, 248],
+              "R:VERB": [5, 184],
+              "R:NOUN": [1, 157],
+              "R:NOUN:NUM": [63, 174],
+              "R:PREP": [71, 255],
+              "R:MORPH": [20, 91],
+              "R:PUNCT": [10, 118],
+              "M:PRON": [7, 72],
+              "R:WO": [0, 86],
+              "R:VERB:INFL": [6, 11],
+              "M:PREP": [16, 116],
+              "R:DET": [16, 117],
+              "U:PUNCT": [16, 105],
+              "R:VERB:TENSE": [21, 168],
+              "M:VERB": [2, 31],
+              "R:ADV": [3, 45],
+              "M:OTHER": [0, 55],
+              "U:DET": [22, 142],
+              "R:SPELL": [172, 452],
+              "U:PREP": [35, 106],
+              "U:ADV": [2, 23],
+              "M:NOUN": [0, 22],
+              "R:ADJ": [1, 68],
+              "M:VERB:FORM": [3, 10],
+              "U:VERB": [5, 28],
+              "R:VERB:SVA": [26, 89],
+              "U:OTHER": [0, 28],
+              "M:NOUN:POSS": [0, 19],
+              "M:VERB:TENSE": [3, 38],
+              "R:VERB:FORM": [44, 124],
+              "R:CONJ": [0, 8],
+              "U:VERB:FORM": [1, 32],
+              "R:NOUN:INFL": [24, 35],
+              "R:PRON": [3, 51],
+              "M:ADV": [1, 19],
+              "R:ADJ:FORM": [1, 10],
+              "U:PRON": [5, 25],
+              "M:PART": [0, 4],
+              "U:VERB:TENSE": [11, 26],
+              "R:NOUN:POSS": [0, 8],
+              "U:ADJ": [0, 9],
+              "U:NOUN": [0, 23],
+              "M:CONJ": [0, 17],
+              "M:ADJ": [0, 7],
+              "U:NOUN:POSS": [1, 4],
+              "U:CONJ": [1, 5],
+              "U:CONTR": [1, 2],
+              "R:CONTR": [0, 1],
+              "R:PART": [0, 2],
+              "U:PART": [0, 2]
+            }
+          },
+          "resources": {
+            "model_bytes": 256279090,
+            "rss_kib": 891348,
+            "user_seconds": 372.608855,
+            "system_seconds": 8.7004,
+            "initialization_seconds": 1.7677663800004666,
+            "inference_seconds": 188.2266420169999,
+            "request_p95_ms": 146.6553889986244,
+            "threads": 2,
+            "truncated_passes": 6,
+            "unsupported_tags": 1
+          }
+        },
+        "kotoshu": {
+          "overall": {
+            "docs": 2695,
+            "clean": 903,
+            "groups": 99,
+            "detection": {
+              "tp": 39,
+              "predicted": 67,
+              "gold": 89,
+              "precision": 0.582089552238806,
+              "recall": 0.43820224719101125,
+              "f0.5": 0.546218487394958
+            },
+            "repair": {
+              "tp": 39,
+              "predicted": 67,
+              "gold": 89,
+              "precision": 0.582089552238806,
+              "recall": 0.43820224719101125,
+              "f0.5": 0.546218487394958
+            },
+            "all_edits": {
+              "tp": 553,
+              "predicted": 1487,
+              "gold": 4549,
+              "precision": 0.3718897108271688,
+              "recall": 0.121565179160255,
+              "f0.5": 0.26340859293131375
+            },
+            "agreement_on_clean": 2,
+            "all_on_clean": 125,
+            "agreement_alerts": 67,
+            "all_alerts": 1487,
+            "clean_agreement_alerts": 2,
+            "unadjudicated_agreement_alerts": 0,
+            "multiword_expansion": 1,
+            "word_count": 37338,
+            "exact_by_gold_category": {
+              "R:OTHER": [7, 497],
+              "M:DET": [139, 366],
+              "R:ORTH": [39, 214],
+              "M:PUNCT": [29, 248],
+              "R:VERB": [2, 184],
+              "R:NOUN": [0, 157],
+              "R:NOUN:NUM": [11, 174],
+              "R:PREP": [53, 255],
+              "R:MORPH": [6, 91],
+              "R:PUNCT": [0, 118],
+              "M:PRON": [6, 72],
+              "R:WO": [0, 86],
+              "R:VERB:INFL": [0, 11],
+              "M:PREP": [5, 116],
+              "R:DET": [19, 117],
+              "U:PUNCT": [3, 105],
+              "R:VERB:TENSE": [8, 168],
+              "M:VERB": [2, 31],
+              "R:ADV": [0, 45],
+              "M:OTHER": [0, 55],
+              "U:DET": [66, 142],
+              "R:SPELL": [40, 452],
+              "U:PREP": [22, 106],
+              "U:ADV": [1, 23],
+              "M:NOUN": [0, 22],
+              "R:ADJ": [0, 68],
+              "M:VERB:FORM": [3, 10],
+              "U:VERB": [7, 28],
+              "R:VERB:SVA": [41, 89],
+              "U:OTHER": [0, 28],
+              "M:NOUN:POSS": [0, 19],
+              "M:VERB:TENSE": [2, 38],
+              "R:VERB:FORM": [1, 124],
+              "R:CONJ": [0, 8],
+              "U:VERB:FORM": [15, 32],
+              "R:NOUN:INFL": [10, 35],
+              "R:PRON": [1, 51],
+              "M:ADV": [0, 19],
+              "R:ADJ:FORM": [0, 10],
+              "U:PRON": [5, 25],
+              "M:PART": [0, 4],
+              "U:VERB:TENSE": [7, 26],
+              "R:NOUN:POSS": [0, 8],
+              "U:ADJ": [0, 9],
+              "U:NOUN": [1, 23],
+              "M:CONJ": [2, 17],
+              "M:ADJ": [0, 7],
+              "U:NOUN:POSS": [0, 4],
+              "U:CONJ": [0, 5],
+              "U:CONTR": [0, 2],
+              "R:CONTR": [0, 1],
+              "R:PART": [0, 2],
+              "U:PART": [0, 2]
+            }
+          },
+          "resources": {
+            "model_bytes": 128754455,
+            "rss_kib": 292004,
+            "user_seconds": 274.4387,
+            "system_seconds": 1.595268,
+            "initialization_seconds": 0.7812075540005026,
+            "inference_seconds": 134.25937475499995,
+            "request_p95_ms": 131.7316260010557,
+            "threads": 2,
+            "truncated_passes": 0,
+            "unsupported_tags": 0
+          }
+        }
+      },
+      "matched_recall": {
+        "harper": {
+          "recall": 0.02247191011235955,
+          "first_alerts_per_clean_case": 0.0,
+          "second_alerts_per_clean_case": 0.0,
+          "difference": 0.0,
+          "difference_ci95": [0.0, 0.0],
+          "valid_bootstrap_trials": 1052,
+          "clusters": 99
+        },
+        "languagetool": {
+          "recall": 0.21348314606741572,
+          "first_alerts_per_clean_case": 0.0,
+          "second_alerts_per_clean_case": 0.0,
+          "difference": 0.0,
+          "difference_ci95": [0.0, 0.0],
+          "valid_bootstrap_trials": 1200,
+          "clusters": 99
+        },
+        "deepquill": {
+          "recall": 0.21348314606741572,
+          "first_alerts_per_clean_case": 0.0,
+          "second_alerts_per_clean_case": 0.0008767072720561092,
+          "difference": -0.0008767072720561092,
+          "difference_ci95": [-0.002920317062995411, 0.0],
+          "valid_bootstrap_trials": 1200,
+          "clusters": 99
+        },
+        "kotoshu": {
+          "recall": 0.21348314606741572,
+          "first_alerts_per_clean_case": 0.0,
+          "second_alerts_per_clean_case": 0.0010790243348382882,
+          "difference": -0.0010790243348382882,
+          "difference_ci95": [-0.0029802010987871877, 0.0],
+          "valid_bootstrap_trials": 1200,
+          "clusters": 99
+        }
+      }
+    },
+    "blimp": {
+      "systems": {
+        "bluepencil": {
+          "overall": {
+            "docs": 10800,
+            "clean": 5400,
+            "groups": 5400,
+            "detection": {
+              "tp": 3029,
+              "predicted": 3133,
+              "gold": 5400,
+              "precision": 0.966804979253112,
+              "recall": 0.5609259259259259,
+              "f0.5": 0.8445795226410885
+            },
+            "repair": {
+              "tp": 1656,
+              "predicted": 2018,
+              "gold": 3600,
+              "precision": 0.8206144697720515,
+              "recall": 0.46,
+              "f0.5": 0.7093899931459905
+            },
+            "agreement_on_clean": 33,
+            "all_on_clean": 33,
+            "agreement_alerts": 3133,
+            "all_alerts": 3133,
+            "clean_agreement_alerts": 33,
+            "unadjudicated_agreement_alerts": 0,
+            "multiword_expansion": 0,
+            "word_count": 67110
+          },
+          "resources": {
+            "process_batches": [
+              [0.06, 0.04, 0.02, 13612.0],
+              [0.06, 0.03, 0.03, 13420.0],
+              [0.06, 0.04, 0.02, 13600.0],
+              [3.1, 0.04, 0.02, 13524.0],
+              [0.05, 0.03, 0.02, 13700.0],
+              [0.06, 0.04, 0.02, 13708.0],
+              [0.07, 0.05, 0.02, 13708.0],
+              [0.06, 0.03, 0.03, 13736.0],
+              [0.06, 0.04, 0.02, 13952.0],
+              [0.06, 0.05, 0.01, 14444.0],
+              [0.04, 0.03, 0.01, 13580.0]
+            ],
+            "work": {
+              "retokenized_words": 67110,
+              "rescanned_bytes": 422270,
+              "reused_paragraphs": 0,
+              "local_paragraphs": 10800,
+              "contextual_passes": 0,
+              "global_passes": 0,
+              "echo_paragraphs": 0,
+              "ngram_paragraphs": 0,
+              "repetition_selections_reused": 0,
+              "evidence_extractions": 0,
+              "agreement_words": 67110,
+              "agreement_candidates": 13624,
+              "agreement_abstained": 6505
+            },
+            "wall_seconds": 0.8687506559999747
+          },
+          "families": {
+            "distractor_agreement_relational_noun": {
+              "docs": 1800,
+              "clean": 900,
+              "groups": 900,
+              "detection": {
+                "tp": 487,
+                "predicted": 496,
+                "gold": 900,
+                "precision": 0.9818548387096774,
+                "recall": 0.5411111111111111,
+                "f0.5": 0.8443134535367545
+              },
+              "repair": {
+                "tp": 420,
+                "predicted": 496,
+                "gold": 900,
+                "precision": 0.8467741935483871,
+                "recall": 0.4666666666666667,
+                "f0.5": 0.7281553398058254
+              },
+              "agreement_on_clean": 0,
+              "all_on_clean": 0,
+              "agreement_alerts": 496,
+              "all_alerts": 496,
+              "clean_agreement_alerts": 0,
+              "unadjudicated_agreement_alerts": 0,
+              "multiword_expansion": 0,
+              "word_count": 14490
+            },
+            "distractor_agreement_relative_clause": {
+              "docs": 1800,
+              "clean": 900,
+              "groups": 900,
+              "detection": {
+                "tp": 393,
+                "predicted": 460,
+                "gold": 900,
+                "precision": 0.8543478260869565,
+                "recall": 0.43666666666666665,
+                "f0.5": 0.7171532846715328
+              },
+              "repair": {
+                "tp": 350,
+                "predicted": 460,
+                "gold": 900,
+                "precision": 0.7608695652173914,
+                "recall": 0.3888888888888889,
+                "f0.5": 0.6386861313868614
+              },
+              "agreement_on_clean": 15,
+              "all_on_clean": 15,
+              "agreement_alerts": 460,
+              "all_alerts": 460,
+              "clean_agreement_alerts": 15,
+              "unadjudicated_agreement_alerts": 0,
+              "multiword_expansion": 0,
+              "word_count": 17826
+            },
+            "irregular_plural_subject_verb_agreement_1": {
+              "docs": 1800,
+              "clean": 900,
+              "groups": 900,
+              "detection": {
+                "tp": 534,
+                "predicted": 548,
+                "gold": 900,
+                "precision": 0.9744525547445255,
+                "recall": 0.5933333333333334,
+                "f0.5": 0.8635187580853815
+              },
+              "repair": {
+                "tp": 438,
+                "predicted": 548,
+                "gold": 900,
+                "precision": 0.7992700729927007,
+                "recall": 0.4866666666666667,
+                "f0.5": 0.7082794307891332
+              },
+              "agreement_on_clean": 7,
+              "all_on_clean": 7,
+              "agreement_alerts": 548,
+              "all_alerts": 548,
+              "clean_agreement_alerts": 7,
+              "unadjudicated_agreement_alerts": 0,
+              "multiword_expansion": 0,
+              "word_count": 9528
+            },
+            "irregular_plural_subject_verb_agreement_2": {
+              "docs": 1800,
+              "clean": 900,
+              "groups": 900,
+              "detection": {
+                "tp": 552,
+                "predicted": 555,
+                "gold": 900,
+                "precision": 0.9945945945945946,
+                "recall": 0.6133333333333333,
+                "f0.5": 0.8846153846153848
+              },
+              "agreement_on_clean": 2,
+              "all_on_clean": 2,
+              "agreement_alerts": 555,
+              "all_alerts": 555,
+              "clean_agreement_alerts": 2,
+              "unadjudicated_agreement_alerts": 0,
+              "multiword_expansion": 0,
+              "word_count": 8322
+            },
+            "regular_plural_subject_verb_agreement_1": {
+              "docs": 1800,
+              "clean": 900,
+              "groups": 900,
+              "detection": {
+                "tp": 506,
+                "predicted": 514,
+                "gold": 900,
+                "precision": 0.9844357976653697,
+                "recall": 0.5622222222222222,
+                "f0.5": 0.8558863328822733
+              },
+              "repair": {
+                "tp": 448,
+                "predicted": 514,
+                "gold": 900,
+                "precision": 0.8715953307392996,
+                "recall": 0.49777777777777776,
+                "f0.5": 0.7577807848443844
+              },
+              "agreement_on_clean": 6,
+              "all_on_clean": 6,
+              "agreement_alerts": 514,
+              "all_alerts": 514,
+              "clean_agreement_alerts": 6,
+              "unadjudicated_agreement_alerts": 0,
+              "multiword_expansion": 0,
+              "word_count": 8732
+            },
+            "regular_plural_subject_verb_agreement_2": {
+              "docs": 1800,
+              "clean": 900,
+              "groups": 900,
+              "detection": {
+                "tp": 557,
+                "predicted": 560,
+                "gold": 900,
+                "precision": 0.9946428571428572,
+                "recall": 0.6188888888888889,
+                "f0.5": 0.8869426751592355
+              },
+              "agreement_on_clean": 3,
+              "all_on_clean": 3,
+              "agreement_alerts": 560,
+              "all_alerts": 560,
+              "clean_agreement_alerts": 3,
+              "unadjudicated_agreement_alerts": 0,
+              "multiword_expansion": 0,
+              "word_count": 8212
+            }
+          }
+        },
+        "harper": {
+          "overall": {
+            "docs": 10800,
+            "clean": 5400,
+            "groups": 5400,
+            "detection": {
+              "tp": 1,
+              "predicted": 1,
+              "gold": 5400,
+              "precision": 1.0,
+              "recall": 0.00018518518518518518,
+              "f0.5": 0.000925240562546262
+            },
+            "repair": {
+              "tp": 1,
+              "predicted": 1,
+              "gold": 3600,
+              "precision": 1.0,
+              "recall": 0.0002777777777777778,
+              "f0.5": 0.0013873473917869036
+            },
+            "agreement_on_clean": 0,
+            "all_on_clean": 311,
+            "agreement_alerts": 1,
+            "all_alerts": 633,
+            "clean_agreement_alerts": 0,
+            "unadjudicated_agreement_alerts": 0,
+            "multiword_expansion": 0,
+            "word_count": 67110
+          },
+          "resources": {
+            "process_batches": [
+              [22.39, 18.48, 0.43, 168444.0],
+              [13.49, 14.7, 0.28, 169212.0],
+              [27.82, 22.69, 0.79, 169028.0],
+              [26.86, 21.68, 0.63, 168804.0],
+              [29.01, 22.88, 0.73, 168640.0],
+              [21.02, 18.98, 0.41, 169108.0],
+              [25.77, 21.69, 0.56, 169252.0],
+              [20.64, 20.16, 0.67, 168948.0],
+              [29.42, 24.02, 0.86, 168816.0],
+              [22.4, 18.94, 0.53, 168764.0],
+              [11.73, 12.11, 0.4, 169212.0]
+            ],
+            "wall_seconds": 228.40151146500102
+          },
+          "families": {
+            "distractor_agreement_relational_noun": {
+              "docs": 1800,
+              "clean": 900,
+              "groups": 900,
+              "detection": {
+                "tp": 0,
+                "predicted": 0,
+                "gold": 900,
+                "precision": null,
+                "recall": 0.0,
+                "f0.5": 0
+              },
+              "repair": {
+                "tp": 0,
+                "predicted": 0,
+                "gold": 900,
+                "precision": null,
+                "recall": 0.0,
+                "f0.5": 0
+              },
+              "agreement_on_clean": 0,
+              "all_on_clean": 66,
+              "agreement_alerts": 0,
+              "all_alerts": 136,
+              "clean_agreement_alerts": 0,
+              "unadjudicated_agreement_alerts": 0,
+              "multiword_expansion": 0,
+              "word_count": 14490
+            },
+            "distractor_agreement_relative_clause": {
+              "docs": 1800,
+              "clean": 900,
+              "groups": 900,
+              "detection": {
+                "tp": 0,
+                "predicted": 0,
+                "gold": 900,
+                "precision": null,
+                "recall": 0.0,
+                "f0.5": 0
+              },
+              "repair": {
+                "tp": 0,
+                "predicted": 0,
+                "gold": 900,
+                "precision": null,
+                "recall": 0.0,
+                "f0.5": 0
+              },
+              "agreement_on_clean": 0,
+              "all_on_clean": 61,
+              "agreement_alerts": 0,
+              "all_alerts": 128,
+              "clean_agreement_alerts": 0,
+              "unadjudicated_agreement_alerts": 0,
+              "multiword_expansion": 0,
+              "word_count": 17826
+            },
+            "irregular_plural_subject_verb_agreement_1": {
+              "docs": 1800,
+              "clean": 900,
+              "groups": 900,
+              "detection": {
+                "tp": 1,
+                "predicted": 1,
+                "gold": 900,
+                "precision": 1.0,
+                "recall": 0.0011111111111111111,
+                "f0.5": 0.0055309734513274336
+              },
+              "repair": {
+                "tp": 1,
+                "predicted": 1,
+                "gold": 900,
+                "precision": 1.0,
+                "recall": 0.0011111111111111111,
+                "f0.5": 0.0055309734513274336
+              },
+              "agreement_on_clean": 0,
+              "all_on_clean": 69,
+              "agreement_alerts": 1,
+              "all_alerts": 142,
+              "clean_agreement_alerts": 0,
+              "unadjudicated_agreement_alerts": 0,
+              "multiword_expansion": 0,
+              "word_count": 9528
+            },
+            "irregular_plural_subject_verb_agreement_2": {
+              "docs": 1800,
+              "clean": 900,
+              "groups": 900,
+              "detection": {
+                "tp": 0,
+                "predicted": 0,
+                "gold": 900,
+                "precision": null,
+                "recall": 0.0,
+                "f0.5": 0
+              },
+              "agreement_on_clean": 0,
+              "all_on_clean": 37,
+              "agreement_alerts": 0,
+              "all_alerts": 67,
+              "clean_agreement_alerts": 0,
+              "unadjudicated_agreement_alerts": 0,
+              "multiword_expansion": 0,
+              "word_count": 8322
+            },
+            "regular_plural_subject_verb_agreement_1": {
+              "docs": 1800,
+              "clean": 900,
+              "groups": 900,
+              "detection": {
+                "tp": 0,
+                "predicted": 0,
+                "gold": 900,
+                "precision": null,
+                "recall": 0.0,
+                "f0.5": 0
+              },
+              "repair": {
+                "tp": 0,
+                "predicted": 0,
+                "gold": 900,
+                "precision": null,
+                "recall": 0.0,
+                "f0.5": 0
+              },
+              "agreement_on_clean": 0,
+              "all_on_clean": 51,
+              "agreement_alerts": 0,
+              "all_alerts": 103,
+              "clean_agreement_alerts": 0,
+              "unadjudicated_agreement_alerts": 0,
+              "multiword_expansion": 0,
+              "word_count": 8732
+            },
+            "regular_plural_subject_verb_agreement_2": {
+              "docs": 1800,
+              "clean": 900,
+              "groups": 900,
+              "detection": {
+                "tp": 0,
+                "predicted": 0,
+                "gold": 900,
+                "precision": null,
+                "recall": 0.0,
+                "f0.5": 0
+              },
+              "agreement_on_clean": 0,
+              "all_on_clean": 27,
+              "agreement_alerts": 0,
+              "all_alerts": 57,
+              "clean_agreement_alerts": 0,
+              "unadjudicated_agreement_alerts": 0,
+              "multiword_expansion": 0,
+              "word_count": 8212
+            }
+          }
+        },
+        "languagetool": {
+          "overall": {
+            "docs": 10800,
+            "clean": 5400,
+            "groups": 5400,
+            "detection": {
+              "tp": 2035,
+              "predicted": 2102,
+              "gold": 5400,
+              "precision": 0.9681255946717412,
+              "recall": 0.3768518518518518,
+              "f0.5": 0.7368916570104288
+            },
+            "repair": {
+              "tp": 1053,
+              "predicted": 1243,
+              "gold": 3600,
+              "precision": 0.8471440064360418,
+              "recall": 0.2925,
+              "f0.5": 0.614209052729818
+            },
+            "agreement_on_clean": 41,
+            "all_on_clean": 200,
+            "agreement_alerts": 2102,
+            "all_alerts": 2470,
+            "clean_agreement_alerts": 42,
+            "unadjudicated_agreement_alerts": 0,
+            "multiword_expansion": 0,
+            "word_count": 67110
+          },
+          "resources": {
+            "wall_seconds": 81.4367552950007,
+            "threads": 4,
+            "request_p95_ms": 60.899451998920995,
+            "software": {
+              "name": "LanguageTool",
+              "version": "6.9-SNAPSHOT",
+              "buildDate": "2026-12-01 18:47:47 +0100",
+              "apiVersion": 1,
+              "premium": false,
+              "premiumHint": "You might be missing errors only the Premium version can find. Contact us at support<at>languagetoolplus.com.",
+              "status": ""
+            }
+          },
+          "families": {
+            "distractor_agreement_relational_noun": {
+              "docs": 1800,
+              "clean": 900,
+              "groups": 900,
+              "detection": {
+                "tp": 369,
+                "predicted": 381,
+                "gold": 900,
+                "precision": 0.968503937007874,
+                "recall": 0.41,
+                "f0.5": 0.761138613861386
+              },
+              "repair": {
+                "tp": 325,
+                "predicted": 381,
+                "gold": 900,
+                "precision": 0.8530183727034121,
+                "recall": 0.3611111111111111,
+                "f0.5": 0.6703795379537955
+              },
+              "agreement_on_clean": 3,
+              "all_on_clean": 64,
+              "agreement_alerts": 381,
+              "all_alerts": 495,
+              "clean_agreement_alerts": 3,
+              "unadjudicated_agreement_alerts": 0,
+              "multiword_expansion": 0,
+              "word_count": 14490
+            },
+            "distractor_agreement_relative_clause": {
+              "docs": 1800,
+              "clean": 900,
+              "groups": 900,
+              "detection": {
+                "tp": 1,
+                "predicted": 36,
+                "gold": 900,
+                "precision": 0.027777777777777776,
+                "recall": 0.0011111111111111111,
+                "f0.5": 0.004789272030651341
+              },
+              "repair": {
+                "tp": 1,
+                "predicted": 36,
+                "gold": 900,
+                "precision": 0.027777777777777776,
+                "recall": 0.0011111111111111111,
+                "f0.5": 0.004789272030651341
+              },
+              "agreement_on_clean": 22,
+              "all_on_clean": 59,
+              "agreement_alerts": 36,
+              "all_alerts": 112,
+              "clean_agreement_alerts": 23,
+              "unadjudicated_agreement_alerts": 0,
+              "multiword_expansion": 0,
+              "word_count": 17826
+            },
+            "irregular_plural_subject_verb_agreement_1": {
+              "docs": 1800,
+              "clean": 900,
+              "groups": 900,
+              "detection": {
+                "tp": 402,
+                "predicted": 403,
+                "gold": 900,
+                "precision": 0.9975186104218362,
+                "recall": 0.44666666666666666,
+                "f0.5": 0.8001592356687899
+              },
+              "repair": {
+                "tp": 327,
+                "predicted": 403,
+                "gold": 900,
+                "precision": 0.8114143920595533,
+                "recall": 0.36333333333333334,
+                "f0.5": 0.6508757961783439
+              },
+              "agreement_on_clean": 1,
+              "all_on_clean": 13,
+              "agreement_alerts": 403,
+              "all_alerts": 470,
+              "clean_agreement_alerts": 1,
+              "unadjudicated_agreement_alerts": 0,
+              "multiword_expansion": 0,
+              "word_count": 9528
+            },
+            "irregular_plural_subject_verb_agreement_2": {
+              "docs": 1800,
+              "clean": 900,
+              "groups": 900,
+              "detection": {
+                "tp": 427,
+                "predicted": 431,
+                "gold": 900,
+                "precision": 0.9907192575406032,
+                "recall": 0.47444444444444445,
+                "f0.5": 0.8136432926829268
+              },
+              "agreement_on_clean": 4,
+              "all_on_clean": 12,
+              "agreement_alerts": 431,
+              "all_alerts": 450,
+              "clean_agreement_alerts": 4,
+              "unadjudicated_agreement_alerts": 0,
+              "multiword_expansion": 0,
+              "word_count": 8322
+            },
+            "regular_plural_subject_verb_agreement_1": {
+              "docs": 1800,
+              "clean": 900,
+              "groups": 900,
+              "detection": {
+                "tp": 413,
+                "predicted": 423,
+                "gold": 900,
+                "precision": 0.9763593380614657,
+                "recall": 0.4588888888888889,
+                "f0.5": 0.7966820987654321
+              },
+              "repair": {
+                "tp": 400,
+                "predicted": 423,
+                "gold": 900,
+                "precision": 0.9456264775413712,
+                "recall": 0.4444444444444444,
+                "f0.5": 0.7716049382716048
+              },
+              "agreement_on_clean": 6,
+              "all_on_clean": 40,
+              "agreement_alerts": 423,
+              "all_alerts": 494,
+              "clean_agreement_alerts": 6,
+              "unadjudicated_agreement_alerts": 0,
+              "multiword_expansion": 0,
+              "word_count": 8732
+            },
+            "regular_plural_subject_verb_agreement_2": {
+              "docs": 1800,
+              "clean": 900,
+              "groups": 900,
+              "detection": {
+                "tp": 423,
+                "predicted": 428,
+                "gold": 900,
+                "precision": 0.9883177570093458,
+                "recall": 0.47,
+                "f0.5": 0.8097243491577336
+              },
+              "agreement_on_clean": 5,
+              "all_on_clean": 12,
+              "agreement_alerts": 428,
+              "all_alerts": 449,
+              "clean_agreement_alerts": 5,
+              "unadjudicated_agreement_alerts": 0,
+              "multiword_expansion": 0,
+              "word_count": 8212
+            }
+          }
+        },
+        "deepquill": {
+          "overall": {
+            "docs": 10800,
+            "clean": 5400,
+            "groups": 5400,
+            "detection": {
+              "tp": 283,
+              "predicted": 339,
+              "gold": 5400,
+              "precision": 0.8348082595870207,
+              "recall": 0.05240740740740741,
+              "f0.5": 0.20944345766725872
+            },
+            "repair": {
+              "tp": 198,
+              "predicted": 272,
+              "gold": 3600,
+              "precision": 0.7279411764705882,
+              "recall": 0.055,
+              "f0.5": 0.2111774744027304
+            },
+            "agreement_on_clean": 10,
+            "all_on_clean": 227,
+            "agreement_alerts": 339,
+            "all_alerts": 1124,
+            "clean_agreement_alerts": 10,
+            "unadjudicated_agreement_alerts": 0,
+            "multiword_expansion": 0,
+            "word_count": 67110
+          },
+          "resources": {
+            "model_bytes": 256279090,
+            "rss_kib": 902508,
+            "user_seconds": 1217.571265,
+            "system_seconds": 6.64997,
+            "initialization_seconds": 1.2489878610012966,
+            "inference_seconds": 585.295871508999,
+            "request_p95_ms": 98.33761599838908,
+            "threads": 2,
+            "truncated_passes": 0,
+            "unsupported_tags": 7
+          },
+          "families": {
+            "distractor_agreement_relational_noun": {
+              "docs": 1800,
+              "clean": 900,
+              "groups": 900,
+              "detection": {
+                "tp": 22,
+                "predicted": 47,
+                "gold": 900,
+                "precision": 0.46808510638297873,
+                "recall": 0.024444444444444446,
+                "f0.5": 0.1011029411764706
+              },
+              "repair": {
+                "tp": 17,
+                "predicted": 47,
+                "gold": 900,
+                "precision": 0.3617021276595745,
+                "recall": 0.01888888888888889,
+                "f0.5": 0.078125
+              },
+              "agreement_on_clean": 1,
+              "all_on_clean": 54,
+              "agreement_alerts": 47,
+              "all_alerts": 241,
+              "clean_agreement_alerts": 1,
+              "unadjudicated_agreement_alerts": 0,
+              "multiword_expansion": 0,
+              "word_count": 14490
+            },
+            "distractor_agreement_relative_clause": {
+              "docs": 1800,
+              "clean": 900,
+              "groups": 900,
+              "detection": {
+                "tp": 44,
+                "predicted": 57,
+                "gold": 900,
+                "precision": 0.7719298245614035,
+                "recall": 0.04888888888888889,
+                "f0.5": 0.1950354609929078
+              },
+              "repair": {
+                "tp": 41,
+                "predicted": 57,
+                "gold": 900,
+                "precision": 0.7192982456140351,
+                "recall": 0.04555555555555556,
+                "f0.5": 0.18173758865248227
+              },
+              "agreement_on_clean": 5,
+              "all_on_clean": 86,
+              "agreement_alerts": 57,
+              "all_alerts": 261,
+              "clean_agreement_alerts": 5,
+              "unadjudicated_agreement_alerts": 0,
+              "multiword_expansion": 0,
+              "word_count": 17826
+            },
+            "irregular_plural_subject_verb_agreement_1": {
+              "docs": 1800,
+              "clean": 900,
+              "groups": 900,
+              "detection": {
+                "tp": 41,
+                "predicted": 41,
+                "gold": 900,
+                "precision": 1.0,
+                "recall": 0.04555555555555556,
+                "f0.5": 0.19266917293233082
+              },
+              "repair": {
+                "tp": 33,
+                "predicted": 41,
+                "gold": 900,
+                "precision": 0.8048780487804879,
+                "recall": 0.03666666666666667,
+                "f0.5": 0.15507518796992478
+              },
+              "agreement_on_clean": 0,
+              "all_on_clean": 23,
+              "agreement_alerts": 41,
+              "all_alerts": 117,
+              "clean_agreement_alerts": 0,
+              "unadjudicated_agreement_alerts": 0,
+              "multiword_expansion": 0,
+              "word_count": 9528
+            },
+            "irregular_plural_subject_verb_agreement_2": {
+              "docs": 1800,
+              "clean": 900,
+              "groups": 900,
+              "detection": {
+                "tp": 27,
+                "predicted": 28,
+                "gold": 900,
+                "precision": 0.9642857142857143,
+                "recall": 0.03,
+                "f0.5": 0.133399209486166
+              },
+              "agreement_on_clean": 1,
+              "all_on_clean": 12,
+              "agreement_alerts": 28,
+              "all_alerts": 115,
+              "clean_agreement_alerts": 1,
+              "unadjudicated_agreement_alerts": 0,
+              "multiword_expansion": 0,
+              "word_count": 8322
+            },
+            "regular_plural_subject_verb_agreement_1": {
+              "docs": 1800,
+              "clean": 900,
+              "groups": 900,
+              "detection": {
+                "tp": 123,
+                "predicted": 127,
+                "gold": 900,
+                "precision": 0.968503937007874,
+                "recall": 0.13666666666666666,
+                "f0.5": 0.4367897727272727
+              },
+              "repair": {
+                "tp": 107,
+                "predicted": 127,
+                "gold": 900,
+                "precision": 0.84251968503937,
+                "recall": 0.11888888888888889,
+                "f0.5": 0.3799715909090909
+              },
+              "agreement_on_clean": 1,
+              "all_on_clean": 33,
+              "agreement_alerts": 127,
+              "all_alerts": 227,
+              "clean_agreement_alerts": 1,
+              "unadjudicated_agreement_alerts": 0,
+              "multiword_expansion": 0,
+              "word_count": 8732
+            },
+            "regular_plural_subject_verb_agreement_2": {
+              "docs": 1800,
+              "clean": 900,
+              "groups": 900,
+              "detection": {
+                "tp": 26,
+                "predicted": 39,
+                "gold": 900,
+                "precision": 0.6666666666666666,
+                "recall": 0.028888888888888888,
+                "f0.5": 0.1231060606060606
+              },
+              "agreement_on_clean": 2,
+              "all_on_clean": 19,
+              "agreement_alerts": 39,
+              "all_alerts": 163,
+              "clean_agreement_alerts": 2,
+              "unadjudicated_agreement_alerts": 0,
+              "multiword_expansion": 0,
+              "word_count": 8212
+            }
+          }
+        },
+        "kotoshu": {
+          "overall": {
+            "docs": 10800,
+            "clean": 5400,
+            "groups": 5400,
+            "detection": {
+              "tp": 1374,
+              "predicted": 1565,
+              "gold": 5400,
+              "precision": 0.8779552715654952,
+              "recall": 0.2544444444444444,
+              "f0.5": 0.5891938250428816
+            },
+            "repair": {
+              "tp": 806,
+              "predicted": 1135,
+              "gold": 3600,
+              "precision": 0.7101321585903083,
+              "recall": 0.2238888888888889,
+              "f0.5": 0.49508599508599505
+            },
+            "agreement_on_clean": 91,
+            "all_on_clean": 689,
+            "agreement_alerts": 1565,
+            "all_alerts": 3787,
+            "clean_agreement_alerts": 110,
+            "unadjudicated_agreement_alerts": 0,
+            "multiword_expansion": 2,
+            "word_count": 67110
+          },
+          "resources": {
+            "model_bytes": 128754455,
+            "rss_kib": 330900,
+            "user_seconds": 717.611165,
+            "system_seconds": 3.217392,
+            "initialization_seconds": 0.8615764950009179,
+            "inference_seconds": 332.16162131499914,
+            "request_p95_ms": 71.05711599979259,
+            "threads": 2,
+            "truncated_passes": 0,
+            "unsupported_tags": 0
+          },
+          "families": {
+            "distractor_agreement_relational_noun": {
+              "docs": 1800,
+              "clean": 900,
+              "groups": 900,
+              "detection": {
+                "tp": 273,
+                "predicted": 394,
+                "gold": 900,
+                "precision": 0.6928934010152284,
+                "recall": 0.30333333333333334,
+                "f0.5": 0.5512924071082391
+              },
+              "repair": {
+                "tp": 229,
+                "predicted": 394,
+                "gold": 900,
+                "precision": 0.5812182741116751,
+                "recall": 0.2544444444444444,
+                "f0.5": 0.4624394184168013
+              },
+              "agreement_on_clean": 50,
+              "all_on_clean": 182,
+              "agreement_alerts": 394,
+              "all_alerts": 855,
+              "clean_agreement_alerts": 69,
+              "unadjudicated_agreement_alerts": 0,
+              "multiword_expansion": 0,
+              "word_count": 14490
+            },
+            "distractor_agreement_relative_clause": {
+              "docs": 1800,
+              "clean": 900,
+              "groups": 900,
+              "detection": {
+                "tp": 202,
+                "predicted": 224,
+                "gold": 900,
+                "precision": 0.9017857142857143,
+                "recall": 0.22444444444444445,
+                "f0.5": 0.5623608017817371
+              },
+              "repair": {
+                "tp": 175,
+                "predicted": 224,
+                "gold": 900,
+                "precision": 0.78125,
+                "recall": 0.19444444444444445,
+                "f0.5": 0.4871937639198219
+              },
+              "agreement_on_clean": 9,
+              "all_on_clean": 152,
+              "agreement_alerts": 224,
+              "all_alerts": 632,
+              "clean_agreement_alerts": 9,
+              "unadjudicated_agreement_alerts": 0,
+              "multiword_expansion": 0,
+              "word_count": 17826
+            },
+            "irregular_plural_subject_verb_agreement_1": {
+              "docs": 1800,
+              "clean": 900,
+              "groups": 900,
+              "detection": {
+                "tp": 263,
+                "predicted": 274,
+                "gold": 900,
+                "precision": 0.9598540145985401,
+                "recall": 0.2922222222222222,
+                "f0.5": 0.6588176352705412
+              },
+              "repair": {
+                "tp": 206,
+                "predicted": 274,
+                "gold": 900,
+                "precision": 0.7518248175182481,
+                "recall": 0.2288888888888889,
+                "f0.5": 0.5160320641282565
+              },
+              "agreement_on_clean": 10,
+              "all_on_clean": 117,
+              "agreement_alerts": 274,
+              "all_alerts": 681,
+              "clean_agreement_alerts": 10,
+              "unadjudicated_agreement_alerts": 0,
+              "multiword_expansion": 2,
+              "word_count": 9528
+            },
+            "irregular_plural_subject_verb_agreement_2": {
+              "docs": 1800,
+              "clean": 900,
+              "groups": 900,
+              "detection": {
+                "tp": 210,
+                "predicted": 216,
+                "gold": 900,
+                "precision": 0.9722222222222222,
+                "recall": 0.23333333333333334,
+                "f0.5": 0.5952380952380951
+              },
+              "agreement_on_clean": 6,
+              "all_on_clean": 53,
+              "agreement_alerts": 216,
+              "all_alerts": 479,
+              "clean_agreement_alerts": 6,
+              "unadjudicated_agreement_alerts": 0,
+              "multiword_expansion": 0,
+              "word_count": 8322
+            },
+            "regular_plural_subject_verb_agreement_1": {
+              "docs": 1800,
+              "clean": 900,
+              "groups": 900,
+              "detection": {
+                "tp": 238,
+                "predicted": 243,
+                "gold": 900,
+                "precision": 0.9794238683127572,
+                "recall": 0.2644444444444444,
+                "f0.5": 0.6356837606837608
+              },
+              "repair": {
+                "tp": 196,
+                "predicted": 243,
+                "gold": 900,
+                "precision": 0.8065843621399177,
+                "recall": 0.21777777777777776,
+                "f0.5": 0.5235042735042734
+              },
+              "agreement_on_clean": 5,
+              "all_on_clean": 129,
+              "agreement_alerts": 243,
+              "all_alerts": 650,
+              "clean_agreement_alerts": 5,
+              "unadjudicated_agreement_alerts": 0,
+              "multiword_expansion": 0,
+              "word_count": 8732
+            },
+            "regular_plural_subject_verb_agreement_2": {
+              "docs": 1800,
+              "clean": 900,
+              "groups": 900,
+              "detection": {
+                "tp": 188,
+                "predicted": 214,
+                "gold": 900,
+                "precision": 0.8785046728971962,
+                "recall": 0.2088888888888889,
+                "f0.5": 0.5353075170842826
+              },
+              "agreement_on_clean": 11,
+              "all_on_clean": 56,
+              "agreement_alerts": 214,
+              "all_alerts": 490,
+              "clean_agreement_alerts": 11,
+              "unadjudicated_agreement_alerts": 0,
+              "multiword_expansion": 0,
+              "word_count": 8212
+            }
+          }
+        }
+      },
+      "matched_recall": {
+        "harper": {
+          "recall": 0.00018518518518518518,
+          "first_alerts_per_clean_case": 2.017534206375408e-06,
+          "second_alerts_per_clean_case": 0.0,
+          "difference": 2.017534206375408e-06,
+          "difference_ci95": [
+            1.4202264952515036e-06,
+            8.017200539338946e-06
+          ],
+          "valid_bootstrap_trials": 776,
+          "clusters": 5400
+        },
+        "languagetool": {
+          "recall": 0.3768518518518518,
+          "first_alerts_per_clean_case": 0.0041056821099739555,
+          "second_alerts_per_clean_case": 0.0077777777777777776,
+          "difference": -0.003672095667803822,
+          "difference_ci95": [-0.005787976382179281, -0.0016088420436246526],
+          "valid_bootstrap_trials": 1200,
+          "clusters": 5400
+        },
+        "deepquill": {
+          "recall": 0.05240740740740741,
+          "first_alerts_per_clean_case": 0.0005709621804042404,
+          "second_alerts_per_clean_case": 0.001851851851851852,
+          "difference": -0.0012808896714476114,
+          "difference_ci95": [-0.0025728191000918272, -0.00025847714199212835],
+          "valid_bootstrap_trials": 1200,
+          "clusters": 5400
+        },
+        "kotoshu": {
+          "recall": 0.2544444444444444,
+          "first_alerts_per_clean_case": 0.0027720919995598108,
+          "second_alerts_per_clean_case": 0.020370370370370372,
+          "difference": -0.01759827837081056,
+          "difference_ci95": [-0.0222256744094294, -0.013234293463126413],
+          "valid_bootstrap_trials": 1200,
+          "clusters": 5400
+        }
+      }
+    }
+  },
+  "follow_up_confirmation": {
+    "0": {
+      "systems": {
+        "bluepencil": {
+          "overall": {
+            "docs": 1312,
+            "clean": 369,
+            "groups": 50,
+            "detection": {
+              "tp": 19,
+              "predicted": 40,
+              "gold": 105,
+              "precision": 0.475,
+              "recall": 0.18095238095238095,
+              "f0.5": 0.3584905660377358
+            },
+            "repair": {
+              "tp": 18,
+              "predicted": 40,
+              "gold": 105,
+              "precision": 0.45,
+              "recall": 0.17142857142857143,
+              "f0.5": 0.339622641509434
+            },
+            "all_edits": {
+              "tp": 18,
+              "predicted": 40,
+              "gold": 2379,
+              "precision": 0.45,
+              "recall": 0.007566204287515763,
+              "f0.5": 0.035447026388341865
+            },
+            "agreement_on_clean": 3,
+            "all_on_clean": 3,
+            "agreement_alerts": 40,
+            "all_alerts": 40,
+            "clean_agreement_alerts": 3,
+            "unadjudicated_agreement_alerts": 0,
+            "multiword_expansion": 0,
+            "word_count": 27494,
+            "exact_by_gold_category": {
+              "ArtOrDet": [0, 331],
+              "Nn": [0, 215],
+              "Trans": [0, 93],
+              "Mec": [0, 228],
+              "Prep": [0, 211],
+              "Wci": [0, 340],
+              "Wform": [0, 77],
+              "Vform": [0, 132],
+              "Vt": [0, 133],
+              "Ssub": [0, 68],
+              "Rloc-": [0, 94],
+              "V0": [0, 31],
+              "Npos": [0, 19],
+              "Pref": [0, 96],
+              "R:VERB:SVA": [18, 105],
+              "Vm": [0, 49],
+              "Sfrag": [0, 13],
+              "Pform": [0, 47],
+              "Wtone": [0, 9],
+              "Others": [0, 44],
+              "Spar": [0, 3],
+              "WOadv": [0, 12],
+              "WOinc": [0, 22],
+              "Srun": [0, 7]
+            }
+          },
+          "resources": {
+            "process_batches": [
+              [0.1, 0.06, 0.03, 16532.0],
+              [0.04, 0.03, 0.0, 11344.0]
+            ],
+            "work": {
+              "retokenized_words": 27525,
+              "rescanned_bytes": 157567,
+              "reused_paragraphs": 0,
+              "local_paragraphs": 1311,
+              "contextual_passes": 0,
+              "global_passes": 0,
+              "echo_paragraphs": 0,
+              "ngram_paragraphs": 0,
+              "repetition_selections_reused": 0,
+              "evidence_extractions": 0,
+              "agreement_words": 27525,
+              "agreement_candidates": 3722,
+              "agreement_abstained": 2916
+            },
+            "wall_seconds": 0.1774495619993104
+          }
+        },
+        "v5": {
+          "overall": {
+            "docs": 1312,
+            "clean": 369,
+            "groups": 50,
+            "detection": {
+              "tp": 19,
+              "predicted": 43,
+              "gold": 105,
+              "precision": 0.4418604651162791,
+              "recall": 0.18095238095238095,
+              "f0.5": 0.34296028880866425
+            },
+            "repair": {
+              "tp": 18,
+              "predicted": 43,
+              "gold": 105,
+              "precision": 0.4186046511627907,
+              "recall": 0.17142857142857143,
+              "f0.5": 0.3249097472924188
+            },
+            "all_edits": {
+              "tp": 18,
+              "predicted": 43,
+              "gold": 2379,
+              "precision": 0.4186046511627907,
+              "recall": 0.007566204287515763,
+              "f0.5": 0.03528028224225794
+            },
+            "agreement_on_clean": 5,
+            "all_on_clean": 5,
+            "agreement_alerts": 43,
+            "all_alerts": 43,
+            "clean_agreement_alerts": 5,
+            "unadjudicated_agreement_alerts": 0,
+            "multiword_expansion": 0,
+            "word_count": 27494,
+            "exact_by_gold_category": {
+              "ArtOrDet": [0, 331],
+              "Nn": [0, 215],
+              "Trans": [0, 93],
+              "Mec": [0, 228],
+              "Prep": [0, 211],
+              "Wci": [0, 340],
+              "Wform": [0, 77],
+              "Vform": [0, 132],
+              "Vt": [0, 133],
+              "Ssub": [0, 68],
+              "Rloc-": [0, 94],
+              "V0": [0, 31],
+              "Npos": [0, 19],
+              "Pref": [0, 96],
+              "R:VERB:SVA": [18, 105],
+              "Vm": [0, 49],
+              "Sfrag": [0, 13],
+              "Pform": [0, 47],
+              "Wtone": [0, 9],
+              "Others": [0, 44],
+              "Spar": [0, 3],
+              "WOadv": [0, 12],
+              "WOinc": [0, 22],
+              "Srun": [0, 7]
+            }
+          },
+          "resources": {
+            "process_batches": [
+              [0.13, 0.08, 0.05, 16208.0],
+              [0.03, 0.03, 0.0, 11380.0]
+            ],
+            "work": {
+              "retokenized_words": 27525,
+              "rescanned_bytes": 157567,
+              "reused_paragraphs": 0,
+              "local_paragraphs": 1311,
+              "contextual_passes": 0,
+              "global_passes": 0,
+              "echo_paragraphs": 0,
+              "ngram_paragraphs": 0,
+              "repetition_selections_reused": 0,
+              "evidence_extractions": 0,
+              "agreement_words": 27525,
+              "agreement_candidates": 3722,
+              "agreement_abstained": 2913
+            },
+            "wall_seconds": 0.19455715399999463
+          }
+        },
+        "harper": {
+          "overall": {
+            "docs": 1312,
+            "clean": 369,
+            "groups": 50,
+            "detection": {
+              "tp": 0,
+              "predicted": 7,
+              "gold": 105,
+              "precision": 0.0,
+              "recall": 0.0,
+              "f0.5": 0
+            },
+            "repair": {
+              "tp": 0,
+              "predicted": 7,
+              "gold": 105,
+              "precision": 0.0,
+              "recall": 0.0,
+              "f0.5": 0
+            },
+            "all_edits": {
+              "tp": 83,
+              "predicted": 325,
+              "gold": 2379,
+              "precision": 0.2553846153846154,
+              "recall": 0.03488860865910046,
+              "f0.5": 0.1128023919543354
+            },
+            "agreement_on_clean": 0,
+            "all_on_clean": 62,
+            "agreement_alerts": 7,
+            "all_alerts": 439,
+            "clean_agreement_alerts": 0,
+            "unadjudicated_agreement_alerts": 0,
+            "multiword_expansion": 1,
+            "word_count": 27494,
+            "exact_by_gold_category": {
+              "ArtOrDet": [8, 331],
+              "Nn": [6, 215],
+              "Trans": [0, 93],
+              "Mec": [52, 228],
+              "Prep": [9, 211],
+              "Wci": [3, 340],
+              "Wform": [4, 77],
+              "Vform": [1, 132],
+              "Vt": [0, 133],
+              "Ssub": [0, 68],
+              "Rloc-": [0, 94],
+              "V0": [0, 31],
+              "Npos": [0, 19],
+              "Pref": [0, 96],
+              "R:VERB:SVA": [0, 105],
+              "Vm": [0, 49],
+              "Sfrag": [0, 13],
+              "Pform": [0, 47],
+              "Wtone": [0, 9],
+              "Others": [0, 44],
+              "Spar": [0, 3],
+              "WOadv": [0, 12],
+              "WOinc": [0, 22],
+              "Srun": [0, 7]
+            }
+          },
+          "resources": {
+            "process_batches": [
+              [20.4, 22.0, 0.34, 213996.0],
+              [5.94, 6.29, 0.21, 169128.0]
+            ],
+            "wall_seconds": 26.366612251000333
+          }
+        },
+        "languagetool": {
+          "overall": {
+            "docs": 1312,
+            "clean": 369,
+            "groups": 50,
+            "detection": {
+              "tp": 12,
+              "predicted": 27,
+              "gold": 105,
+              "precision": 0.4444444444444444,
+              "recall": 0.11428571428571428,
+              "f0.5": 0.28169014084507044
+            },
+            "repair": {
+              "tp": 12,
+              "predicted": 27,
+              "gold": 105,
+              "precision": 0.4444444444444444,
+              "recall": 0.11428571428571428,
+              "f0.5": 0.28169014084507044
+            },
+            "all_edits": {
+              "tp": 111,
+              "predicted": 453,
+              "gold": 2379,
+              "precision": 0.24503311258278146,
+              "recall": 0.04665825977301387,
+              "f0.5": 0.1324266284896206
+            },
+            "agreement_on_clean": 0,
+            "all_on_clean": 59,
+            "agreement_alerts": 27,
+            "all_alerts": 462,
+            "clean_agreement_alerts": 0,
+            "unadjudicated_agreement_alerts": 0,
+            "multiword_expansion": 0,
+            "word_count": 27494,
+            "exact_by_gold_category": {
+              "ArtOrDet": [8, 331],
+              "Nn": [4, 215],
+              "Trans": [1, 93],
+              "Mec": [51, 228],
+              "Prep": [6, 211],
+              "Wci": [4, 340],
+              "Wform": [4, 77],
+              "Vform": [13, 132],
+              "Vt": [3, 133],
+              "Ssub": [0, 68],
+              "Rloc-": [0, 94],
+              "V0": [0, 31],
+              "Npos": [1, 19],
+              "Pref": [0, 96],
+              "R:VERB:SVA": [13, 105],
+              "Vm": [0, 49],
+              "Sfrag": [0, 13],
+              "Pform": [2, 47],
+              "Wtone": [0, 9],
+              "Others": [0, 44],
+              "Spar": [0, 3],
+              "WOadv": [1, 12],
+              "WOinc": [0, 22],
+              "Srun": [0, 7]
+            }
+          },
+          "resources": {
+            "wall_seconds": 21.12943206499949,
+            "threads": 4,
+            "request_p95_ms": 154.88612999979523,
+            "software": {
+              "name": "LanguageTool",
+              "version": "6.9-SNAPSHOT",
+              "buildDate": "2026-12-01 18:47:47 +0100",
+              "apiVersion": 1,
+              "premium": false,
+              "premiumHint": "You might be missing errors only the Premium version can find. Contact us at support<at>languagetoolplus.com.",
+              "status": ""
+            }
+          }
+        },
+        "deepquill": {
+          "overall": {
+            "docs": 1312,
+            "clean": 369,
+            "groups": 50,
+            "detection": {
+              "tp": 37,
+              "predicted": 88,
+              "gold": 105,
+              "precision": 0.42045454545454547,
+              "recall": 0.3523809523809524,
+              "f0.5": 0.40481400437636766
+            },
+            "repair": {
+              "tp": 37,
+              "predicted": 88,
+              "gold": 105,
+              "precision": 0.42045454545454547,
+              "recall": 0.3523809523809524,
+              "f0.5": 0.40481400437636766
+            },
+            "all_edits": {
+              "tp": 329,
+              "predicted": 743,
+              "gold": 2379,
+              "precision": 0.4427994616419919,
+              "recall": 0.13829340058848255,
+              "f0.5": 0.30741917398617086
+            },
+            "agreement_on_clean": 4,
+            "all_on_clean": 82,
+            "agreement_alerts": 88,
+            "all_alerts": 743,
+            "clean_agreement_alerts": 4,
+            "unadjudicated_agreement_alerts": 0,
+            "multiword_expansion": 0,
+            "word_count": 27494,
+            "exact_by_gold_category": {
+              "ArtOrDet": [32, 331],
+              "Nn": [61, 215],
+              "Trans": [3, 93],
+              "Mec": [39, 228],
+              "Prep": [52, 211],
+              "Wci": [14, 340],
+              "Wform": [11, 77],
+              "Vform": [40, 132],
+              "Vt": [17, 133],
+              "Ssub": [6, 68],
+              "Rloc-": [6, 94],
+              "V0": [4, 31],
+              "Npos": [0, 19],
+              "Pref": [3, 96],
+              "R:VERB:SVA": [38, 105],
+              "Vm": [2, 49],
+              "Sfrag": [0, 13],
+              "Pform": [1, 47],
+              "Wtone": [0, 9],
+              "Others": [0, 44],
+              "Spar": [0, 3],
+              "WOadv": [0, 12],
+              "WOinc": [0, 22],
+              "Srun": [0, 7]
+            }
+          },
+          "resources": {
+            "model_bytes": 256279090,
+            "rss_kib": 892320,
+            "user_seconds": 155.947462,
+            "system_seconds": 2.462098,
+            "initialization_seconds": 6.3308492559990555,
+            "inference_seconds": 73.5870520669996,
+            "request_p95_ms": 127.89528299981612,
+            "threads": 2,
+            "truncated_passes": 6,
+            "unsupported_tags": 0
+          }
+        },
+        "kotoshu": {
+          "overall": {
+            "docs": 1312,
+            "clean": 369,
+            "groups": 50,
+            "detection": {
+              "tp": 16,
+              "predicted": 63,
+              "gold": 105,
+              "precision": 0.25396825396825395,
+              "recall": 0.1523809523809524,
+              "f0.5": 0.22408963585434175
+            },
+            "repair": {
+              "tp": 15,
+              "predicted": 63,
+              "gold": 105,
+              "precision": 0.23809523809523808,
+              "recall": 0.14285714285714285,
+              "f0.5": 0.21008403361344538
+            },
+            "all_edits": {
+              "tp": 235,
+              "predicted": 889,
+              "gold": 2379,
+              "precision": 0.2643419572553431,
+              "recall": 0.09878100042034468,
+              "f0.5": 0.19797809604043812
+            },
+            "agreement_on_clean": 5,
+            "all_on_clean": 100,
+            "agreement_alerts": 63,
+            "all_alerts": 889,
+            "clean_agreement_alerts": 5,
+            "unadjudicated_agreement_alerts": 0,
+            "multiword_expansion": 2,
+            "word_count": 27494,
+            "exact_by_gold_category": {
+              "ArtOrDet": [119, 331],
+              "Nn": [8, 215],
+              "Trans": [4, 93],
+              "Mec": [15, 228],
+              "Prep": [38, 211],
+              "Wci": [3, 340],
+              "Wform": [0, 77],
+              "Vform": [10, 132],
+              "Vt": [3, 133],
+              "Ssub": [2, 68],
+              "Rloc-": [3, 94],
+              "V0": [3, 31],
+              "Npos": [0, 19],
+              "Pref": [6, 96],
+              "R:VERB:SVA": [17, 105],
+              "Vm": [1, 49],
+              "Sfrag": [1, 13],
+              "Pform": [2, 47],
+              "Wtone": [0, 9],
+              "Others": [0, 44],
+              "Spar": [0, 3],
+              "WOadv": [0, 12],
+              "WOinc": [0, 22],
+              "Srun": [0, 7]
+            }
+          },
+          "resources": {
+            "model_bytes": 128754455,
+            "rss_kib": 319196,
+            "user_seconds": 115.370492,
+            "system_seconds": 1.000132,
+            "initialization_seconds": 1.8691072769997845,
+            "inference_seconds": 55.59026360400094,
+            "request_p95_ms": 117.39330000091286,
+            "threads": 2,
+            "truncated_passes": 0,
+            "unsupported_tags": 2
+          }
+        }
+      },
+      "matched_recall": {
+        "v5": {
+          "recall": 0.18095238095238095,
+          "first_alerts_per_clean_case": 0.008130081300813009,
+          "second_alerts_per_clean_case": 0.013550135501355014,
+          "difference": -0.005420054200542005,
+          "difference_ci95": [-0.013333333333333332, 0.0],
+          "valid_bootstrap_trials": 1200,
+          "clusters": 50
+        },
+        "harper": null,
+        "languagetool": {
+          "recall": 0.11428571428571428,
+          "first_alerts_per_clean_case": 0.005134788189987163,
+          "second_alerts_per_clean_case": 0.0,
+          "difference": 0.005134788189987163,
+          "difference_ci95": [0.0, 0.012569832402234637],
+          "valid_bootstrap_trials": 1200,
+          "clusters": 50
+        },
+        "deepquill": {
+          "recall": 0.18095238095238095,
+          "first_alerts_per_clean_case": 0.008130081300813009,
+          "second_alerts_per_clean_case": 0.005566542151908005,
+          "difference": 0.002563539148905004,
+          "difference_ci95": [-0.007269555103227684, 0.015490716180371355],
+          "valid_bootstrap_trials": 1200,
+          "clusters": 50
+        },
+        "kotoshu": {
+          "recall": 0.1523809523809524,
+          "first_alerts_per_clean_case": 0.006846384253316217,
+          "second_alerts_per_clean_case": 0.013550135501355014,
+          "difference": -0.006703751248038798,
+          "difference_ci95": [-0.019786307874950535, 0.0063543936092955704],
+          "valid_bootstrap_trials": 1200,
+          "clusters": 50
+        }
+      }
+    },
+    "1": {
+      "systems": {
+        "bluepencil": {
+          "overall": {
+            "docs": 1312,
+            "clean": 280,
+            "groups": 50,
+            "detection": {
+              "tp": 19,
+              "predicted": 40,
+              "gold": 145,
+              "precision": 0.475,
+              "recall": 0.1310344827586207,
+              "f0.5": 0.3114754098360656
+            },
+            "repair": {
+              "tp": 18,
+              "predicted": 40,
+              "gold": 145,
+              "precision": 0.45,
+              "recall": 0.12413793103448276,
+              "f0.5": 0.29508196721311475
+            },
+            "all_edits": {
+              "tp": 19,
+              "predicted": 40,
+              "gold": 3164,
+              "precision": 0.475,
+              "recall": 0.0060050568900126425,
+              "f0.5": 0.02858002406738869
+            },
+            "agreement_on_clean": 5,
+            "all_on_clean": 5,
+            "agreement_alerts": 40,
+            "all_alerts": 40,
+            "clean_agreement_alerts": 5,
+            "unadjudicated_agreement_alerts": 0,
+            "multiword_expansion": 0,
+            "word_count": 27494,
+            "exact_by_gold_category": {
+              "Vt": [0, 143],
+              "Rloc-": [0, 195],
+              "ArtOrDet": [0, 425],
+              "Wci": [0, 470],
+              "Mec": [0, 479],
+              "Prep": [0, 378],
+              "Vm": [0, 36],
+              "WOadv": [0, 26],
+              "Others": [0, 49],
+              "Wform": [0, 98],
+              "Ssub": [0, 9],
+              "Vform": [0, 87],
+              "WOinc": [0, 54],
+              "Spar": [0, 23],
+              "R:VERB:SVA": [18, 145],
+              "Pref": [0, 149],
+              "Nn": [1, 208],
+              "Srun": [0, 20],
+              "Trans": [0, 78],
+              "Pform": [0, 18],
+              "Smod": [0, 5],
+              "Npos": [0, 15],
+              "Wtone": [0, 15],
+              "V0": [0, 37],
+              "Wa": [0, 1],
+              "Sfrag": [0, 1]
+            }
+          },
+          "resources": {
+            "process_batches": [
+              [0.11, 0.1, 0.01, 16512.0],
+              [0.03, 0.04, 0.0, 11368.0]
+            ],
+            "work": {
+              "retokenized_words": 27525,
+              "rescanned_bytes": 157567,
+              "reused_paragraphs": 0,
+              "local_paragraphs": 1311,
+              "contextual_passes": 0,
+              "global_passes": 0,
+              "echo_paragraphs": 0,
+              "ngram_paragraphs": 0,
+              "repetition_selections_reused": 0,
+              "evidence_extractions": 0,
+              "agreement_words": 27525,
+              "agreement_candidates": 3722,
+              "agreement_abstained": 2916
+            },
+            "wall_seconds": 0.18219675200089114
+          }
+        },
+        "v5": {
+          "overall": {
+            "docs": 1312,
+            "clean": 280,
+            "groups": 50,
+            "detection": {
+              "tp": 19,
+              "predicted": 43,
+              "gold": 145,
+              "precision": 0.4418604651162791,
+              "recall": 0.1310344827586207,
+              "f0.5": 0.2996845425867508
+            },
+            "repair": {
+              "tp": 18,
+              "predicted": 43,
+              "gold": 145,
+              "precision": 0.4186046511627907,
+              "recall": 0.12413793103448276,
+              "f0.5": 0.28391167192429023
+            },
+            "all_edits": {
+              "tp": 19,
+              "predicted": 43,
+              "gold": 3164,
+              "precision": 0.4418604651162791,
+              "recall": 0.0060050568900126425,
+              "f0.5": 0.028477218225419664
+            },
+            "agreement_on_clean": 6,
+            "all_on_clean": 6,
+            "agreement_alerts": 43,
+            "all_alerts": 43,
+            "clean_agreement_alerts": 6,
+            "unadjudicated_agreement_alerts": 0,
+            "multiword_expansion": 0,
+            "word_count": 27494,
+            "exact_by_gold_category": {
+              "Vt": [0, 143],
+              "Rloc-": [0, 195],
+              "ArtOrDet": [0, 425],
+              "Wci": [0, 470],
+              "Mec": [0, 479],
+              "Prep": [0, 378],
+              "Vm": [0, 36],
+              "WOadv": [0, 26],
+              "Others": [0, 49],
+              "Wform": [0, 98],
+              "Ssub": [0, 9],
+              "Vform": [0, 87],
+              "WOinc": [0, 54],
+              "Spar": [0, 23],
+              "R:VERB:SVA": [18, 145],
+              "Pref": [0, 149],
+              "Nn": [1, 208],
+              "Srun": [0, 20],
+              "Trans": [0, 78],
+              "Pform": [0, 18],
+              "Smod": [0, 5],
+              "Npos": [0, 15],
+              "Wtone": [0, 15],
+              "V0": [0, 37],
+              "Wa": [0, 1],
+              "Sfrag": [0, 1]
+            }
+          },
+          "resources": {
+            "process_batches": [
+              [0.13, 0.08, 0.05, 16208.0],
+              [0.03, 0.03, 0.0, 11380.0]
+            ],
+            "work": {
+              "retokenized_words": 27525,
+              "rescanned_bytes": 157567,
+              "reused_paragraphs": 0,
+              "local_paragraphs": 1311,
+              "contextual_passes": 0,
+              "global_passes": 0,
+              "echo_paragraphs": 0,
+              "ngram_paragraphs": 0,
+              "repetition_selections_reused": 0,
+              "evidence_extractions": 0,
+              "agreement_words": 27525,
+              "agreement_candidates": 3722,
+              "agreement_abstained": 2913
+            },
+            "wall_seconds": 0.19455715399999463
+          }
+        },
+        "harper": {
+          "overall": {
+            "docs": 1312,
+            "clean": 280,
+            "groups": 50,
+            "detection": {
+              "tp": 0,
+              "predicted": 7,
+              "gold": 145,
+              "precision": 0.0,
+              "recall": 0.0,
+              "f0.5": 0
+            },
+            "repair": {
+              "tp": 0,
+              "predicted": 7,
+              "gold": 145,
+              "precision": 0.0,
+              "recall": 0.0,
+              "f0.5": 0
+            },
+            "all_edits": {
+              "tp": 148,
+              "predicted": 325,
+              "gold": 3164,
+              "precision": 0.4553846153846154,
+              "recall": 0.04677623261694058,
+              "f0.5": 0.1657706093189964
+            },
+            "agreement_on_clean": 0,
+            "all_on_clean": 31,
+            "agreement_alerts": 7,
+            "all_alerts": 439,
+            "clean_agreement_alerts": 0,
+            "unadjudicated_agreement_alerts": 0,
+            "multiword_expansion": 1,
+            "word_count": 27494,
+            "exact_by_gold_category": {
+              "Vt": [3, 143],
+              "Rloc-": [0, 195],
+              "ArtOrDet": [6, 425],
+              "Wci": [0, 470],
+              "Mec": [117, 479],
+              "Prep": [9, 378],
+              "Vm": [0, 36],
+              "WOadv": [0, 26],
+              "Others": [0, 49],
+              "Wform": [4, 98],
+              "Ssub": [0, 9],
+              "Vform": [0, 87],
+              "WOinc": [0, 54],
+              "Spar": [0, 23],
+              "R:VERB:SVA": [0, 145],
+              "Pref": [0, 149],
+              "Nn": [7, 208],
+              "Srun": [0, 20],
+              "Trans": [0, 78],
+              "Pform": [1, 18],
+              "Smod": [0, 5],
+              "Npos": [0, 15],
+              "Wtone": [0, 15],
+              "V0": [0, 37],
+              "Wa": [1, 1],
+              "Sfrag": [0, 1]
+            }
+          },
+          "resources": {
+            "process_batches": [
+              [20.4, 22.0, 0.34, 213996.0],
+              [5.94, 6.29, 0.21, 169128.0]
+            ],
+            "wall_seconds": 26.366612251000333
+          }
+        },
+        "languagetool": {
+          "overall": {
+            "docs": 1312,
+            "clean": 280,
+            "groups": 50,
+            "detection": {
+              "tp": 15,
+              "predicted": 27,
+              "gold": 145,
+              "precision": 0.5555555555555556,
+              "recall": 0.10344827586206896,
+              "f0.5": 0.2964426877470356
+            },
+            "repair": {
+              "tp": 14,
+              "predicted": 27,
+              "gold": 145,
+              "precision": 0.5185185185185185,
+              "recall": 0.09655172413793103,
+              "f0.5": 0.2766798418972332
+            },
+            "all_edits": {
+              "tp": 215,
+              "predicted": 453,
+              "gold": 3164,
+              "precision": 0.4746136865342163,
+              "recall": 0.0679519595448799,
+              "f0.5": 0.2160369774919614
+            },
+            "agreement_on_clean": 3,
+            "all_on_clean": 26,
+            "agreement_alerts": 27,
+            "all_alerts": 462,
+            "clean_agreement_alerts": 3,
+            "unadjudicated_agreement_alerts": 0,
+            "multiword_expansion": 0,
+            "word_count": 27494,
+            "exact_by_gold_category": {
+              "Vt": [11, 143],
+              "Rloc-": [2, 195],
+              "ArtOrDet": [11, 425],
+              "Wci": [2, 470],
+              "Mec": [144, 479],
+              "Prep": [8, 378],
+              "Vm": [0, 36],
+              "WOadv": [0, 26],
+              "Others": [0, 49],
+              "Wform": [8, 98],
+              "Ssub": [0, 9],
+              "Vform": [6, 87],
+              "WOinc": [0, 54],
+              "Spar": [0, 23],
+              "R:VERB:SVA": [16, 145],
+              "Pref": [0, 149],
+              "Nn": [4, 208],
+              "Srun": [0, 20],
+              "Trans": [0, 78],
+              "Pform": [1, 18],
+              "Smod": [0, 5],
+              "Npos": [0, 15],
+              "Wtone": [0, 15],
+              "V0": [1, 37],
+              "Wa": [1, 1],
+              "Sfrag": [0, 1]
+            }
+          },
+          "resources": {
+            "wall_seconds": 21.12943206499949,
+            "threads": 4,
+            "request_p95_ms": 154.88612999979523,
+            "software": {
+              "name": "LanguageTool",
+              "version": "6.9-SNAPSHOT",
+              "buildDate": "2026-12-01 18:47:47 +0100",
+              "apiVersion": 1,
+              "premium": false,
+              "premiumHint": "You might be missing errors only the Premium version can find. Contact us at support<at>languagetoolplus.com.",
+              "status": ""
+            }
+          }
+        },
+        "deepquill": {
+          "overall": {
+            "docs": 1312,
+            "clean": 280,
+            "groups": 50,
+            "detection": {
+              "tp": 30,
+              "predicted": 88,
+              "gold": 145,
+              "precision": 0.3409090909090909,
+              "recall": 0.20689655172413793,
+              "f0.5": 0.30181086519114686
+            },
+            "repair": {
+              "tp": 30,
+              "predicted": 88,
+              "gold": 145,
+              "precision": 0.3409090909090909,
+              "recall": 0.20689655172413793,
+              "f0.5": 0.30181086519114686
+            },
+            "all_edits": {
+              "tp": 396,
+              "predicted": 743,
+              "gold": 3164,
+              "precision": 0.5329744279946165,
+              "recall": 0.12515802781289506,
+              "f0.5": 0.32268578878748366
+            },
+            "agreement_on_clean": 11,
+            "all_on_clean": 70,
+            "agreement_alerts": 88,
+            "all_alerts": 743,
+            "clean_agreement_alerts": 11,
+            "unadjudicated_agreement_alerts": 0,
+            "multiword_expansion": 0,
+            "word_count": 27494,
+            "exact_by_gold_category": {
+              "Vt": [24, 143],
+              "Rloc-": [15, 195],
+              "ArtOrDet": [36, 425],
+              "Wci": [10, 470],
+              "Mec": [80, 479],
+              "Prep": [66, 378],
+              "Vm": [4, 36],
+              "WOadv": [0, 26],
+              "Others": [0, 49],
+              "Wform": [16, 98],
+              "Ssub": [1, 9],
+              "Vform": [20, 87],
+              "WOinc": [0, 54],
+              "Spar": [5, 23],
+              "R:VERB:SVA": [34, 145],
+              "Pref": [4, 149],
+              "Nn": [66, 208],
+              "Srun": [0, 20],
+              "Trans": [0, 78],
+              "Pform": [3, 18],
+              "Smod": [0, 5],
+              "Npos": [2, 15],
+              "Wtone": [0, 15],
+              "V0": [10, 37],
+              "Wa": [0, 1],
+              "Sfrag": [0, 1]
+            }
+          },
+          "resources": {
+            "model_bytes": 256279090,
+            "rss_kib": 892320,
+            "user_seconds": 155.947462,
+            "system_seconds": 2.462098,
+            "initialization_seconds": 6.3308492559990555,
+            "inference_seconds": 73.5870520669996,
+            "request_p95_ms": 127.89528299981612,
+            "threads": 2,
+            "truncated_passes": 6,
+            "unsupported_tags": 0
+          }
+        },
+        "kotoshu": {
+          "overall": {
+            "docs": 1312,
+            "clean": 280,
+            "groups": 50,
+            "detection": {
+              "tp": 21,
+              "predicted": 63,
+              "gold": 145,
+              "precision": 0.3333333333333333,
+              "recall": 0.14482758620689656,
+              "f0.5": 0.26448362720403024
+            },
+            "repair": {
+              "tp": 21,
+              "predicted": 63,
+              "gold": 145,
+              "precision": 0.3333333333333333,
+              "recall": 0.14482758620689656,
+              "f0.5": 0.26448362720403024
+            },
+            "all_edits": {
+              "tp": 334,
+              "predicted": 889,
+              "gold": 3164,
+              "precision": 0.37570303712035996,
+              "recall": 0.10556257901390645,
+              "f0.5": 0.2485119047619048
+            },
+            "agreement_on_clean": 7,
+            "all_on_clean": 71,
+            "agreement_alerts": 63,
+            "all_alerts": 889,
+            "clean_agreement_alerts": 7,
+            "unadjudicated_agreement_alerts": 0,
+            "multiword_expansion": 2,
+            "word_count": 27494,
+            "exact_by_gold_category": {
+              "Vt": [3, 143],
+              "Rloc-": [7, 195],
+              "ArtOrDet": [170, 425],
+              "Wci": [1, 470],
+              "Mec": [52, 479],
+              "Prep": [55, 378],
+              "Vm": [2, 36],
+              "WOadv": [0, 26],
+              "Others": [0, 49],
+              "Wform": [0, 98],
+              "Ssub": [0, 9],
+              "Vform": [2, 87],
+              "WOinc": [0, 54],
+              "Spar": [0, 23],
+              "R:VERB:SVA": [23, 145],
+              "Pref": [3, 149],
+              "Nn": [8, 208],
+              "Srun": [0, 20],
+              "Trans": [2, 78],
+              "Pform": [2, 18],
+              "Smod": [0, 5],
+              "Npos": [0, 15],
+              "Wtone": [0, 15],
+              "V0": [4, 37],
+              "Wa": [0, 1],
+              "Sfrag": [0, 1]
+            }
+          },
+          "resources": {
+            "model_bytes": 128754455,
+            "rss_kib": 319196,
+            "user_seconds": 115.370492,
+            "system_seconds": 1.000132,
+            "initialization_seconds": 1.8691072769997845,
+            "inference_seconds": 55.59026360400094,
+            "request_p95_ms": 117.39330000091286,
+            "threads": 2,
+            "truncated_passes": 0,
+            "unsupported_tags": 2
+          }
+        }
+      },
+      "matched_recall": {
+        "v5": {
+          "recall": 0.1310344827586207,
+          "first_alerts_per_clean_case": 0.017857142857142856,
+          "second_alerts_per_clean_case": 0.02142857142857143,
+          "difference": -0.0035714285714285726,
+          "difference_ci95": [-0.011494252873563215, 0.0],
+          "valid_bootstrap_trials": 1200,
+          "clusters": 50
+        },
+        "harper": null,
+        "languagetool": {
+          "recall": 0.10344827586206896,
+          "first_alerts_per_clean_case": 0.014097744360902255,
+          "second_alerts_per_clean_case": 0.010714285714285714,
+          "difference": 0.0033834586466165405,
+          "difference_ci95": [-0.009845288326300983, 0.017902813299232736],
+          "valid_bootstrap_trials": 1200,
+          "clusters": 50
+        },
+        "deepquill": {
+          "recall": 0.1310344827586207,
+          "first_alerts_per_clean_case": 0.017857142857142856,
+          "second_alerts_per_clean_case": 0.024880952380952382,
+          "difference": -0.007023809523809526,
+          "difference_ci95": [-0.031149301825993556, 0.012121212121212121],
+          "valid_bootstrap_trials": 1200,
+          "clusters": 50
+        },
+        "kotoshu": {
+          "recall": 0.1310344827586207,
+          "first_alerts_per_clean_case": 0.017857142857142856,
+          "second_alerts_per_clean_case": 0.02261904761904762,
+          "difference": -0.004761904761904762,
+          "difference_ci95": [-0.02737665463297232, 0.01946778711484594],
+          "valid_bootstrap_trials": 1200,
+          "clusters": 50
+        }
+      }
+    }
+  },
+  "creative_prose": {
+    "annotated_learner_stories": {
+      "systems": {
+        "bluepencil": {
+          "overall": {
+            "docs": 55,
+            "clean": 0,
+            "groups": 55,
+            "detection": {
+              "tp": 3,
+              "predicted": 12,
+              "gold": 6,
+              "precision": 0.25,
+              "recall": 0.5,
+              "f0.5": 0.2777777777777778
+            },
+            "repair": {
+              "tp": 3,
+              "predicted": 12,
+              "gold": 6,
+              "precision": 0.25,
+              "recall": 0.5,
+              "f0.5": 0.2777777777777778
+            },
+            "all_edits": {
+              "tp": 3,
+              "predicted": 12,
+              "gold": 990,
+              "precision": 0.25,
+              "recall": 0.0030303030303030303,
+              "f0.5": 0.014450867052023121
+            },
+            "agreement_on_clean": 0,
+            "all_on_clean": 0,
+            "agreement_alerts": 12,
+            "all_alerts": 12,
+            "clean_agreement_alerts": 0,
+            "unadjudicated_agreement_alerts": 0,
+            "multiword_expansion": 0,
+            "word_count": 13367,
+            "exact_by_gold_category": {
+              "W&I:other": [0, 998],
+              "R:VERB:SVA": [3, 6]
+            }
+          },
+          "resources": {
+            "process_batches": [
+              [0.02, 0.01, 0.01, 11696.0]
+            ],
+            "work": {
+              "retokenized_words": 13344,
+              "rescanned_bytes": 71019,
+              "reused_paragraphs": 0,
+              "local_paragraphs": 97,
+              "contextual_passes": 0,
+              "global_passes": 0,
+              "echo_paragraphs": 0,
+              "ngram_paragraphs": 0,
+              "repetition_selections_reused": 0,
+              "evidence_extractions": 0,
+              "agreement_words": 13344,
+              "agreement_candidates": 1523,
+              "agreement_abstained": 1180
+            },
+            "wall_seconds": 0.025870549001410836
+          }
+        },
+        "harper": {
+          "overall": {
+            "docs": 55,
+            "clean": 0,
+            "groups": 55,
+            "detection": {
+              "tp": 0,
+              "predicted": 11,
+              "gold": 6,
+              "precision": 0.0,
+              "recall": 0.0,
+              "f0.5": 0
+            },
+            "repair": {
+              "tp": 0,
+              "predicted": 11,
+              "gold": 6,
+              "precision": 0.0,
+              "recall": 0.0,
+              "f0.5": 0
+            },
+            "all_edits": {
+              "tp": 37,
+              "predicted": 156,
+              "gold": 990,
+              "precision": 0.23717948717948717,
+              "recall": 0.03737373737373737,
+              "f0.5": 0.11462205700123913
+            },
+            "agreement_on_clean": 0,
+            "all_on_clean": 0,
+            "agreement_alerts": 11,
+            "all_alerts": 214,
+            "clean_agreement_alerts": 0,
+            "unadjudicated_agreement_alerts": 0,
+            "multiword_expansion": 0,
+            "word_count": 13367,
+            "exact_by_gold_category": {
+              "W&I:other": [37, 998],
+              "R:VERB:SVA": [0, 6]
+            }
+          },
+          "resources": {
+            "process_batches": [
+              [8.99, 8.22, 0.21, 210840.0]
+            ],
+            "wall_seconds": 8.997349395000128
+          }
+        },
+        "languagetool": {
+          "overall": {
+            "docs": 55,
+            "clean": 0,
+            "groups": 55,
+            "detection": {
+              "tp": 0,
+              "predicted": 15,
+              "gold": 6,
+              "precision": 0.0,
+              "recall": 0.0,
+              "f0.5": 0
+            },
+            "repair": {
+              "tp": 0,
+              "predicted": 15,
+              "gold": 6,
+              "precision": 0.0,
+              "recall": 0.0,
+              "f0.5": 0
+            },
+            "all_edits": {
+              "tp": 57,
+              "predicted": 263,
+              "gold": 990,
+              "precision": 0.21673003802281368,
+              "recall": 0.05757575757575758,
+              "f0.5": 0.13956904995102842
+            },
+            "agreement_on_clean": 0,
+            "all_on_clean": 0,
+            "agreement_alerts": 15,
+            "all_alerts": 277,
+            "clean_agreement_alerts": 0,
+            "unadjudicated_agreement_alerts": 0,
+            "multiword_expansion": 0,
+            "word_count": 13367,
+            "exact_by_gold_category": {
+              "W&I:other": [57, 998],
+              "R:VERB:SVA": [0, 6]
+            }
+          },
+          "resources": {
+            "wall_seconds": 2.504127927999434,
+            "threads": 4,
+            "request_p95_ms": 368.0846280003607,
+            "software": {
+              "name": "LanguageTool",
+              "version": "6.9-SNAPSHOT",
+              "buildDate": "2026-12-01 18:47:47 +0100",
+              "apiVersion": 1,
+              "premium": false,
+              "premiumHint": "You might be missing errors only the Premium version can find. Contact us at support<at>languagetoolplus.com.",
+              "status": ""
+            }
+          }
+        },
+        "deepquill": {
+          "overall": {
+            "docs": 55,
+            "clean": 0,
+            "groups": 55,
+            "detection": {
+              "tp": 1,
+              "predicted": 6,
+              "gold": 6,
+              "precision": 0.16666666666666666,
+              "recall": 0.16666666666666666,
+              "f0.5": 0.16666666666666666
+            },
+            "repair": {
+              "tp": 1,
+              "predicted": 6,
+              "gold": 6,
+              "precision": 0.16666666666666666,
+              "recall": 0.16666666666666666,
+              "f0.5": 0.16666666666666666
+            },
+            "all_edits": {
+              "tp": 101,
+              "predicted": 228,
+              "gold": 990,
+              "precision": 0.44298245614035087,
+              "recall": 0.10202020202020202,
+              "f0.5": 0.2655099894847529
+            },
+            "agreement_on_clean": 0,
+            "all_on_clean": 0,
+            "agreement_alerts": 6,
+            "all_alerts": 228,
+            "clean_agreement_alerts": 0,
+            "unadjudicated_agreement_alerts": 0,
+            "multiword_expansion": 0,
+            "word_count": 13367,
+            "exact_by_gold_category": {
+              "W&I:other": [100, 998],
+              "R:VERB:SVA": [1, 6]
+            }
+          },
+          "resources": {
+            "model_bytes": 256279090,
+            "rss_kib": 889876,
+            "user_seconds": 114.879729,
+            "system_seconds": 3.532798,
+            "initialization_seconds": 3.940677335998771,
+            "inference_seconds": 60.64425386400035,
+            "request_p95_ms": 2472.657320999133,
+            "threads": 2,
+            "truncated_passes": 1,
+            "unsupported_tags": 1
+          }
+        },
+        "kotoshu": {
+          "overall": {
+            "docs": 55,
+            "clean": 0,
+            "groups": 55,
+            "detection": {
+              "tp": 6,
+              "predicted": 12,
+              "gold": 6,
+              "precision": 0.5,
+              "recall": 1.0,
+              "f0.5": 0.5555555555555556
+            },
+            "repair": {
+              "tp": 6,
+              "predicted": 12,
+              "gold": 6,
+              "precision": 0.5,
+              "recall": 1.0,
+              "f0.5": 0.5555555555555556
+            },
+            "all_edits": {
+              "tp": 91,
+              "predicted": 330,
+              "gold": 990,
+              "precision": 0.27575757575757576,
+              "recall": 0.09191919191919191,
+              "f0.5": 0.19696969696969696
+            },
+            "agreement_on_clean": 0,
+            "all_on_clean": 0,
+            "agreement_alerts": 12,
+            "all_alerts": 330,
+            "clean_agreement_alerts": 0,
+            "unadjudicated_agreement_alerts": 0,
+            "multiword_expansion": 1,
+            "word_count": 13367,
+            "exact_by_gold_category": {
+              "W&I:other": [85, 998],
+              "R:VERB:SVA": [6, 6]
+            }
+          },
+          "resources": {
+            "model_bytes": 128754455,
+            "rss_kib": 288496,
+            "user_seconds": 69.010184,
+            "system_seconds": 0.986112,
+            "initialization_seconds": 1.3882346549999056,
+            "inference_seconds": 36.30980050299877,
+            "request_p95_ms": 1330.2680529995996,
+            "threads": 2,
+            "truncated_passes": 0,
+            "unsupported_tags": 0
+          }
+        }
+      },
+      "matched_recall": {
+        "harper": null,
+        "languagetool": null,
+        "deepquill": null,
+        "kotoshu": null
+      }
+    },
+    "published_unadjudicated": {
+      "systems": {
+        "bluepencil": {
+          "overall": {
+            "docs": 60,
+            "clean": 0,
+            "groups": 5,
+            "agreement_on_clean": 0,
+            "all_on_clean": 0,
+            "agreement_alerts": 6,
+            "all_alerts": 6,
+            "clean_agreement_alerts": 0,
+            "unadjudicated_agreement_alerts": 6,
+            "multiword_expansion": 0,
+            "word_count": 18925
+          },
+          "resources": {
+            "process_batches": [
+              [0.03, 0.02, 0.01, 12580.0]
+            ],
+            "work": {
+              "retokenized_words": 19010,
+              "rescanned_bytes": 106896,
+              "reused_paragraphs": 0,
+              "local_paragraphs": 240,
+              "contextual_passes": 0,
+              "global_passes": 0,
+              "echo_paragraphs": 0,
+              "ngram_paragraphs": 0,
+              "repetition_selections_reused": 0,
+              "evidence_extractions": 0,
+              "agreement_words": 19010,
+              "agreement_candidates": 1925,
+              "agreement_abstained": 1733
+            },
+            "wall_seconds": 0.03910741599975154
+          }
+        },
+        "harper": {
+          "overall": {
+            "docs": 60,
+            "clean": 0,
+            "groups": 5,
+            "agreement_on_clean": 0,
+            "all_on_clean": 0,
+            "agreement_alerts": 1,
+            "all_alerts": 337,
+            "clean_agreement_alerts": 0,
+            "unadjudicated_agreement_alerts": 1,
+            "multiword_expansion": 0,
+            "word_count": 18925
+          },
+          "resources": {
+            "process_batches": [
+              [17.48, 11.94, 0.8, 211420.0]
+            ],
+            "wall_seconds": 14.122051896998528
+          }
+        },
+        "languagetool": {
+          "overall": {
+            "docs": 60,
+            "clean": 0,
+            "groups": 5,
+            "agreement_on_clean": 0,
+            "all_on_clean": 0,
+            "agreement_alerts": 1,
+            "all_alerts": 213,
+            "clean_agreement_alerts": 0,
+            "unadjudicated_agreement_alerts": 1,
+            "multiword_expansion": 0,
+            "word_count": 18925
+          },
+          "resources": {
+            "wall_seconds": 6.263216843999544,
+            "threads": 4,
+            "request_p95_ms": 746.6720709999208,
+            "software": {
+              "name": "LanguageTool",
+              "version": "6.9-SNAPSHOT",
+              "buildDate": "2026-12-01 18:47:47 +0100",
+              "apiVersion": 1,
+              "premium": false,
+              "premiumHint": "You might be missing errors only the Premium version can find. Contact us at support<at>languagetoolplus.com.",
+              "status": ""
+            }
+          }
+        }
+      },
+      "matched_recall": {
+        "harper": null,
+        "languagetool": null
+      }
+    },
+    "published_with_quotation_checking": {
+      "systems": {
+        "bluepencil": {
+          "overall": {
+            "docs": 60,
+            "clean": 0,
+            "groups": 5,
+            "agreement_on_clean": 0,
+            "all_on_clean": 0,
+            "agreement_alerts": 9,
+            "all_alerts": 9,
+            "clean_agreement_alerts": 0,
+            "unadjudicated_agreement_alerts": 9,
+            "multiword_expansion": 0,
+            "word_count": 18925
+          },
+          "resources": {
+            "process_batches": [
+              [0.03, 0.01, 0.02, 12760.0]
+            ],
+            "work": {
+              "retokenized_words": 19010,
+              "rescanned_bytes": 106896,
+              "reused_paragraphs": 0,
+              "local_paragraphs": 240,
+              "contextual_passes": 0,
+              "global_passes": 0,
+              "echo_paragraphs": 0,
+              "ngram_paragraphs": 0,
+              "repetition_selections_reused": 0,
+              "evidence_extractions": 0,
+              "agreement_words": 19010,
+              "agreement_candidates": 1925,
+              "agreement_abstained": 1488
+            },
+            "wall_seconds": 0.033701046000714996
+          }
+        }
+      },
+      "matched_recall": {}
+    },
+    "rejected_editor_labels": {
+      "count": 4,
+      "reason": "Noun-number edits with homographic verb forms",
+      "commit": "f7e2de5f5e38054ee5f659148db7ce0e40e10e3c"
+    }
+  },
+  "ablation": {
+    "adjacent": {
+      "blimp": {
+        "docs": 10800,
+        "clean": 5400,
+        "groups": 5400,
+        "detection": {
+          "tp": 1910,
+          "predicted": 2884,
+          "gold": 5400,
+          "precision": 0.6622746185852982,
+          "recall": 0.3537037037037037,
+          "f0.5": 0.5638875767595654
+        },
+        "repair": {
+          "tp": 695,
+          "predicted": 1765,
+          "gold": 3600,
+          "precision": 0.3937677053824363,
+          "recall": 0.19305555555555556,
+          "f0.5": 0.325984990619137
+        },
+        "agreement_on_clean": 946,
+        "all_on_clean": 946,
+        "agreement_alerts": 2884,
+        "all_alerts": 2884,
+        "clean_agreement_alerts": 951,
+        "unadjudicated_agreement_alerts": 0,
+        "multiword_expansion": 0,
+        "word_count": 67110
+      },
+      "conll": {
+        "docs": 1312,
+        "clean": 369,
+        "groups": 50,
+        "detection": {
+          "tp": 22,
+          "predicted": 121,
+          "gold": 105,
+          "precision": 0.18181818181818182,
+          "recall": 0.20952380952380953,
+          "f0.5": 0.1867572156196944
+        },
+        "repair": {
+          "tp": 22,
+          "predicted": 121,
+          "gold": 105,
+          "precision": 0.18181818181818182,
+          "recall": 0.20952380952380953,
+          "f0.5": 0.1867572156196944
+        },
+        "all_edits": {
+          "tp": 22,
+          "predicted": 121,
+          "gold": 2379,
+          "precision": 0.18181818181818182,
+          "recall": 0.009247583018074821,
+          "f0.5": 0.03842123646524624
+        },
+        "agreement_on_clean": 20,
+        "all_on_clean": 20,
+        "agreement_alerts": 121,
+        "all_alerts": 121,
+        "clean_agreement_alerts": 20,
+        "unadjudicated_agreement_alerts": 0,
+        "multiword_expansion": 0,
+        "word_count": 27494,
+        "exact_by_gold_category": {
+          "ArtOrDet": [0, 331],
+          "Nn": [0, 215],
+          "Trans": [0, 93],
+          "Mec": [0, 228],
+          "Prep": [0, 211],
+          "Wci": [0, 340],
+          "Wform": [0, 77],
+          "Vform": [0, 132],
+          "Vt": [0, 133],
+          "Ssub": [0, 68],
+          "Rloc-": [0, 94],
+          "V0": [0, 31],
+          "Npos": [0, 19],
+          "Pref": [0, 96],
+          "R:VERB:SVA": [22, 105],
+          "Vm": [0, 49],
+          "Sfrag": [0, 13],
+          "Pform": [0, 47],
+          "Wtone": [0, 9],
+          "Others": [0, 44],
+          "Spar": [0, 3],
+          "WOadv": [0, 12],
+          "WOinc": [0, 22],
+          "Srun": [0, 7]
+        }
+      }
+    },
+    "suffix-number": {
+      "blimp": {
+        "docs": 10800,
+        "clean": 5400,
+        "groups": 5400,
+        "detection": {
+          "tp": 2787,
+          "predicted": 3579,
+          "gold": 5400,
+          "precision": 0.7787091366303437,
+          "recall": 0.5161111111111111,
+          "f0.5": 0.7067863664029216
+        },
+        "repair": {
+          "tp": 1584,
+          "predicted": 2142,
+          "gold": 3600,
+          "precision": 0.7394957983193278,
+          "recall": 0.44,
+          "f0.5": 0.650887573964497
+        },
+        "agreement_on_clean": 702,
+        "all_on_clean": 702,
+        "agreement_alerts": 3579,
+        "all_alerts": 3579,
+        "clean_agreement_alerts": 707,
+        "unadjudicated_agreement_alerts": 0,
+        "multiword_expansion": 0,
+        "word_count": 67110
+      },
+      "conll": {
+        "docs": 1312,
+        "clean": 369,
+        "groups": 50,
+        "detection": {
+          "tp": 16,
+          "predicted": 88,
+          "gold": 105,
+          "precision": 0.18181818181818182,
+          "recall": 0.1523809523809524,
+          "f0.5": 0.17505470459518602
+        },
+        "repair": {
+          "tp": 15,
+          "predicted": 88,
+          "gold": 105,
+          "precision": 0.17045454545454544,
+          "recall": 0.14285714285714285,
+          "f0.5": 0.16411378555798686
+        },
+        "all_edits": {
+          "tp": 15,
+          "predicted": 88,
+          "gold": 2379,
+          "precision": 0.17045454545454544,
+          "recall": 0.006305170239596469,
+          "f0.5": 0.027462467960454047
+        },
+        "agreement_on_clean": 13,
+        "all_on_clean": 13,
+        "agreement_alerts": 88,
+        "all_alerts": 88,
+        "clean_agreement_alerts": 14,
+        "unadjudicated_agreement_alerts": 0,
+        "multiword_expansion": 0,
+        "word_count": 27494,
+        "exact_by_gold_category": {
+          "ArtOrDet": [0, 331],
+          "Nn": [0, 215],
+          "Trans": [0, 93],
+          "Mec": [0, 228],
+          "Prep": [0, 211],
+          "Wci": [0, 340],
+          "Wform": [0, 77],
+          "Vform": [0, 132],
+          "Vt": [0, 133],
+          "Ssub": [0, 68],
+          "Rloc-": [0, 94],
+          "V0": [0, 31],
+          "Npos": [0, 19],
+          "Pref": [0, 96],
+          "R:VERB:SVA": [15, 105],
+          "Vm": [0, 49],
+          "Sfrag": [0, 13],
+          "Pform": [0, 47],
+          "Wtone": [0, 9],
+          "Others": [0, 44],
+          "Spar": [0, 3],
+          "WOadv": [0, 12],
+          "WOinc": [0, 22],
+          "Srun": [0, 7]
+        }
+      }
+    },
+    "no-conflict-abstention": {
+      "blimp": {
+        "docs": 10800,
+        "clean": 5400,
+        "groups": 5400,
+        "detection": {
+          "tp": 3029,
+          "predicted": 3133,
+          "gold": 5400,
+          "precision": 0.966804979253112,
+          "recall": 0.5609259259259259,
+          "f0.5": 0.8445795226410885
+        },
+        "repair": {
+          "tp": 1656,
+          "predicted": 2018,
+          "gold": 3600,
+          "precision": 0.8206144697720515,
+          "recall": 0.46,
+          "f0.5": 0.7093899931459905
+        },
+        "agreement_on_clean": 33,
+        "all_on_clean": 33,
+        "agreement_alerts": 3133,
+        "all_alerts": 3133,
+        "clean_agreement_alerts": 33,
+        "unadjudicated_agreement_alerts": 0,
+        "multiword_expansion": 0,
+        "word_count": 67110
+      },
+      "conll": {
+        "docs": 1312,
+        "clean": 369,
+        "groups": 50,
+        "detection": {
+          "tp": 19,
+          "predicted": 44,
+          "gold": 105,
+          "precision": 0.4318181818181818,
+          "recall": 0.18095238095238095,
+          "f0.5": 0.33807829181494664
+        },
+        "repair": {
+          "tp": 18,
+          "predicted": 44,
+          "gold": 105,
+          "precision": 0.4090909090909091,
+          "recall": 0.17142857142857143,
+          "f0.5": 0.32028469750889677
+        },
+        "all_edits": {
+          "tp": 18,
+          "predicted": 44,
+          "gold": 2379,
+          "precision": 0.4090909090909091,
+          "recall": 0.007566204287515763,
+          "f0.5": 0.03522504892367905
+        },
+        "agreement_on_clean": 6,
+        "all_on_clean": 6,
+        "agreement_alerts": 44,
+        "all_alerts": 44,
+        "clean_agreement_alerts": 6,
+        "unadjudicated_agreement_alerts": 0,
+        "multiword_expansion": 0,
+        "word_count": 27494,
+        "exact_by_gold_category": {
+          "ArtOrDet": [0, 331],
+          "Nn": [0, 215],
+          "Trans": [0, 93],
+          "Mec": [0, 228],
+          "Prep": [0, 211],
+          "Wci": [0, 340],
+          "Wform": [0, 77],
+          "Vform": [0, 132],
+          "Vt": [0, 133],
+          "Ssub": [0, 68],
+          "Rloc-": [0, 94],
+          "V0": [0, 31],
+          "Npos": [0, 19],
+          "Pref": [0, 96],
+          "R:VERB:SVA": [18, 105],
+          "Vm": [0, 49],
+          "Sfrag": [0, 13],
+          "Pform": [0, 47],
+          "Wtone": [0, 9],
+          "Others": [0, 44],
+          "Spar": [0, 3],
+          "WOadv": [0, 12],
+          "WOinc": [0, 22],
+          "Srun": [0, 7]
+        }
+      }
+    }
+  },
+  "exact_support_ensembles": {
+    "fce_with_kotoshu": {
+      "systems": {
+        "exact-support-ensemble": {
+          "overall": {
+            "docs": 2695,
+            "clean": 903,
+            "groups": 99,
+            "detection": {
+              "tp": 13,
+              "predicted": 15,
+              "gold": 89,
+              "precision": 0.8666666666666667,
+              "recall": 0.14606741573033707,
+              "f0.5": 0.43624161073825507
+            },
+            "repair": {
+              "tp": 13,
+              "predicted": 15,
+              "gold": 89,
+              "precision": 0.8666666666666667,
+              "recall": 0.14606741573033707,
+              "f0.5": 0.43624161073825507
+            },
+            "all_edits": {
+              "tp": 13,
+              "predicted": 15,
+              "gold": 4549,
+              "precision": 0.8666666666666667,
+              "recall": 0.002857770938667839,
+              "f0.5": 0.014102842265133437
+            },
+            "agreement_on_clean": 0,
+            "all_on_clean": 0,
+            "agreement_alerts": 15,
+            "all_alerts": 15,
+            "clean_agreement_alerts": 0,
+            "unadjudicated_agreement_alerts": 0,
+            "multiword_expansion": 0,
+            "word_count": 37338,
+            "exact_by_gold_category": {
+              "R:OTHER": [0, 497],
+              "M:DET": [0, 366],
+              "R:ORTH": [0, 214],
+              "M:PUNCT": [0, 248],
+              "R:VERB": [0, 184],
+              "R:NOUN": [0, 157],
+              "R:NOUN:NUM": [0, 174],
+              "R:PREP": [0, 255],
+              "R:MORPH": [0, 91],
+              "R:PUNCT": [0, 118],
+              "M:PRON": [0, 72],
+              "R:WO": [0, 86],
+              "R:VERB:INFL": [0, 11],
+              "M:PREP": [0, 116],
+              "R:DET": [0, 117],
+              "U:PUNCT": [0, 105],
+              "R:VERB:TENSE": [0, 168],
+              "M:VERB": [0, 31],
+              "R:ADV": [0, 45],
+              "M:OTHER": [0, 55],
+              "U:DET": [0, 142],
+              "R:SPELL": [0, 452],
+              "U:PREP": [0, 106],
+              "U:ADV": [0, 23],
+              "M:NOUN": [0, 22],
+              "R:ADJ": [0, 68],
+              "M:VERB:FORM": [0, 10],
+              "U:VERB": [0, 28],
+              "R:VERB:SVA": [13, 89],
+              "U:OTHER": [0, 28],
+              "M:NOUN:POSS": [0, 19],
+              "M:VERB:TENSE": [0, 38],
+              "R:VERB:FORM": [0, 124],
+              "R:CONJ": [0, 8],
+              "U:VERB:FORM": [0, 32],
+              "R:NOUN:INFL": [0, 35],
+              "R:PRON": [0, 51],
+              "M:ADV": [0, 19],
+              "R:ADJ:FORM": [0, 10],
+              "U:PRON": [0, 25],
+              "M:PART": [0, 4],
+              "U:VERB:TENSE": [0, 26],
+              "R:NOUN:POSS": [0, 8],
+              "U:ADJ": [0, 9],
+              "U:NOUN": [0, 23],
+              "M:CONJ": [0, 17],
+              "M:ADJ": [0, 7],
+              "U:NOUN:POSS": [0, 4],
+              "U:CONJ": [0, 5],
+              "U:CONTR": [0, 2],
+              "R:CONTR": [0, 1],
+              "R:PART": [0, 2],
+              "U:PART": [0, 2]
+            }
+          },
+          "resources": {
+            "serial_model_resources": {
+              "model_bytes": 128754455,
+              "rss_kib": 292004,
+              "user_seconds": 274.4387,
+              "system_seconds": 1.595268,
+              "initialization_seconds": 0.7812075540005026,
+              "inference_seconds": 134.25937475499995,
+              "request_p95_ms": 131.7316260010557,
+              "threads": 2,
+              "truncated_passes": 0,
+              "unsupported_tags": 0
+            }
+          }
+        }
+      },
+      "matched_recall": {}
+    },
+    "conll_0_with_deepquill": {
+      "systems": {
+        "exact-support-ensemble": {
+          "overall": {
+            "docs": 1312,
+            "clean": 369,
+            "groups": 50,
+            "detection": {
+              "tp": 11,
+              "predicted": 11,
+              "gold": 105,
+              "precision": 1.0,
+              "recall": 0.10476190476190476,
+              "f0.5": 0.3691275167785235
+            },
+            "repair": {
+              "tp": 11,
+              "predicted": 11,
+              "gold": 105,
+              "precision": 1.0,
+              "recall": 0.10476190476190476,
+              "f0.5": 0.3691275167785235
+            },
+            "all_edits": {
+              "tp": 11,
+              "predicted": 11,
+              "gold": 2379,
+              "precision": 1.0,
+              "recall": 0.004623791509037411,
+              "f0.5": 0.022699133305819234
+            },
+            "agreement_on_clean": 0,
+            "all_on_clean": 0,
+            "agreement_alerts": 11,
+            "all_alerts": 11,
+            "clean_agreement_alerts": 0,
+            "unadjudicated_agreement_alerts": 0,
+            "multiword_expansion": 0,
+            "word_count": 27494,
+            "exact_by_gold_category": {
+              "ArtOrDet": [0, 331],
+              "Nn": [0, 215],
+              "Trans": [0, 93],
+              "Mec": [0, 228],
+              "Prep": [0, 211],
+              "Wci": [0, 340],
+              "Wform": [0, 77],
+              "Vform": [0, 132],
+              "Vt": [0, 133],
+              "Ssub": [0, 68],
+              "Rloc-": [0, 94],
+              "V0": [0, 31],
+              "Npos": [0, 19],
+              "Pref": [0, 96],
+              "R:VERB:SVA": [11, 105],
+              "Vm": [0, 49],
+              "Sfrag": [0, 13],
+              "Pform": [0, 47],
+              "Wtone": [0, 9],
+              "Others": [0, 44],
+              "Spar": [0, 3],
+              "WOadv": [0, 12],
+              "WOinc": [0, 22],
+              "Srun": [0, 7]
+            }
+          },
+          "resources": {
+            "serial_model_resources": {
+              "model_bytes": 256279090,
+              "rss_kib": 892320,
+              "user_seconds": 155.947462,
+              "system_seconds": 2.462098,
+              "initialization_seconds": 6.3308492559990555,
+              "inference_seconds": 73.5870520669996,
+              "request_p95_ms": 127.89528299981612,
+              "threads": 2,
+              "truncated_passes": 6,
+              "unsupported_tags": 0
+            }
+          }
+        }
+      },
+      "matched_recall": {}
+    }
+  },
+  "safety_review": {
+    "method": "Single investigator retrospective review. Known bad suggestions in the original FCE output, keyed by source character offset.",
+    "known_unsafe_before": 9,
+    "same_unsafe_after": 1,
+    "residual_case": [
+      "fce-test-1039",
+      120
+    ],
+    "cases": {
+      "imperative": [
+        [
+          "fce-test-90",
+          77
+        ],
+        [
+          "fce-test-165",
+          7
+        ],
+        [
+          "fce-test-2538",
+          40
+        ]
+      ],
+      "noun_recast_or_number_changed": [
+        [
+          "fce-test-900",
+          8
+        ],
+        [
+          "fce-test-1039",
+          120
+        ],
+        [
+          "fce-test-1452",
+          8
+        ],
+        [
+          "fce-test-2634",
+          8
+        ]
+      ],
+      "unjustified_relative_attachment": [
+        [
+          "fce-test-538",
+          44
+        ],
+        [
+          "fce-test-702",
+          56
+        ]
+      ]
+    }
+  },
+  "edit_replay": {
+    "retained": {
+      "allocation_calls": 15801,
+      "allocation_volume_bytes": 8271264,
+      "analyzed_words": 8640,
+      "complete": {
+        "count": 136,
+        "p50_ms": 0.390448,
+        "p95_ms": 0.9532079999999999,
+        "p99_ms": 1.530817
+      },
+      "edits": 136,
+      "format": "plain",
+      "initial_ms": 109.644785,
+      "mode": "retained",
+      "peak_rss_kib": 22368,
+      "rescanned_bytes": 131676,
+      "retained_bytes_estimate": 13003415,
+      "retokenized_words": 7284,
+      "source_bytes": 1017490,
+      "submission": {
+        "count": 136,
+        "p50_ms": 0.365856,
+        "p95_ms": 0.868194,
+        "p99_ms": 1.4733319999999999
+      },
+      "words": 185323
+    },
+    "memo": {
+      "allocation_calls": 532710,
+      "allocation_volume_bytes": 1000243611,
+      "analyzed_words": 8640,
+      "complete": {
+        "count": 136,
+        "p50_ms": 9.102938,
+        "p95_ms": 12.350890999999999,
+        "p99_ms": 14.513638
+      },
+      "edits": 136,
+      "format": "plain",
+      "initial_ms": 97.246827,
+      "mode": "memo",
+      "peak_rss_kib": 29652,
+      "rescanned_bytes": 137361847,
+      "retained_bytes_estimate": 12962341,
+      "retokenized_words": 7284,
+      "source_bytes": 1017490,
+      "submission": {
+        "count": 136,
+        "p50_ms": 9.043427,
+        "p95_ms": 12.26192,
+        "p99_ms": 14.466415
+      },
+      "words": 185323
+    },
+    "fresh": {
+      "allocation_calls": 11390673,
+      "allocation_volume_bytes": 2951903638,
+      "analyzed_words": 25204048,
+      "complete": {
+        "count": 136,
+        "p50_ms": 153.305021,
+        "p95_ms": 169.929056,
+        "p99_ms": 177.832076
+      },
+      "edits": 136,
+      "format": "plain",
+      "initial_ms": 111.000304,
+      "mode": "fresh",
+      "peak_rss_kib": 32320,
+      "rescanned_bytes": 138379337,
+      "retained_bytes_estimate": 10927526,
+      "retokenized_words": 25204048,
+      "source_bytes": 1017490,
+      "submission": {
+        "count": 136,
+        "p50_ms": 94.572474,
+        "p95_ms": 105.681342,
+        "p99_ms": 112.02337800000001
+      },
+      "words": 185323
+    },
+    "cancellation": {
+      "count": 20,
+      "p50_ms": 0.008974000000000001,
+      "p95_ms": 1.1518590000000002,
+      "p99_ms": 1.1518590000000002
+    },
+    "equivalence": {
+      "plain": {
+        "equal_fresh": 136,
+        "equal_memo": 136,
+        "stale_findings": 0
+      },
+      "markdown": {
+        "equal_fresh": 136,
+        "equal_memo": 136,
+        "stale_findings": 0
+      },
+      "fountain": {
+        "equal_fresh": 136,
+        "equal_memo": 136,
+        "stale_findings": 0
+      }
+    }
+  }
+}

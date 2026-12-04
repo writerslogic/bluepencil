@@ -1,0 +1,84 @@
+--- a/src/analysis/agreement.rs
++++ b/src/analysis/agreement.rs
+@@ -144,4 +144,2 @@
+-    let prefix = trim_adverbs(&words[start..at]);
+-    if prefix.last().is_some_and(|word| lower(word) == "to" || verb_requires_base(lower(word))) {
+-        return Decision::Abstain;
+-    }
++    let prefix = &words[start..at];
++    let prefix = trim_adverbs(prefix);
+@@ -161 +159 @@
+-                || !lexical_slot(doc, s, start, at, subject)
++                || !lexical_slot(doc, s, at, subject)
+@@ -277,2 +275 @@
+-    let inner = nominal(doc, std::slice::from_ref(last));
+-    if preceding.iter().any(|word| preposition(lower(word))) { merge_subjects(result, inner) } else { result.or(inner) }
++    result.or_else(|| nominal(doc, std::slice::from_ref(last)))
+@@ -299,8 +296 @@
+-        if gap.len() > MAX_GAP {
+-            return None;
+-        }
+-        let separator = gap.slice(&doc.prose).trim();
+-        if !separator.is_empty() {
+-            if !separator.starts_with([',', '.', ':', ';', '!', '?', '…']) {
+-                return None;
+-            }
++        if gap.len() > MAX_GAP || gap.slice(&doc.prose).chars().any(|c| !c.is_whitespace()) {
+@@ -360,6 +350 @@
+-    if pronoun(name).is_some()
+-        || determiner(name) != 0
+-        || auxiliary(name)
+-        || preposition(name)
+-        || non_subject(name)
+-        || modifiers.len() > 5
++    if modifiers.len() > 5
+@@ -387 +372,7 @@
+-    if det == 0 && flags & (SINGULAR | PLURAL) == 0 {
++    if det == 0 && flags & (SINGULAR | PLURAL) == 0
++        || pronoun(name).is_some()
++        || determiner(name) != 0
++        || auxiliary(name)
++        || preposition(name)
++        || non_subject(name)
++    {
+@@ -454 +445 @@
+-fn lexical_slot(doc: &Document, sentence: &Sentence, start: usize, at: usize, subject: Subject) -> bool {
++fn lexical_slot(doc: &Document, sentence: &Sentence, at: usize, subject: Subject) -> bool {
+@@ -458,4 +448,0 @@
+-    let noun = tags(word) & (SINGULAR | PLURAL) != 0;
+-    if noun && (preposition(lower(prev)) || competing_nominal(doc, words, start, at)) {
+-        return false;
+-    }
+@@ -467 +454 @@
+-        if noun && prev.span == subject.head && pronoun(lower(prev)).is_none() {
++        if tags(word) & (SINGULAR | PLURAL) != 0 && prev.span == subject.head && pronoun(lower(prev)).is_none() {
+@@ -480 +467 @@
+-        if noun && prev.span == subject.head && pronoun(lower(prev)).is_none() {
++        if tags(word) & (SINGULAR | PLURAL) != 0 && prev.span == subject.head && pronoun(lower(prev)).is_none() {
+@@ -486 +473 @@
+-    if noun && title_case(doc.text(words[at].span)) {
++    if title_case(doc.text(words[at].span)) && tags(lower(&words[at])) & (SINGULAR | PLURAL) != 0 {
+@@ -492,21 +479,2 @@
+-        || tags(word) & FINITE == 0 && (!noun || tags(word) & (ADJECTIVE | ADVERB | PROPER) != 0)
+-}
+-
+-fn competing_nominal(doc: &Document, words: &[Word], start: usize, at: usize) -> bool {
+-    for i in at + 1..words.len().min(at + 12) {
+-        let gap = Span::new(words[i - 1].span.end, words[i].span.start);
+-        if gap.len() > MAX_GAP || gap.slice(&doc.prose).chars().any(|c| !c.is_whitespace()) {
+-            break;
+-        }
+-        let next = lower(&words[i]);
+-        let finite = auxiliary(next) || tags(next) & FINITE != 0 && tags(next) & (SINGULAR | PLURAL) == 0;
+-        let relative =
+-            i == at + 1 && pronoun(next).is_some() && words.get(i + 1).is_some_and(|verb| auxiliary(lower(verb)));
+-        if (finite || relative)
+-            && noun_phrase(doc, &words[start..i], false)
+-                .is_some_and(|reading| reading.head.start >= words[at].span.start)
+-        {
+-            return true;
+-        }
+-    }
+-    false
++        || tags(word) & FINITE == 0
++            && (tags(lower(&words[at])) & (SINGULAR | PLURAL) == 0 || tags(word) & (ADJECTIVE | ADVERB | PROPER) != 0)

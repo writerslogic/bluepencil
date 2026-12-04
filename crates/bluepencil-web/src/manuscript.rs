@@ -3,12 +3,10 @@ mod chart;
 use chart::{Chart, ChartData};
 use std::collections::{BTreeMap, HashSet};
 
-use bluepencil_core::analysis::{
-    adverbs, cliches, counts::Counts, dialogue_tags, echoes, filter_words, hedges, nominalization, passive, pov,
-    repetition, rhythm, starters, tense,
-};
-use bluepencil_core::lexicon::WordSet;
-use bluepencil_core::{Document, Finding, Format, Lexicons, Span};
+use bluepencil::analysis::counts::Counts;
+use bluepencil::engine::FindingRef;
+use bluepencil::location::SourceIndex;
+use bluepencil::{AnalysisConfig, AnalysisEngine, CancellationToken, Document, Format, Lexicons, Span};
 use serde::Serialize;
 
 pub const BROWSER_INPUT_BYTES: usize = 16 * 1024 * 1024;
@@ -24,6 +22,8 @@ pub struct FindingView {
     start: usize,
     end: usize,
     priority: u8,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    replacement: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -52,17 +52,26 @@ pub struct VisibleReview {
     total: usize,
     truncated: bool,
     rule_counts: BTreeMap<&'static str, usize>,
+    complete: bool,
+}
+
+#[derive(Serialize)]
+pub struct ProgressSummary {
+    words: usize,
+    length: usize,
+    total_findings: usize,
+    complete: bool,
+    completed: usize,
+    total: usize,
 }
 
 pub struct BrowserManuscript {
-    doc: Document,
-    lex: Lexicons,
-    findings: Vec<Finding>,
+    engine: AnalysisEngine,
+    rule_counts: BTreeMap<&'static str, usize>,
     counts: Counts,
     stage: usize,
-    source_index: SourceIndex,
-    max_ends: Vec<usize>,
-    chart_data: Option<ChartData>,
+    chart_data: std::sync::OnceLock<ChartData>,
+    finished: bool,
 }
 
 pub fn parse_format(format: &str) -> Result<Format, &'static str> {
@@ -85,143 +94,99 @@ fn validate_size(bytes: usize, max_bytes: usize) -> Result<(), String> {
 }
 
 impl BrowserManuscript {
-    pub const STAGES: [&'static str; 6] = [
-        "Checking repeated words, phrases, and openings",
-        "Checking sentence rhythm",
-        "Checking phrases and constructions",
-        "Checking word habits",
-        "Checking dialogue tags",
-        "Checking narrative consistency",
-    ];
-
     pub fn new(source: &str, format: Format, max_bytes: usize) -> Result<Self, String> {
         validate_size(source.len(), max_bytes)?;
         Ok(Self {
-            doc: Document::parse("Your manuscript", source, format),
-            lex: Lexicons::default(),
-            findings: Vec::new(),
+            engine: AnalysisEngine::new(
+                "Your manuscript",
+                source,
+                format,
+                AnalysisConfig {
+                    min_drift_sentences: 12,
+                    min_dominance_percent: 80,
+                    max_source_bytes: max_bytes,
+                    ..Default::default()
+                },
+                Lexicons::shared(),
+            )
+            .map_err(str::to_owned)?,
+            rule_counts: BTreeMap::new(),
             counts: Counts::default(),
             stage: 0,
-            source_index: SourceIndex::new(source),
-            max_ends: Vec::new(),
-            chart_data: None,
+            chart_data: Default::default(),
+            finished: false,
         })
     }
 
     pub fn is_finished(&self) -> bool {
-        self.stage == Self::STAGES.len()
+        self.engine.pending() == 0 && self.finished
+    }
+
+    pub fn stages(&self) -> usize {
+        self.stage + self.engine.pending()
+    }
+
+    pub fn progress(&self) -> ProgressSummary {
+        ProgressSummary {
+            words: self.engine.document().word_count(),
+            length: self.engine.document().source_index().length,
+            total_findings: self.engine.finding_count(),
+            complete: self.is_finished(),
+            completed: self.stage,
+            total: self.stages(),
+        }
     }
 
     pub fn next_stage(&self) -> &'static str {
-        Self::STAGES.get(self.stage).copied().unwrap_or("Analysis complete")
+        if self.is_finished() { "Analysis complete" } else { "Updating prose analysis" }
     }
 
-    pub fn advance(&mut self) {
-        match self.stage {
-            0 => self.repetition(),
-            1 => {
-                let findings = rhythm::rhythm(&self.doc, 4, 3, 40).findings;
-                self.findings.extend(findings.into_iter().filter(|finding| {
-                    finding.rule != "monotony"
-                        || (!overlaps_dialogue(&self.doc, finding.span) && !crosses_heading(&self.doc, finding.span))
-                }));
-            }
-            2 => {
-                self.findings.extend(cliches::find(&self.doc, &self.lex));
-                self.findings.extend(nominalization::find(&self.doc, &self.lex));
-                self.findings.extend(passive::find(&self.doc, &self.lex));
-            }
-            3 => {
-                self.findings.extend(
-                    filter_words::find(&self.doc, &self.lex).into_iter().filter(|finding| {
-                        !self.doc.in_dialogue(finding.span) && !sensory_description(&self.doc, finding)
-                    }),
-                );
-                self.findings.extend(hedges::find(&self.doc, &self.lex));
-                self.findings.extend(adverbs::find(&self.doc, &self.lex));
-            }
-            4 => self.dialogue(),
-            5 => self.narrative(),
-            _ => return,
-        }
-        self.stage += 1;
+    pub fn advance(&mut self) -> Result<(), String> {
         if self.is_finished() {
+            return Ok(());
+        }
+        let pending = self.engine.pending();
+        let delta = self.engine.advance(8, &CancellationToken::default());
+        if delta.resource_limited {
+            return Err(
+                "Analysis reached the browser memory budget. Select fewer diagnostics or use the CLI.".to_owned()
+            );
+        }
+        self.stage += pending - delta.pending;
+        if self.engine.pending() == 0 {
             self.finish();
         }
+        Ok(())
     }
 
-    fn repetition(&mut self) {
-        for echo in echoes::echoes(&self.doc, &self.lex, 50, 4, &WordSet::default(), false) {
-            if !crosses_heading(&self.doc, Span::new(echo.first.start, echo.second.end)) {
-                self.findings.push(Finding {
-                    rule: "echo",
-                    message: format!("\"{}\" repeats {} words later", echo.word, echo.distance),
-                    span: echo.second,
-                });
-            }
+    pub fn replace(&mut self, from: usize, to: usize, replacement: &str) -> Result<(), String> {
+        if from > to || to > self.engine.document().source_index().length {
+            return Err("invalid UTF-16 edit range".to_owned());
         }
-        for repeat in repetition::repeats(&self.doc, &self.lex, 4, 6, 3) {
-            for span in repeat.spans {
-                self.findings.push(Finding {
-                    rule: "repeated-phrase",
-                    message: format!("\"{}\" appears {} times", repeat.phrase, repeat.count),
-                    span,
-                });
-            }
-        }
-        self.findings.extend(starters::starters(&self.doc, 3).findings.into_iter().filter(|finding| {
-            !overlaps_dialogue(&self.doc, finding.span) && !crosses_heading(&self.doc, finding.span)
-        }));
+        let doc = self.engine.document();
+        let start = doc.source_index().checked_byte(&doc.source, from).ok_or("edit splits a UTF-16 surrogate pair")?;
+        let end = doc.source_index().checked_byte(&doc.source, to).ok_or("edit splits a UTF-16 surrogate pair")?;
+        self.engine.replace(self.engine.revision(), Span::new(start, end), replacement).map_err(str::to_owned)?;
+        self.chart_data.take();
+        self.finished = false;
+        self.stage = 0;
+        Ok(())
     }
 
-    fn dialogue(&mut self) {
-        if self.doc.format == Format::Fountain {
-            return;
-        }
-        for attribution in dialogue_tags::attributions(&self.doc, &self.lex) {
-            let Some(span) = attribution.tag else { continue };
-            if attribution.kind == Some(dialogue_tags::TagKind::Showy) {
-                self.findings.push(Finding {
-                    rule: "dialogue-tag",
-                    message: format!("\"{}\" is an expressive dialogue tag", self.doc.text(span)),
-                    span,
-                });
-            }
-            if attribution.adverb {
-                self.findings.push(Finding {
-                    rule: "adverbial-tag",
-                    message: format!("\"{}\" is modified by an adverb", self.doc.text(span)),
-                    span,
-                });
-            }
-        }
-    }
-
-    fn narrative(&mut self) {
-        let tense = tense::tense(&self.doc, 3);
-        let total = tense.past_sentences + tense.present_sentences;
-        if total >= 12 && tense.past_sentences.max(tense.present_sentences) * 5 >= total * 4 {
-            self.findings
-                .extend(tense.findings.into_iter().filter(|finding| !crosses_heading(&self.doc, finding.span)));
-        }
-        let pov = pov::pov(&self.doc, 3);
-        let total = pov.first_sentences + pov.second_sentences + pov.third_sentences;
-        let dominant = pov.first_sentences.max(pov.second_sentences).max(pov.third_sentences);
-        if total >= 12 && dominant * 5 >= total * 4 {
-            self.findings.extend(pov.findings.into_iter().filter(|finding| !crosses_heading(&self.doc, finding.span)));
-        }
+    pub fn prioritize(&mut self, from: usize, to: usize) -> Result<(), String> {
+        let span = self.byte_range(from, to).map_err(str::to_owned)?;
+        let mut config = self.engine.config().clone();
+        config.visible = Some(span);
+        self.engine.configure(config).map_err(str::to_owned)?;
+        Ok(())
     }
 
     fn finish(&mut self) {
-        self.findings.sort_by(|a, b| (a.span, a.rule).cmp(&(b.span, b.rule)));
-        self.findings.dedup_by(|a, b| a.span == b.span && a.rule == b.rule);
-        self.counts = Counts::of(&self.doc);
-        let mut max_end = 0;
-        for finding in &self.findings {
-            max_end = max_end.max(finding.span.end);
-            self.max_ends.push(max_end);
-        }
-        self.chart_data = Some(ChartData::new(&self.doc, &self.findings));
+        let mut counts = BTreeMap::new();
+        self.visit(None, |finding| *counts.entry(finding.rule).or_default() += 1);
+        self.rule_counts = counts;
+        self.counts = Counts::of(self.engine.document());
+        self.finished = true;
     }
 
     pub fn summary(&self) -> Result<Summary, &'static str> {
@@ -232,21 +197,21 @@ impl BrowserManuscript {
             words: self.counts.words,
             sentences: self.counts.sentences,
             paragraphs: self.counts.paragraphs,
-            total_findings: self.findings.len(),
-            rule_counts: rule_counts(self.findings.iter()),
-            length: self.source_index.length,
-            chapters: self.chart_data.as_ref().expect("completed analysis has chart data").chapter_count(),
+            total_findings: self.rule_counts.values().sum(),
+            rule_counts: self.rule_counts.clone(),
+            length: self.engine.document().source_index().length,
+            chapters: self.chart_data.get_or_init(|| self.build_chart()).chapter_count(),
         })
     }
 
     fn byte_range(&self, from: usize, to: usize) -> Result<Span, &'static str> {
-        if !self.is_finished() {
-            return Err("Analysis is still running.");
-        }
-        if from > to || to > self.source_index.length {
+        if from > to || to > self.engine.document().source_index().length {
             return Err("Choose a passage within this manuscript.");
         }
-        Ok(Span::new(self.source_index.byte(&self.doc.source, from), self.source_index.byte(&self.doc.source, to)))
+        Ok(Span::new(
+            self.engine.document().source_index().byte(&self.engine.document().source, from),
+            self.engine.document().source_index().byte(&self.engine.document().source, to),
+        ))
     }
 
     pub fn visible(&self, from: usize, to: usize, enabled: &str) -> Result<VisibleReview, &'static str> {
@@ -259,22 +224,49 @@ impl BrowserManuscript {
             return Err("Choose available finding types.");
         }
         let enabled: HashSet<_> = enabled.iter().map(String::as_str).collect();
-        let first = self.max_ends.partition_point(|end| *end <= span.start);
-        let last = self.findings.partition_point(|finding| finding.span.start < span.end);
-        let matches: Vec<_> =
-            self.findings[first.min(last)..last].iter().filter(|finding| finding.span.end > span.start).collect();
-        let rule_counts = rule_counts(matches.iter().copied());
-        let selected: Vec<_> = matches.into_iter().filter(|finding| enabled.contains(finding.rule)).collect();
+        let mut selected = Vec::new();
+        let mut rule_counts = BTreeMap::new();
+        self.visit(Some(span), |finding| {
+            *rule_counts.entry(finding.rule).or_default() += 1;
+            if enabled.contains(finding.rule) {
+                selected.push(finding);
+            }
+        });
+        selected.sort_unstable_by_key(|f| (f.span, f.rule));
         let total = selected.len();
-        let findings = views(&self.doc, &self.source_index, &selected[..total.min(1000)]);
-        Ok(VisibleReview { findings, total, truncated: total > 1000, rule_counts })
+        let findings =
+            views(self.engine.document(), self.engine.document().source_index(), &selected[..total.min(1000)]);
+        Ok(VisibleReview { findings, total, truncated: total > 1000, rule_counts, complete: self.is_finished() })
+    }
+
+    fn visit<'a>(&'a self, visible: Option<Span>, mut visit: impl FnMut(FindingRef<'a>)) {
+        let doc = self.engine.document();
+        let mut tags = HashSet::new();
+        self.engine.visit_findings(visible, |finding| {
+            if browser_finding(doc, &finding)
+                && (!matches!(finding.rule, "dialogue-tag" | "adverbial-tag")
+                    || tags.insert((finding.span, finding.rule)))
+            {
+                visit(finding);
+            }
+        });
+    }
+
+    fn build_chart(&self) -> ChartData {
+        let mut starts = Vec::new();
+        self.visit(None, |finding| starts.push(finding.span.start));
+        starts.sort_unstable();
+        ChartData::from_finding_starts(self.engine.document(), &starts)
     }
 
     pub fn chart(&self, from: usize, to: usize, scope: &str, detail: &str) -> Result<Chart, &'static str> {
+        if !self.is_finished() {
+            return Err("Analysis is still running.");
+        }
         let span = self.byte_range(from, to)?;
-        self.chart_data.as_ref().expect("completed analysis has chart data").view(
-            &self.doc.source,
-            &self.source_index,
+        self.chart_data.get_or_init(|| self.build_chart()).view(
+            &self.engine.document().source,
+            self.engine.document().source_index(),
             span,
             scope,
             detail,
@@ -282,23 +274,39 @@ impl BrowserManuscript {
     }
 
     pub fn legacy_analysis(&self) -> LegacyAnalysis {
-        let selected: Vec<_> = self.findings.iter().take(LEGACY_FINDINGS).collect();
+        let mut selected = Vec::new();
+        self.visit(None, |finding| {
+            let position =
+                selected.partition_point(|f: &FindingRef<'_>| (f.span, f.rule) < (finding.span, finding.rule));
+            if position < LEGACY_FINDINGS {
+                if selected.len() == LEGACY_FINDINGS {
+                    selected.pop();
+                }
+                selected.insert(position, finding);
+            }
+        });
         LegacyAnalysis {
             words: self.counts.words,
             sentences: self.counts.sentences,
             paragraphs: self.counts.paragraphs,
-            findings: views(&self.doc, &self.source_index, &selected),
-            truncated: self.findings.len() > LEGACY_FINDINGS,
+            findings: views(self.engine.document(), self.engine.document().source_index(), &selected),
+            truncated: self.rule_counts.values().sum::<usize>() > LEGACY_FINDINGS,
         }
     }
 }
 
-fn rule_counts<'a>(findings: impl Iterator<Item = &'a Finding>) -> BTreeMap<&'static str, usize> {
-    let mut counts = BTreeMap::new();
-    for finding in findings {
-        *counts.entry(finding.rule).or_default() += 1;
+fn browser_finding(doc: &Document, finding: &FindingRef<'_>) -> bool {
+    match finding.rule {
+        "echo" | "tense-drift" | "pov-drift" => !crosses_heading(doc, finding.span),
+        "monotony" | "repeated-starter" => !overlaps_dialogue(doc, finding.span) && !crosses_heading(doc, finding.span),
+        "filter" => {
+            (doc.format == Format::Fountain || doc.graph.is_some())
+                && !doc.in_dialogue(finding.span)
+                && !sensory_description(doc, finding)
+        }
+        "dialogue-tag" | "adverbial-tag" => doc.format != Format::Fountain,
+        _ => true,
     }
-    counts
 }
 
 fn crosses_heading(doc: &Document, span: Span) -> bool {
@@ -311,8 +319,8 @@ fn overlaps_dialogue(doc: &Document, span: Span) -> bool {
     doc.dialogue.get(next).is_some_and(|dialogue| dialogue.start < span.end)
 }
 
-fn sensory_description(doc: &Document, finding: &Finding) -> bool {
-    if !matches!(finding.message.as_str(), "smell" | "smells" | "smelled" | "smelt" | "taste" | "tastes" | "tasted") {
+fn sensory_description(doc: &Document, finding: &FindingRef<'_>) -> bool {
+    if !matches!(finding.message, "smell" | "smells" | "smelled" | "smelt" | "taste" | "tastes" | "tasted") {
         return false;
     }
     let next = doc.prose[finding.span.end..].split_whitespace().next().unwrap_or_default();
@@ -321,6 +329,7 @@ fn sensory_description(doc: &Document, finding: &Finding) -> bool {
 
 fn priority(rule: &str) -> u8 {
     match rule {
+        "subject-verb-agreement" => 110,
         "repeated-phrase" => 100,
         "repeated-starter" => 95,
         "echo" => 90,
@@ -339,88 +348,28 @@ fn priority(rule: &str) -> u8 {
     }
 }
 
-#[derive(Clone, Copy)]
-struct SourcePosition {
-    byte: usize,
-    utf16: usize,
-    line: usize,
-    column: usize,
-}
-
-impl SourcePosition {
-    fn advance(&mut self, character: char) {
-        self.byte += character.len_utf8();
-        self.utf16 += character.len_utf16();
-        if character == '\n' {
-            self.line += 1;
-            self.column = 1;
-        } else {
-            self.column += 1;
-        }
-    }
-}
-
-struct SourceIndex {
-    checkpoints: Vec<SourcePosition>,
-    length: usize,
-}
-
-impl SourceIndex {
-    fn new(source: &str) -> Self {
-        let mut position = SourcePosition { byte: 0, utf16: 0, line: 1, column: 1 };
-        let mut checkpoints = vec![position];
-        for character in source.chars() {
-            position.advance(character);
-            if position.byte - checkpoints.last().unwrap().byte >= 1024 {
-                checkpoints.push(position);
-            }
-        }
-        Self { checkpoints, length: position.utf16 }
-    }
-
-    fn position(&self, source: &str, byte: usize) -> SourcePosition {
-        let index = self.checkpoints.partition_point(|position| position.byte <= byte) - 1;
-        let mut position = self.checkpoints[index];
-        for character in source[position.byte..byte].chars() {
-            position.advance(character);
-        }
-        position
-    }
-
-    fn byte(&self, source: &str, utf16: usize) -> usize {
-        let index = self.checkpoints.partition_point(|position| position.utf16 <= utf16) - 1;
-        let mut position = self.checkpoints[index];
-        for character in source[position.byte..].chars() {
-            if position.utf16 + character.len_utf16() > utf16 {
-                break;
-            }
-            position.advance(character);
-        }
-        position.byte
-    }
-}
-
-fn views(doc: &Document, source_index: &SourceIndex, findings: &[&Finding]) -> Vec<FindingView> {
-    let sentences: Vec<_> = doc.sentences().collect();
+fn views(doc: &Document, source_index: &SourceIndex, findings: &[FindingRef<'_>]) -> Vec<FindingView> {
     findings
         .iter()
         .map(|finding| {
             let start = source_index.position(&doc.source, finding.span.start);
             let end = source_index.position(&doc.source, finding.span.end);
-            let index = sentences.partition_point(|sentence| sentence.span.end <= finding.span.start);
-            let context = sentences
-                .get(index)
+            let paragraph = doc.paragraphs.get(doc.paragraphs.partition_point(|p| p.span.end <= finding.span.start));
+            let sentence = paragraph
+                .and_then(|p| p.sentences.get(p.sentences.partition_point(|s| s.span.end <= finding.span.start)));
+            let context = sentence
                 .filter(|sentence| sentence.span.start <= finding.span.start)
                 .map_or(finding.span, |sentence| sentence.span);
             FindingView {
                 rule: finding.rule,
-                message: finding.message.clone(),
+                message: finding.message.to_owned(),
                 excerpt: excerpt(&doc.source, context, finding.span.start),
                 line: start.line,
                 column: start.column,
                 start: start.utf16,
                 end: end.utf16,
                 priority: priority(finding.rule),
+                replacement: finding.replacement.map(str::to_owned),
             }
         })
         .collect()

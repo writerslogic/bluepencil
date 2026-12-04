@@ -1,0 +1,45 @@
+{
+  "scope": "Single-span finite English verb agreement in independently written documents. Run source unchanged and preserve quoted language under BluePencil defaults.",
+  "incumbent": {
+    "revision": "188df04",
+    "route": "bluepencil --json --as plain agreement --strategy lattice --min-margin 6",
+    "binary_sha256": "3a58c1c703d236827cf9c28011102997ae50ed9f26022a0c74bd698f49931a8e",
+    "lattice_sha256_before_experiment": "5aac2bf2a99a99dcc8eb8a6de702ab76a918918ef624c523cc075f0080b5dc49",
+    "agreement_sha256_before_experiment": "e5cc71ccfd9c08bb4fb46339538178540c43b07f5e2e662ef29c3967dda4d53e",
+    "lexicon_sha256": "d3585df23550128033d473c2e5cf05fc74f4b7026a28b51318415e39bf9e1d15",
+    "selection": "Use the strongest reproducible operating point already shipped in the working tree. Verify the retained lattice strategy against the frozen executable on all confirmation documents. The original template strategy is a historical reference."
+  },
+  "confirmation": {
+    "sources": {
+      "wi-locness.tar.gz": ["https://www.cl.cam.ac.uk/research/nl/bea2019st/data/wi+locness_v2.1.bea19.tar.gz", "d5cbf68cda3da0c3af69dd672614d07287bfe996b87da0c75051d5349d76c666"],
+      "tetra.tar.gz": ["https://codeload.github.com/chemicaltree/tetra/tar.gz/054ba8b308b7ed5a3a2aca9619427bc8f8fbd405", "387a4431fe2550145f9d5816bf598d827026fdf8b988e254ed6eea41432751d5"],
+      "gum-train.conllu": ["https://raw.githubusercontent.com/UniversalDependencies/UD_English-GUM/b58e74bc22d17220c9198864c253a50a897bf27f/en_gum-ud-train.conllu", "88c410ca6a51ccc79f9536d75feb1633421691165cd191f8137f8b37569a0329"],
+      "gum-dev.conllu": ["https://raw.githubusercontent.com/UniversalDependencies/UD_English-GUM/b58e74bc22d17220c9198864c253a50a897bf27f/en_gum-ud-dev.conllu", "61d02ce27a143e9749118b1b9c314ac3da40f64ec17a6aaff5fc7b42704f7910"],
+      "gum-test.conllu": ["https://raw.githubusercontent.com/UniversalDependencies/UD_English-GUM/b58e74bc22d17220c9198864c253a50a897bf27f/en_gum-ud-test.conllu", "cd96a285e7339f401f4803dd0f4f61109c51692e3ef6f9186a1f977544080b69"],
+      "gum-old-train.conllu": ["https://raw.githubusercontent.com/UniversalDependencies/UD_English-GUM/d650dac3b46abb373c98f23c8568e1044024b992/en_gum-ud-train.conllu", "617aaf9a0e537c481cfc7604103c12d3a6e215f3188e7e2da90257a5449681dd"],
+      "gum-old-dev.conllu": ["https://raw.githubusercontent.com/UniversalDependencies/UD_English-GUM/d650dac3b46abb373c98f23c8568e1044024b992/en_gum-ud-dev.conllu", "3d82f594c1945994230f6376ef5f7251954764e692fb063cddf4f698ee286f91"],
+      "gum-old-test.conllu": ["https://raw.githubusercontent.com/UniversalDependencies/UD_English-GUM/d650dac3b46abb373c98f23c8568e1044024b992/en_gum-ud-test.conllu", "b878a09cd66bac2a714cd15bc3d5eb81bfcb6f2f35c414168b161b029d31435b"],
+      "verb-form-vocab.txt": ["https://raw.githubusercontent.com/grammarly/gector/3d41d2841512d2690cffce1b5ac6795fe9a0a5dd/data/verb-form-vocab.txt", "5906804ec8a1acd8cbfc2918522bf429ce5edded8bbc46ffc2be861d280d3abf"]
+    },
+    "learner_selection": "Take 160 whole documents in each of W&I v2.1 B and C training partitions, in B then C order, one document per writer across both. Exclude missing writer IDs, all authors in A train and ABC dev and all 61 historical story-shortlist writers. Order by SHA-256 of contextual-repair-20261202, level, writer and work ID before taking the sample. Exclude exact normalized document duplicates across development and confirmation. No selection by presence of repairs or prose quality.",
+    "story_exclusions_sha256": "111e4bf9d61f47cb3305ba1a2d1043cc3456b180c89cc1c45b6017e8bf4314a2",
+    "research_selection": "All TETRA paper IDs. Recover the annotated source sections. Align independent editors' original spans to a single copy of each paper. Keep per-editor references and report unaligned annotations. Group by paper ID.",
+    "other_selection": "All GUM r2.18 document IDs absent from all three r2.17 partitions. Report written letters and essays in the primary cohort. Report court, podcast and speech transcripts as a separate descriptive cohort.",
+    "reference": "Report W&I ERRANT R:VERB:SVA exact results with alignment losses. For TETRA take professional Grammar edits whose canonical span replaces one inflection with another in the same lemma and tense, using the frozen GECToR replacement vocabulary. Independently reviewed alternative replacements can count as useful at an eligible site. A reference mismatch alone supplies no harm evidence.",
+    "adjudication": "Deduplicate the union of every actual scoped edit issued at the recorded points and the human-reference opportunities. Hide system, point, source of the edit and reference-match status. Use surrounding sentences and original punctuation. Assign useful for a meaning-preserving repair of clear agreement, harmful for creating an error or altering a supported number, sense, role, voice, quoted wording or dialect, neutral for optional equivalent or irrelevant changes without damage, and uncertain when the passage admits materially different intentions. Adjudicate alternate replacements per site. Count confirmed harmful on all primary documents. Publish disagreement, unjudged counts and uncertainty sensitivity. Independently assess every reference site or explicitly mark any permitted proxy used."
+  },
+  "selection": {
+    "development_only": "Use prior inspected corpora and document- or writer-grouped development folds. Fit any model on development training groups only. At a real margin, require at least the incumbent's independently supported useful repairs on the development selection set. Minimize independently established harmful suggestions among eligible points, prefer more useful repairs, then prefer lower full inference cost. Freeze the model, deployed margin and strategy before generating confirmation outputs. Never retune on confirmation.",
+    "margins": [2, 4, 6, 8, 10, 12],
+    "harm_budget": 10,
+    "bootstrap": {"replicates": 10000, "seed": 20261202, "strata": ["W&I-B", "W&I-C", "TETRA", "GUM-written"], "unit": "writer or independently authored source document", "interval": "two-sided percentile 95%"},
+    "release": "On the primary cohort require at least 50% fewer adjudicated harmful suggestions, useful-repair recall at least as high as the incumbent, and a paired writer/document 95% interval with positive lower endpoint for the count of avoided harmful suggestions. Compare correct repairs under the fixed count budget using actual emitted points only. Coverage is edits per 10,000 source words. Report harmful and exact-reference risk separately. If there is insufficient independent evidence or the gate fails, retain the incumbent as the default.",
+    "cost": "On the cumulative Great Expectations editor trace, verify UTF-8 replacements, stale revision rejection, cancellation and equality to fresh and whole-buffer paragraph memoization. Measure full startup, submission, completion, useful-local p95, peak RSS and retained allocation with identical inputs and core affinity. Submission p95 <5 ms and useful-local p95 <20 ms. Keep memory bounded by the existing AnalysisConfig budget and report changes versus incumbent. Include an always-contextual policy and a contextual scoring ablation."
+  },
+  "external": {
+    "harper": ["3.3.0 US English", "06d704e82bad7c6274c5230a2c8541f7e6f014511fdb35ab61133970708d27fb"],
+    "languagetool": ["2026-12-01 standalone en-US snapshot without n-grams", "1e0f302f133ba2ba6f05de3dba57add9b9250c4280e4f9903e5a7c5b9334d98a"],
+    "kotoshu": ["Local INT8 ONNX first-pass GEC tagger", "f792726053ded2024ad2a0450548ec2943abfd9e304862b1b3baede6242306db"],
+    "scope": "Use the same source, canonical spans and frozen single-token agreement inventory. Top proposed replacement per span at each actual operating point. An external tool with one available point contributes only that point."
+  }
+}

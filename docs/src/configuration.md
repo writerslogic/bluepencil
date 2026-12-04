@@ -14,13 +14,13 @@ Every setting is optional. Run `bluepencil init` for a commented template.
 | `[tics]` | `words` |
 | `[lexicon]` | `filter`, `hedges`, `cliches`, `stopwords`, `not_adverbs`, `ignore`, `files` |
 | `[check]` | see [Thresholds](thresholds.md) |
-| `[model]` | `provider`, `model`, `effort`, `api_key_env`, `max_findings`, `timeout_secs`, `fallback`, `base_url`; see [Output](output.md#editors-notes-with-explain), [facts](commands/facts.md), [voice](commands/voice.md), and [scenes](commands/scenes.md) |
+| `[model]` | `provider`, `model`, `effort`, `api_key_env`, `max_findings`, `timeout_secs`, `fallback`, `base_url`; see [Output](output.md#editors-notes-with-explain) |
 
 Command-line options override config values. `bluepencil config` prints the merged result and the file it came from.
 
 ## Model providers
 
-Model-backed features run only when you invoke `--explain`, `facts`, `voice`, or `scenes`. The default provider is `anthropic` with `ANTHROPIC_API_KEY`. To use another provider:
+Model-backed features run only when you invoke `--explain` (built with the `explain` feature). The default provider is `anthropic` with `ANTHROPIC_API_KEY`. To use another provider:
 
 ```toml
 [model]

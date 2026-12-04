@@ -1,21 +1,18 @@
-//! Node.js bindings for `bluepencil-core`, built with napi-rs and published to
-//! npm as `bluepencil-node`.
+//! Native bindings for the `bluepencil` npm package.
 //!
-//! Every function takes the prose as a string (not a path) plus an optional
-//! options object, parses it once, and returns plain objects whose locations
-//! are 1-based `line`/`column` pairs with a short excerpt, so a caller never
-//! needs the byte offsets `bluepencil-core` works in. The CLI's config file is
-//! not consulted: defaults match `bluepencil init`, and each option can be
-//! overridden per call.
+//! Stateless functions accept source text and options. Located results include
+//! one-based positions and UTF-8 byte offsets. Retained sessions use byte ranges
+//! for edits and expose separate position helpers.
 
-use bluepencil_core::analysis::dialogue_tags::{self, TagKind};
-use bluepencil_core::analysis::{
-    adverbs, arc, cliches, counts, dialogue, diversity, echoes, filter_words, frequency, hedges, nominalization,
-    overuse, passive, readability, repetition, rhythm, starters, tics,
+mod session;
+
+use bluepencil::analysis::dialogue_tags::{self, TagKind};
+use bluepencil::analysis::{
+    arc, counts, dialogue, diversity, echoes, frequency, overuse, readability, repetition, rhythm, starters,
 };
-use bluepencil_core::lexicon::WordSet;
-use bluepencil_core::stats::{Summary, per_thousand};
-use bluepencil_core::{Document, Finding, Format, Lexicons, Span};
+use bluepencil::lexicon::WordSet;
+use bluepencil::stats::{Summary, per_thousand};
+use bluepencil::{Document, Finding, Format, Lexicons, Span};
 use napi_derive::napi;
 
 const EXCERPT_CHARS: usize = 80;
@@ -168,7 +165,7 @@ fn distribution(s: &Summary) -> Distribution {
     Distribution { count: u(s.count), mean: s.mean, median: s.median, stdev: s.stdev, min: u(s.min), max: u(s.max) }
 }
 
-fn readability_of(r: &bluepencil_core::stats::readability::Readability) -> Readability {
+fn readability_of(r: &bluepencil::stats::readability::Readability) -> Readability {
     Readability {
         flesch_reading_ease: r.flesch_reading_ease,
         flesch_kincaid_grade: r.flesch_kincaid_grade,
@@ -247,18 +244,11 @@ pub fn check_style(text: String, options: Option<StyleOptions>) -> napi::Result<
     let options = options.unwrap_or(StyleOptions { format: None, tics: None });
     let doc = parse(text, options.format)?;
     let lex = lexicons(options.tics);
-    let groups: [Vec<Finding>; 7] = [
-        adverbs::find(&doc, &lex),
-        filter_words::find(&doc, &lex),
-        hedges::find(&doc, &lex),
-        cliches::find(&doc, &lex),
-        tics::find(&doc, &lex),
-        passive::find(&doc, &lex),
-        nominalization::find(&doc, &lex),
-    ];
+    let mut all = bluepencil::analysis::style::find(&doc, &lex, &bluepencil::analysis::style::LOCAL_DIAGNOSTICS);
+    let style_counts = bluepencil::analysis::style::counts(&all);
     let words = doc.word_count();
-    let n = |i: usize| u(groups[i].len());
-    let rate = |i: usize| per_thousand(groups[i].len(), words);
+    let n = |i: usize| u(style_counts[i]);
+    let rate = |i: usize| per_thousand(style_counts[i], words);
     let counts = StyleCounts {
         adverbs: n(0),
         filter_words: n(1),
@@ -277,9 +267,8 @@ pub fn check_style(text: String, options: Option<StyleOptions>) -> napi::Result<
         passive: rate(5),
         nominalizations: rate(6),
     };
-    let mut all: Vec<&Finding> = groups.iter().flatten().collect();
     all.sort_by_key(|f| (f.span.start, f.span.end));
-    let findings = all.into_iter().map(|f| finding(&doc, f)).collect();
+    let findings = all.iter().map(|f| finding(&doc, f)).collect();
     Ok(StyleReport { words: u(words), counts, per_thousand, findings })
 }
 
@@ -624,15 +613,11 @@ pub fn report(text: String, options: Option<ReportOptions>) -> napi::Result<Repo
     let words = doc.word_count();
     let rate = |n: usize| per_thousand(n, words);
 
-    let style_counts = [
-        adverbs::find(&doc, &lex).len(),
-        filter_words::find(&doc, &lex).len(),
-        hedges::find(&doc, &lex).len(),
-        cliches::find(&doc, &lex).len(),
-        tics::find(&doc, &lex).len(),
-        passive::find(&doc, &lex).len(),
-        nominalization::find(&doc, &lex).len(),
-    ];
+    let style_counts = bluepencil::analysis::style::counts(&bluepencil::analysis::style::find(
+        &doc,
+        &lex,
+        &bluepencil::analysis::style::LOCAL_DIAGNOSTICS,
+    ));
     let style = StyleCounts {
         adverbs: u(style_counts[0]),
         filter_words: u(style_counts[1]),
@@ -692,7 +677,7 @@ pub fn report(text: String, options: Option<ReportOptions>) -> napi::Result<Repo
         repeated_starter_runs: u(st.findings.len()),
         monotonous_runs: u(rh.findings.iter().filter(|f| f.rule == "monotony").count()),
         long_sentences: u(rh.findings.iter().filter(|f| f.rule == "long-sentence").count()),
-        top_words: word_counts(frequency::frequency(docs, &lex, false, 3).into_iter().take(top).collect()),
+        top_words: word_counts(frequency::top(docs, &lex, false, 3, top)),
         top_repeats: word_counts(
             repetition::repeats(&doc, &lex, 3, 6, 2).into_iter().map(|r| (r.phrase, r.count)).take(top).collect(),
         ),

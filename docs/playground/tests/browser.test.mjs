@@ -24,7 +24,7 @@ async function open(text, words, name = "manuscript.md") {
 
 before(async () => {
   server = await serve();
-  browser = await engine.launch({ headless: true });
+  browser = await engine.launch({ headless: true, executablePath: process.env.BLUEPENCIL_TEST_BROWSER });
 });
 after(async () => { await browser?.close(); await server?.close(); });
 beforeEach(async () => {
@@ -41,7 +41,7 @@ afterEach(async () => { await context.close(); assert.deepEqual(errors, []); });
 
 test("inline colors open details, preserve editing, and support keyboard inspection", async () => {
   assert.equal(await page.locator("#findings").count(), 0);
-  assert.equal(await page.locator(".finding-group").count(), 5);
+  assert.equal(await page.locator(".finding-group").count(), 6);
   const echo = page.locator('.cm-finding[data-rule="echo"]').first();
   await echo.click();
   await page.waitForFunction(() => document.getElementById("finding-panel").dataset.open === "true");

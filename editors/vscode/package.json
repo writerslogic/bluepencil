@@ -2,7 +2,7 @@
   "name": "bluepencil",
   "displayName": "bluepencil",
   "description": "Prose analysis for writers: echoes, repeats, rhythm, dialogue, readability, and more",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "publisher": "writerslogic",
   "icon": "icon.png",
   "homepage": "https://writerslogic.github.io/bluepencil/",
@@ -126,8 +126,10 @@
   },
   "overrides": {
     "@azure/msal-node": "7.1.1",
+    "wsl-utils": "1.0.0",
     "@vscode/vsce": {
       "minimatch": "^11.0.1"
     }
-  }
+  },
+  "private": true
 }

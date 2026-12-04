@@ -293,7 +293,7 @@ function scheduleViewport() {
 }
 
 function requestChart() {
-  if (!summary || !worker || chartPanel.dataset.open !== "true") return;
+  if (!summary || summary.complete === false || !worker || chartPanel.dataset.open !== "true") return;
   if (!viewport) { scheduleViewport(); return; }
   const from = chart.scope() === "whole" ? 0 : viewport.from;
   const to = chart.scope() === "whole" ? summary.length : viewport.to;
@@ -321,6 +321,7 @@ function renderViewportStatus() {
     ? `${number(result.total)} observations near this passage · ${lines}${result.truncated ? " · showing the first 1,000" : ""}`
     : `${enabled.size ? "No observations" : "Highlights hidden"} near this passage · ${lines}`;
   status.title = status.textContent;
+  if (result.complete === false) status.textContent += " · analysis is still running";
 }
 
 function stopWorker() {
@@ -385,12 +386,19 @@ function run() {
         noticeMessage.textContent = data.message;
         progress.max = data.total;
         progress.value = data.completed;
+        if (data.summary) {
+          summary = data.summary;
+          stats.textContent = `${number(summary.words)} words · ${number(summary.total_findings)} observations so far`;
+          lastViewportKey = "";
+          scheduleViewport();
+        }
       } else if (data.type === "complete") {
         running = false;
         button.disabled = false;
         cancelButton.hidden = true;
         if (notice.dataset.kind === "progress") notice.hidden = true;
         summary = data.summary;
+        lastViewportKey = "";
         chart.describe(summary);
         stats.textContent = `${number(summary.words)} words · ${number(summary.total_findings)} observations`;
         scheduleViewport();
@@ -425,15 +433,24 @@ function clearSampleSelection() {
   for (const control of document.querySelectorAll(".sample-choice")) control.setAttribute("aria-pressed", "false");
 }
 
-function documentChanged() {
+function documentChanged(update) {
   dirty = true;
   if (replacing) return;
   clearSampleSelection();
   clearTimeout(debounce);
-  stopWorker();
   revision++;
   notice.hidden = true;
   clearAnalysis("Waiting for you to finish typing…", false);
+  for (const channel of Object.values(channels)) { channel.pending = false; channel.queued = undefined; }
+  if (worker && update) {
+    const changes = [];
+    update.changes.iterChanges((from, to, _fromB, _toB, text) => changes.push({ from, to, text: text.toString() }));
+    running = true;
+    button.disabled = true;
+    cancelButton.hidden = false;
+    worker.postMessage({ type: "edit", id: revision, changes });
+    return;
+  }
   debounce = setTimeout(run, editor.length() > 100_000 ? 1000 : 350);
 }
 

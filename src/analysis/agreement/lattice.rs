@@ -1,0 +1,1117 @@
+use super::{
+    ADJECTIVE, ADVERB, Decision, FINITE, MAX_GAP, PARTICIPLE, PAST, PLURAL, Person, SINGULAR, THIRD_VERB, USUALLY_NOUN,
+    Verb, auxiliary, collective, competing_nominal, determiner, entry, existential, existential_tail, left_boundary,
+    lexical_slot, lower, mandative, nominal, noun_phrase, past_context, preposition, preserve_form, pronoun,
+    relativizer, tags, verb_requires_base,
+};
+use crate::{Document, Paragraph, Sentence, Span, Word};
+use serde::{Deserialize, Serialize};
+
+use super::model;
+
+mod contextual;
+
+const DEFAULT_SUPPORT: i16 = 5;
+const EDIT_COST: i16 = 3;
+const MAX_READINGS: usize = 16;
+
+/// Agreement decision policy for a retained analysis session.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[cfg_attr(feature = "cli", derive(clap::ValueEnum))]
+#[serde(rename_all = "kebab-case")]
+pub enum AgreementStrategy {
+    /// The original agreement rules.
+    Incumbent,
+    /// Rank constrained readings using grammatical evidence.
+    #[default]
+    Lattice,
+    /// Score possible readings with the model only when it can change the action.
+    Selective,
+    /// Score every admitted site with the model.
+    Learned,
+    /// Compare possible edits and keeping the text using a contextual repair model.
+    Contextual,
+    /// Run contextual inference at every admitted site, including sites without a possible repair.
+    ContextualAlways,
+    /// Compare the expanded interpretations using the unlearned scores.
+    ContextualStructure,
+}
+
+/// Person of a proposed subject.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum AgreementPerson {
+    First,
+    Second,
+    Third,
+}
+
+/// Number of a proposed subject.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum AgreementNumber {
+    Singular,
+    Plural,
+    /// The same agreement form is used for both numbers.
+    Either,
+}
+
+/// Syntactic relation between the target and its possible subject.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum AgreementRelation {
+    Subject,
+    Relative,
+    Coordinated,
+    Interrupted,
+    Inverted,
+    Existential,
+}
+
+/// Subject reading licensing a finite verb form.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub struct AgreementController {
+    /// Subject head in UTF-8 bytes. For coordination this is the first conjunct's head.
+    pub span: Span,
+    /// Person associated with the reading.
+    pub person: AgreementPerson,
+    /// Number associated with the reading.
+    pub number: AgreementNumber,
+    /// How the subject governs the target.
+    pub relation: AgreementRelation,
+}
+
+impl AgreementController {
+    fn form_class(self) -> Person {
+        match (self.person, self.number) {
+            (AgreementPerson::First, AgreementNumber::Singular) => Person::First,
+            (AgreementPerson::Third, AgreementNumber::Singular) => Person::Third,
+            _ => Person::Other,
+        }
+    }
+
+    pub(crate) fn description(self) -> &'static str {
+        use AgreementNumber::{Either, Plural, Singular};
+        use AgreementPerson::{First, Second, Third};
+        match (self.person, self.number) {
+            (First, Singular) => "first-person singular",
+            (First, Plural) => "first-person plural",
+            (Second, _) => "second-person",
+            (Third, Singular) => "third-person singular",
+            (Third, Plural) => "third-person plural",
+            (_, Either) => "number-neutral",
+        }
+    }
+}
+
+/// Grammatical role proposed for the word under examination.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum AgreementRole {
+    Finite,
+    Noun,
+    Imperative,
+    Infinitive,
+    BareComplement,
+    Participle,
+    Modifier,
+    Past,
+    Irrealis,
+    ProtectedQuotation,
+    Unresolved,
+}
+
+/// One path through the interpretation lattice and its action.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct AgreementReading {
+    /// Role assigned to the target.
+    pub role: AgreementRole,
+    /// Subject of the verb when established by this reading.
+    pub subject: Option<AgreementController>,
+    /// Single-token replacement. Null means leave the source unchanged.
+    pub replacement: Option<String>,
+    /// Relative support after the edit cost and any learned adjustment.
+    pub score: i16,
+}
+
+/// Result of comparing the best repair against competing actions.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum AgreementOutcome {
+    Repair,
+    Keep,
+    Abstain,
+}
+
+/// A revision-tagged interpretation of a selected agreement target.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct AgreementExplanation {
+    /// Document revision to which all spans refer.
+    pub revision: u64,
+    /// Target word in original UTF-8 bytes.
+    pub span: Span,
+    /// Whether the target is inside a quotation or dialogue.
+    pub quoted: bool,
+    /// Whether the learned role scorer ran for this target.
+    pub model_used: bool,
+    /// Winning action after applying the configured minimum margin.
+    pub outcome: AgreementOutcome,
+    /// Best repair score minus the best distinct competing action, if any repair is licensed.
+    pub margin: Option<i16>,
+    /// Candidate readings, in decreasing score order.
+    pub readings: Vec<AgreementReading>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Path<'a> {
+    role: AgreementRole,
+    subject: Option<AgreementController>,
+    replacement: Option<&'a str>,
+    support: i16,
+}
+
+impl Path<'_> {
+    fn score(self, adjustment: i16) -> i16 {
+        self.support - if self.replacement.is_some() { EDIT_COST } else { 0 }
+            + match self.role {
+                AgreementRole::Finite => adjustment,
+                AgreementRole::Noun => -adjustment,
+                _ => 0,
+            }
+    }
+}
+
+const UNRESOLVED: Path<'static> =
+    Path { role: AgreementRole::Unresolved, subject: None, replacement: None, support: DEFAULT_SUPPORT };
+
+struct Lattice<'a> {
+    paths: [Path<'a>; MAX_READINGS],
+    len: usize,
+    saturated: bool,
+}
+
+impl<'a> Lattice<'a> {
+    fn new() -> Self {
+        Self { paths: [UNRESOLVED; MAX_READINGS], len: 1, saturated: false }
+    }
+
+    fn push(&mut self, path: Path<'a>) {
+        if let Some(existing) = self.paths[..self.len]
+            .iter_mut()
+            .find(|p| (p.role, p.subject, p.replacement) == (path.role, path.subject, path.replacement))
+        {
+            existing.support = existing.support.max(path.support);
+        } else if let Some(slot) = self.paths.get_mut(self.len) {
+            *slot = path;
+            self.len += 1;
+        } else {
+            self.saturated = true;
+        }
+    }
+
+    fn keep(&mut self, role: AgreementRole, support: i16) {
+        self.push(Path { role, subject: None, replacement: None, support });
+    }
+
+    fn paths(&self) -> &[Path<'a>] {
+        &self.paths[..self.len]
+    }
+}
+
+enum Scores {
+    Grammar(i16),
+    Contextual([i16; MAX_READINGS]),
+}
+
+impl Scores {
+    fn at(&self, index: usize, path: Path<'_>) -> i16 {
+        match self {
+            Self::Grammar(adjustment) => path.score(*adjustment),
+            Self::Contextual(scores) => scores[index],
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Ranking<'a> {
+    keep: Path<'a>,
+    keep_score: i16,
+    repair: Option<Path<'a>>,
+    margin: Option<i16>,
+}
+
+impl<'a> Ranking<'a> {
+    fn permits(self, min_margin: u8) -> bool {
+        self.margin.is_some_and(|m| m > 0 && m >= i16::from(min_margin))
+    }
+
+    fn outcome(self, min_margin: u8) -> AgreementOutcome {
+        if self.permits(min_margin) {
+            AgreementOutcome::Repair
+        } else if self.keep.role != AgreementRole::Unresolved && self.margin.is_none_or(|m| m <= 0) {
+            AgreementOutcome::Keep
+        } else {
+            AgreementOutcome::Abstain
+        }
+    }
+}
+
+struct Site<'a> {
+    verb: Verb,
+    flags: u16,
+    target: &'a Word,
+    sentence: &'a Sentence,
+    at: usize,
+    quoted: bool,
+}
+
+impl<'a> Site<'a> {
+    fn new(p: &Paragraph, sentence: &'a Sentence, at: usize) -> Option<Self> {
+        let target = &sentence.words[at];
+        let (verb, flags) = match Verb::aux(lower(target)) {
+            Some(verb) => (verb, 0),
+            None => {
+                let (_, flags, alternate) = entry(lower(target))?;
+                if alternate.is_empty() {
+                    return None;
+                }
+                (Verb::Lexical(alternate), flags)
+            }
+        };
+        Some(Self { verb, flags, target, sentence, at, quoted: p.quoted_at(target.span.start) })
+    }
+
+    fn lattice(&self, doc: &Document, p: &Paragraph, in_quotes: bool) -> Lattice<'a> {
+        use AgreementRole as Role;
+
+        let mut lattice = Lattice::new();
+        if self.quoted && !in_quotes {
+            lattice.keep(Role::ProtectedQuotation, 28);
+            return lattice;
+        }
+
+        let at = self.at;
+        let words = &self.sentence.words;
+        let start = if at == 0 { Some(0) } else { left_boundary(&doc.prose, words, at) };
+        let prefix = start.map_or(&[][..], |s| trim_adverbs(&words[s..at]));
+        if let Some(last) = prefix.last() {
+            if lower(last) == "to" {
+                lattice.keep(Role::Infinitive, 26);
+                return lattice;
+            }
+            if verb_requires_base(lower(last)) || contracted_modal(lower(last)) || object_complement(prefix) {
+                lattice.keep(Role::BareComplement, 26);
+                return lattice;
+            }
+        }
+        if self.flags & PARTICIPLE != 0 && prefix.last().is_some_and(|w| auxiliary(lower(w))) {
+            lattice.keep(Role::Participle, 24);
+        }
+        if self.flags & PAST != 0
+            || self.flags & THIRD_VERB == 0 && matches!(self.verb, Verb::Lexical(_)) && past_context(words, at)
+        {
+            lattice.keep(Role::Past, 22);
+        }
+
+        let nominal_target = self.flags & (SINGULAR | PLURAL) != 0;
+        if let Some(start) = start {
+            let question = inverted(doc, self.sentence, start, at, self.verb);
+            if nominal_target && competing_nominal(doc, words, start, at) {
+                lattice.keep(Role::Noun, 26);
+            }
+            if at == start && question.is_none() && matches!(self.verb, Verb::Do | Verb::Have | Verb::Lexical(_)) {
+                lattice.keep(Role::Imperative, 13);
+            } else if nominal_target && imperative_object(doc, words, start, at) {
+                lattice.keep(Role::Imperative, 21);
+            }
+            if start != 0 && prefix.first().is_some_and(|w| pronoun(lower(w)).is_none()) {
+                let before = gap(doc, &words[start - 1], &words[start]);
+                if before.is_some_and(|separator| {
+                    separator.contains(['“', '”', '‘', '’', '"', '\'', '(', ')', '[', ']', '/', '&'])
+                        || separator.bytes().any(|c| c.is_ascii_digit())
+                }) {
+                    lattice.keep(Role::Unresolved, 19);
+                }
+                if before == Some(",") && prefix.first().is_some_and(|w| lower(w) == "and") {
+                    lattice.keep(Role::Unresolved, 19);
+                }
+            }
+            if matches!(self.verb, Verb::Was) && lower(self.target).starts_with("were") && hypothetical(prefix) {
+                lattice.keep(Role::Irrealis, 23);
+            }
+            if matches!(self.verb, Verb::Lexical(_)) && mandative(prefix) {
+                lattice.keep(Role::BareComplement, 22);
+            }
+            for_subjects(doc, prefix, |head, relation| {
+                self.add_subject(doc, p, start, head, relation, &mut lattice);
+            });
+            if nominal_target
+                && prefix.last().is_some_and(|w| preposition(lower(w)) || determiner(lower(w)) != 0)
+                && !(prefix.last().is_some_and(|w| lower(w) == "that")
+                    && lattice.paths().iter().any(|path| {
+                        path.subject.is_some_and(|controller| controller.relation == AgreementRelation::Relative)
+                    }))
+            {
+                lattice.keep(Role::Noun, 20);
+            }
+            if let Some(head) = existential_reading(doc, self.sentence, start, at, self.verb) {
+                self.add_subject(doc, p, start, head, AgreementRelation::Existential, &mut lattice);
+            }
+            if let Some(head) = question {
+                self.add_subject(doc, p, start, head, AgreementRelation::Inverted, &mut lattice);
+            }
+        } else if let Some(head) = interrupted(doc, words, at) {
+            self.add_subject(doc, p, at, head, AgreementRelation::Interrupted, &mut lattice);
+        }
+        lattice
+    }
+
+    fn add_subject(
+        &self,
+        doc: &Document,
+        p: &Paragraph,
+        start: usize,
+        head: super::Subject,
+        relation: AgreementRelation,
+        lattice: &mut Lattice<'a>,
+    ) {
+        if p.quoted_at(head.head.start) != self.quoted {
+            return;
+        }
+        let words = &self.sentence.words;
+        let index = words.partition_point(|w| w.span.start < head.head.start);
+        let Some(word) = words.get(index) else { return };
+        let nominal = pronoun(lower(word)).is_none();
+        let mut support = match relation {
+            AgreementRelation::Existential => 15,
+            AgreementRelation::Relative => 16,
+            AgreementRelation::Coordinated => 18,
+            AgreementRelation::Subject | AgreementRelation::Interrupted | AgreementRelation::Inverted => 17,
+        };
+        if matches!(self.verb, Verb::Lexical(_)) {
+            let ordinary = self.flags & USUALLY_NOUN == 0 && lexical_slot(doc, self.sentence, start, self.at, head);
+            if ordinary {
+                support -= 2;
+            } else if relation == AgreementRelation::Subject && loose_lexical_slot(doc, words, start, self.at, head) {
+                support = 12;
+                lattice.keep(AgreementRole::Noun, 9);
+            } else {
+                return;
+            }
+            if nominal && tags(lower(word)) == 0 {
+                lattice.keep(AgreementRole::Unresolved, 20);
+            }
+            if nominal && self.flags & (SINGULAR | PLURAL | ADJECTIVE | ADVERB) != 0 {
+                let noun = self.flags & (SINGULAR | PLURAL) != 0;
+                let modifier = self.flags & (ADJECTIVE | ADVERB) != 0;
+                let object = unambiguous_object(doc, words, self.at);
+                if noun
+                    && relation != AgreementRelation::Relative
+                    && !object
+                    && (nominal_continuation(doc, words, self.at) || noun_compound(doc, words, self.at))
+                {
+                    lattice.keep(AgreementRole::Noun, 23);
+                } else if modifier && !object && relation != AgreementRelation::Relative {
+                    lattice.keep(AgreementRole::Modifier, 20);
+                } else if super::title_case(doc.text(self.target.span))
+                    || preposition(lower(self.target))
+                    || pronoun(lower(&words[start])).is_none() && preposition(lower(&words[self.at - 1]))
+                {
+                    lattice.keep(AgreementRole::Unresolved, 19);
+                }
+            }
+        } else if relation == AgreementRelation::Subject
+            && index + 1 < self.at
+            && words.get(self.at + 1).is_some_and(|next| Verb::aux(lower(next)).is_some())
+        {
+            lattice.keep(AgreementRole::Unresolved, 19);
+        }
+        if nominal && (proper_phrase(doc, words, index) || multiple_quantity_readings(doc, self.sentence, index)) {
+            lattice.keep(AgreementRole::Unresolved, 19);
+        }
+
+        let (person, number) = match (lower(word), relation, head.person) {
+            (_, AgreementRelation::Coordinated, _) => (AgreementPerson::Third, AgreementNumber::Plural),
+            ("i", _, _) => (AgreementPerson::First, AgreementNumber::Singular),
+            ("we", _, _) => (AgreementPerson::First, AgreementNumber::Plural),
+            ("you", _, _) => (AgreementPerson::Second, AgreementNumber::Either),
+            ("they", _, _) => (AgreementPerson::Third, AgreementNumber::Either),
+            (_, _, Some(Person::Third)) => (AgreementPerson::Third, AgreementNumber::Singular),
+            (_, _, Some(Person::Other)) => (AgreementPerson::Third, AgreementNumber::Plural),
+            (_, _, Some(Person::First)) => (AgreementPerson::First, AgreementNumber::Singular),
+            (_, _, None) => {
+                if collective(lower(word)) || tags(lower(word)) & (SINGULAR | PLURAL) == SINGULAR | PLURAL {
+                    self.add_finite(
+                        lattice,
+                        word.span,
+                        relation,
+                        AgreementPerson::Third,
+                        AgreementNumber::Singular,
+                        support,
+                    );
+                    self.add_finite(
+                        lattice,
+                        word.span,
+                        relation,
+                        AgreementPerson::Third,
+                        AgreementNumber::Plural,
+                        support,
+                    );
+                } else {
+                    lattice.keep(AgreementRole::Unresolved, support);
+                }
+                return;
+            }
+        };
+        self.add_finite(lattice, word.span, relation, person, number, support);
+    }
+
+    fn add_finite(
+        &self,
+        lattice: &mut Lattice<'a>,
+        span: Span,
+        relation: AgreementRelation,
+        person: AgreementPerson,
+        number: AgreementNumber,
+        support: i16,
+    ) {
+        let subject = AgreementController { span, person, number, relation };
+        self.add_path(lattice, subject, self.verb.form(lower(self.target), subject.form_class()), support);
+    }
+
+    fn add_path(&self, lattice: &mut Lattice<'a>, subject: AgreementController, form: &'a str, support: i16) {
+        if form.is_empty() {
+            lattice.keep(AgreementRole::Unresolved, support);
+            return;
+        }
+        lattice.push(Path {
+            role: AgreementRole::Finite,
+            subject: Some(subject),
+            replacement: (form != lower(self.target)).then_some(form),
+            support,
+        });
+    }
+
+    fn rank(&self, lattice: &Lattice<'a>, scores: &Scores) -> Ranking<'a> {
+        let mut ranking = Ranking { keep: UNRESOLVED, keep_score: DEFAULT_SUPPORT, repair: None, margin: None };
+        let mut best = i16::MIN;
+        let mut second = i16::MIN;
+        for (index, &path) in lattice.paths().iter().enumerate() {
+            let score = scores.at(index, path);
+            if path.replacement.is_none() {
+                if score >= ranking.keep_score {
+                    ranking.keep = path;
+                    ranking.keep_score = score;
+                }
+            } else if !lattice.saturated {
+                if score > best {
+                    if ranking.repair.is_some_and(|p| p.replacement != path.replacement) {
+                        second = best;
+                    }
+                    best = score;
+                    ranking.repair = Some(path);
+                } else if ranking.repair.is_some_and(|p| p.replacement != path.replacement) {
+                    second = second.max(score);
+                }
+            }
+        }
+        if ranking.repair.is_some() {
+            ranking.margin = Some(best - second.max(ranking.keep_score));
+        }
+        ranking
+    }
+
+    fn assess(
+        &self,
+        doc: &Document,
+        p: &Paragraph,
+        config: &crate::AnalysisConfig,
+    ) -> (Lattice<'a>, Ranking<'a>, Scores, bool) {
+        let mut lattice = self.lattice(doc, p, config.agreement_in_quotes);
+        if matches!(
+            config.agreement_strategy,
+            AgreementStrategy::Contextual
+                | AgreementStrategy::ContextualAlways
+                | AgreementStrategy::ContextualStructure
+        ) {
+            contextual::expand(self, doc, p, &mut lattice);
+            let use_model = match config.agreement_strategy {
+                AgreementStrategy::ContextualAlways => true,
+                AgreementStrategy::Contextual => {
+                    !lattice.saturated && lattice.paths().iter().any(|p| p.replacement.is_some())
+                }
+                _ => false,
+            };
+            let scores =
+                if use_model { Scores::Contextual(contextual::score(self, doc, &lattice)) } else { Scores::Grammar(0) };
+            let ranking = self.rank(&lattice, &scores);
+            return (lattice, ranking, scores, use_model);
+        }
+        let roles_compete = lattice.paths().iter().any(|p| p.role == AgreementRole::Noun)
+            && lattice.paths().iter().any(|p| p.role == AgreementRole::Finite);
+        let use_model = match config.agreement_strategy {
+            AgreementStrategy::Incumbent | AgreementStrategy::Lattice => false,
+            AgreementStrategy::Learned => true,
+            AgreementStrategy::Selective => {
+                // Every repair moves equally with the adjustment. Its margin is monotonic against keeping the text.
+                roles_compete
+                    && lattice.paths().iter().any(|p| p.replacement.is_some())
+                    && self
+                        .rank(&lattice, &Scores::Grammar(-model::MAX_ADJUSTMENT))
+                        .permits(config.agreement_min_margin)
+                        != self
+                            .rank(&lattice, &Scores::Grammar(model::MAX_ADJUSTMENT))
+                            .permits(config.agreement_min_margin)
+            }
+            AgreementStrategy::Contextual
+            | AgreementStrategy::ContextualAlways
+            | AgreementStrategy::ContextualStructure => false,
+        };
+        let adjustment = use_model.then(|| {
+            let score = model::adjustment(doc, self.sentence, self.at, self.verb);
+            if roles_compete {
+                score
+            } else {
+                // The always-scored reference deliberately pays for every invocation.
+                std::hint::black_box(score);
+                0
+            }
+        });
+        let scores = Scores::Grammar(adjustment.unwrap_or_default());
+        let ranking = self.rank(&lattice, &scores);
+        (lattice, ranking, scores, use_model)
+    }
+}
+
+pub(crate) struct Check {
+    pub decision: Decision,
+    pub subject: Option<AgreementController>,
+    pub model_used: bool,
+}
+
+pub(crate) fn check(doc: &Document, p: &Paragraph, s: &Sentence, at: usize, config: &crate::AnalysisConfig) -> Check {
+    if config.agreement_strategy == AgreementStrategy::Incumbent {
+        return Check {
+            decision: super::observe(doc, p, s, at, config.agreement_in_quotes),
+            subject: None,
+            model_used: false,
+        };
+    }
+    let outside = Check { decision: Decision::OutsideScope, subject: None, model_used: false };
+    let Some(site) = Site::new(p, s, at) else { return outside };
+    let (_, ranking, _, model_used) = site.assess(doc, p, config);
+    let mut check = Check { decision: Decision::Abstain, subject: None, model_used };
+    match ranking.outcome(config.agreement_min_margin) {
+        AgreementOutcome::Keep => check.decision = Decision::Accepted,
+        AgreementOutcome::Repair => {
+            if let Some(path) = ranking.repair
+                && let Some(subject) = path.subject
+                && let Some(replacement) = path
+                    .replacement
+                    .and_then(|form| preserve_form(doc.text(site.target.span), lower(site.target), form))
+            {
+                check.subject = Some(subject);
+                check.decision = Decision::Repair { span: site.target.span, subject: subject.span, replacement };
+            }
+        }
+        AgreementOutcome::Abstain => {}
+    }
+    check
+}
+
+pub(crate) fn explain(
+    doc: &Document,
+    p: &Paragraph,
+    s: &Sentence,
+    at: usize,
+    config: &crate::AnalysisConfig,
+    revision: u64,
+) -> Option<AgreementExplanation> {
+    let site = Site::new(p, s, at)?;
+    let (lattice, ranking, scores, model_used) = site.assess(doc, p, config);
+    let mut outcome = ranking.outcome(config.agreement_min_margin);
+    let form = |replacement| preserve_form(doc.text(site.target.span), lower(site.target), replacement);
+    let mut readings = Vec::with_capacity(lattice.len);
+    for (index, &path) in lattice.paths().iter().enumerate() {
+        let replacement = path.replacement.and_then(form);
+        if replacement.is_none() && path.replacement.is_some() {
+            if ranking.repair == Some(path) && outcome == AgreementOutcome::Repair {
+                outcome = AgreementOutcome::Abstain;
+            }
+            continue;
+        }
+        readings.push(AgreementReading {
+            role: path.role,
+            subject: path.subject,
+            replacement,
+            score: scores.at(index, path),
+        });
+    }
+    readings.sort_by_key(|path| std::cmp::Reverse(path.score));
+    Some(AgreementExplanation {
+        revision,
+        span: site.target.span,
+        quoted: site.quoted,
+        model_used,
+        outcome,
+        margin: ranking.margin,
+        readings,
+    })
+}
+
+fn for_subjects(doc: &Document, mut prefix: &[Word], mut add: impl FnMut(super::Subject, AgreementRelation)) {
+    use AgreementRelation as Relation;
+
+    while prefix.first().is_some_and(|w| matches!(lower(w), "and" | "but" | "then" | "yet")) {
+        prefix = &prefix[1..];
+    }
+    if let Some(head) = noun_phrase(doc, prefix, true)
+        .or_else(|| extended_subject(doc, prefix))
+        .or_else(|| participial_subject(doc, prefix))
+    {
+        add(head, Relation::Subject);
+    }
+    if let Some((last, before)) = prefix.split_last()
+        && pronoun(lower(last)).is_some()
+        && noun_phrase(doc, before, false).is_some()
+        && let Some(head) = nominal(doc, std::slice::from_ref(last))
+    {
+        add(head, Relation::Relative);
+    }
+    if let Some((marker, antecedent)) = prefix.split_last()
+        && relativizer(lower(marker))
+        && lower(marker) != "whom"
+        && let Some(last) = antecedent.last()
+        && pronoun(lower(last)).is_none()
+    {
+        let mut outer = false;
+        for (i, word) in antecedent.iter().enumerate() {
+            if determiner(lower(word)) != 0
+                && let Some(head) = noun_phrase(doc, &antecedent[i..], false)
+            {
+                add(head, Relation::Relative);
+                outer |= head.head != last.span;
+            }
+        }
+        if (!outer || antecedent.iter().any(|w| preposition(lower(w))))
+            && let Some(head) = nominal(doc, std::slice::from_ref(last))
+        {
+            add(head, Relation::Relative);
+        }
+    }
+
+    let mut clause_start = 0;
+    for (i, w) in prefix.iter().enumerate().take(prefix.len().saturating_sub(1)) {
+        let tail = &prefix[i + 1..];
+        let follower = lower(&tail[0]);
+        let last = i.checked_sub(1).map(|j| lower(&prefix[j]));
+        let complete = match lower(w) {
+            "that" => {
+                (pronoun(follower).is_some() || determiner(follower) != 0 || super::title_case(doc.text(tail[0].span)))
+                    && last.is_some_and(|word| !preposition(word))
+            }
+            "because" | "although" | "if" | "when" | "while" | "unless" | "whether" => true,
+            "what" => i != 0 && (pronoun(follower).is_some() || nominal(doc, &tail[..1]).is_some()),
+            "and" | "but" => super::has_finite_clause(doc, &prefix[clause_start..i]),
+            word => {
+                pronoun(follower).is_some()
+                    && embedding_verb(word)
+                    && noun_phrase(doc, trim_adverbs(&prefix[clause_start..i]), false).is_some()
+            }
+        };
+        if complete {
+            clause_start = i + 1;
+            if let Some(head) = noun_phrase(doc, tail, true).or_else(|| extended_subject(doc, tail)) {
+                add(head, Relation::Subject);
+            }
+        } else if lower(w) == "and"
+            && let Some(head) = coordinated(doc, &prefix[clause_start..i], tail)
+        {
+            add(head, Relation::Coordinated);
+        }
+    }
+}
+
+fn participial_subject(doc: &Document, words: &[Word]) -> Option<super::Subject> {
+    for (i, suffix) in words.windows(2).enumerate().skip(1) {
+        let object = &words[i + 2..];
+        if adjunct_preposition(lower(&suffix[1]))
+            && tags(lower(&suffix[0])) & PARTICIPLE != 0
+            && (extended_subject(doc, object).is_some() || nominalized_adjective(object))
+        {
+            return noun_phrase(doc, &words[..i], false).or_else(|| extended_subject(doc, &words[..i]));
+        }
+    }
+    None
+}
+
+fn trim_adverbs(words: &[Word]) -> &[Word] {
+    let trimmed = words
+        .iter()
+        .rev()
+        .take(3)
+        .take_while(|word| {
+            let word = lower(word);
+            matches!(word, "not" | "never")
+                || determiner(word) == 0
+                    && !relativizer(word)
+                    && !adjunct_preposition(word)
+                    && tags(word) & (ADVERB | SINGULAR | PLURAL) == ADVERB
+        })
+        .count();
+    &words[..words.len() - trimmed]
+}
+
+fn extended_subject(doc: &Document, words: &[Word]) -> Option<super::Subject> {
+    let first = lower(words.first()?);
+    let nominal_groups = |words: &[Word]| -> Option<super::Subject> {
+        let mut groups = words.split(|w| adjunct_preposition(lower(w)));
+        let head = groups.next().and_then(|group| extended_nominal(doc, group))?;
+        for group in groups {
+            if extended_nominal(doc, group).is_none() && !nominalized_adjective(group) {
+                return None;
+            }
+        }
+        Some(head)
+    };
+    if adjunct_preposition(first) {
+        for (i, word) in words.iter().enumerate().skip(2) {
+            if (pronoun(lower(word)).is_some() || determiner(lower(word)) != 0)
+                && nominal_groups(&words[1..i]).is_some()
+                && let Some(head) = nominal_groups(&words[i..])
+            {
+                return Some(head);
+            }
+        }
+        None
+    } else {
+        nominal_groups(words)
+    }
+}
+
+fn nominalized_adjective(words: &[Word]) -> bool {
+    matches!(words, [det, word] if determiner(lower(det)) != 0
+        && tags(lower(word)) & (ADJECTIVE | FINITE) == ADJECTIVE)
+}
+
+fn adjunct_preposition(word: &str) -> bool {
+    preposition(word)
+        || matches!(word, "amid" | "amidst" | "across" | "against" | "among" | "during" | "through" | "throughout")
+}
+
+fn extended_nominal(doc: &Document, words: &[Word]) -> Option<super::Subject> {
+    if let Some(head) = nominal(doc, words) {
+        return Some(head);
+    }
+    let (first, tail) = words.split_first()?;
+    let det = determiner(lower(first));
+    let (head, modifiers) = if det != 0 { tail.split_last()? } else { words.split_last()? };
+    let name = lower(head);
+    let flags = tags(name);
+    if modifiers.is_empty()
+        || modifiers.len() > 5
+        || flags & (SINGULAR | PLURAL) == 0
+        || collective(name)
+        || super::title_case(doc.text(head.span))
+        || flags & FINITE != 0 && flags & USUALLY_NOUN == 0
+    {
+        return None;
+    }
+    let mut numbers = flags & if det == 0 { SINGULAR | PLURAL } else { det };
+    for (i, w) in modifiers.iter().enumerate() {
+        let word = lower(w);
+        let flags = tags(word);
+        if det != 0 && matches!(word, "many" | "several" | "few" | "fewer") {
+            numbers &= PLURAL;
+        } else if flags & (ADVERB | SINGULAR | PLURAL) == ADVERB
+            && modifiers.get(i + 1).is_some_and(|w| tags(lower(w)) & (ADJECTIVE | PARTICIPLE) != 0)
+        {
+            continue;
+        } else if (flags & (ADJECTIVE | PARTICIPLE) == 0 && !(det != 0 && word.contains('-')))
+            || pronoun(word).is_some()
+            || determiner(word) != 0
+        {
+            return None;
+        }
+    }
+    let person = match numbers {
+        SINGULAR => Person::Third,
+        PLURAL => Person::Other,
+        _ => return None,
+    };
+    Some(super::Subject { head: head.span, person: Some(person) })
+}
+
+fn nominal_continuation(doc: &Document, words: &[Word], at: usize) -> bool {
+    for i in at + 1..words.len().min(at + 7) {
+        let word = lower(&words[i]);
+        if gap(doc, &words[i - 1], &words[i]).is_none_or(|s| !s.is_empty())
+            || relativizer(word)
+            || matches!(word, "and" | "or" | "but" | "because" | "if" | "when")
+        {
+            break;
+        }
+        if Verb::aux(word).is_some()
+            || verb_requires_base(word)
+            || tags(word) & (THIRD_VERB | SINGULAR | PLURAL) == THIRD_VERB
+        {
+            return true;
+        }
+    }
+    false
+}
+
+fn proper_phrase(doc: &Document, words: &[Word], index: usize) -> bool {
+    let word = &words[index];
+    let titled = |word: &Word| super::title_case(doc.text(word.span));
+    titled(word)
+        && (words.get(index + 1).is_some_and(|next| titled(next) && gap(doc, word, next) == Some(""))
+            || index > 0 && titled(&words[index - 1]) && gap(doc, &words[index - 1], word) == Some(""))
+}
+
+fn multiple_quantity_readings(doc: &Document, sentence: &Sentence, index: usize) -> bool {
+    let words = &sentence.words;
+    if matches!(lower(&words[index]), "ton" | "tons" | "dozen" | "bunch")
+        && words.get(index + 1).is_some_and(|w| lower(w) == "of")
+    {
+        return true;
+    }
+    if matches!(lower(&words[index]), "days" | "hours" | "miles" | "minutes" | "dollars" | "years" | "weeks") {
+        let start = index.checked_sub(1).map_or(sentence.span.start, |i| words[i].span.end);
+        let gap = Span::new(start, words[index].span.start);
+        return gap.len() <= MAX_GAP && gap.slice(&doc.prose).bytes().any(|c| c.is_ascii_digit());
+    }
+    false
+}
+
+fn noun_compound(doc: &Document, words: &[Word], at: usize) -> bool {
+    words
+        .get(at + 1)
+        .is_some_and(|next| tags(lower(next)) & (SINGULAR | PLURAL) != 0 && gap(doc, &words[at], next) == Some(""))
+}
+
+fn unambiguous_object(doc: &Document, words: &[Word], at: usize) -> bool {
+    words.get(at + 1).is_some_and(|next| {
+        (determiner(lower(next)) != 0 || matches!(lower(next), "me" | "him" | "us" | "them"))
+            && gap(doc, &words[at], next) == Some("")
+    })
+}
+
+fn embedding_verb(word: &str) -> bool {
+    matches!(
+        word,
+        "say"
+            | "says"
+            | "said"
+            | "think"
+            | "thinks"
+            | "thought"
+            | "know"
+            | "knows"
+            | "knew"
+            | "believe"
+            | "believes"
+            | "believed"
+            | "hope"
+            | "hopes"
+            | "hoped"
+            | "wish"
+            | "wishes"
+            | "wished"
+    )
+}
+
+fn coordinated(doc: &Document, first: &[Word], second: &[Word]) -> Option<super::Subject> {
+    let a = lower(first.first()?);
+    let b = lower(second.first()?);
+    if !((determiner(a) != 0 && determiner(b) != 0) || a != b && pronoun(a).is_some() && pronoun(b).is_some()) {
+        return None;
+    }
+    let head = noun_phrase(doc, first, false)?;
+    noun_phrase(doc, second, false)?;
+    Some(head)
+}
+
+fn gap<'a>(doc: &'a Document, left: &Word, right: &Word) -> Option<&'a str> {
+    let span = Span::new(left.span.end, right.span.start);
+    (span.len() <= MAX_GAP).then(|| span.slice(&doc.prose).trim())
+}
+
+fn contracted_modal(word: &str) -> bool {
+    word.split_once('\'').is_some_and(|(base, tail)| pronoun(base).is_some() && matches!(tail, "ll" | "d"))
+}
+
+fn object_complement(prefix: &[Word]) -> bool {
+    let [left @ .., governor, object] = prefix else { return false };
+    !left.is_empty()
+        && matches!(lower(object), "me" | "him" | "her" | "us" | "them" | "you" | "it")
+        && matches!(
+            lower(governor),
+            "let"
+                | "lets"
+                | "make"
+                | "makes"
+                | "made"
+                | "help"
+                | "helps"
+                | "helped"
+                | "see"
+                | "sees"
+                | "saw"
+                | "hear"
+                | "hears"
+                | "heard"
+                | "watch"
+                | "watches"
+                | "watched"
+        )
+}
+
+fn existential_reading(doc: &Document, s: &Sentence, start: usize, at: usize, verb: Verb) -> Option<super::Subject> {
+    if !matches!(verb, Verb::Be | Verb::Was) {
+        return None;
+    }
+    let words = &s.words;
+    if at > 0
+        && let Some(reading) = existential(doc, words, start, at, verb)
+    {
+        return Some(reading);
+    }
+    let prefix = trim_adverbs(&words[start..at]);
+    let there = |word: &Word| lower(word) == "there";
+    let forward = prefix.split_last().is_some_and(|(last, left)| {
+        there(last) && (left.is_empty() || left.last().is_some_and(|w| embedding_verb(lower(w))))
+    });
+    let inversion = (at == start || at == start + 1 && interrogative(lower(&words[start])))
+        && words.get(at + 1).is_some_and(there)
+        && question_mark(doc, s);
+    if !forward && !inversion {
+        return None;
+    }
+    let from = at + if inversion { 2 } else { 1 };
+    existential_tail(doc, words, from)
+}
+
+fn interrupted(doc: &Document, words: &[Word], at: usize) -> Option<super::Subject> {
+    if at < 3 {
+        return None;
+    }
+    let close = gap(doc, &words[at - 1], &words[at])?;
+    if !matches!(close, "," | ")") {
+        return None;
+    }
+    let left = if gap(doc, &words[at - 2], &words[at - 1])? == "(" {
+        at - 1
+    } else {
+        left_boundary(&doc.prose, words, at - 1)?
+    };
+    if left == 0 {
+        return None;
+    }
+    let open = gap(doc, &words[left - 1], &words[left])?;
+    let start = if left == 1 { 0 } else { left_boundary(&doc.prose, words, left - 1)? };
+    if (open, close) == ("(", ")") {
+        return noun_phrase(doc, &words[start..left], true);
+    }
+    if (open, close) != (",", ",") {
+        return None;
+    }
+    let adjunct = &words[left..at];
+    let skip = match lower(&adjunct[0]) {
+        "like" | "including" => 1,
+        "along" | "together" if adjunct.get(1).is_some_and(|w| lower(w) == "with") => 2,
+        "as" if adjunct.get(1).is_some_and(|w| lower(w) == "well")
+            && adjunct.get(2).is_some_and(|w| lower(w) == "as") =>
+        {
+            3
+        }
+        _ => return None,
+    };
+    noun_phrase(doc, &adjunct[skip..], false)?;
+    noun_phrase(doc, &words[start..left], true)
+}
+
+fn inverted(doc: &Document, s: &Sentence, start: usize, at: usize, verb: Verb) -> Option<super::Subject> {
+    let words = &s.words;
+    if matches!(verb, Verb::Lexical(_))
+        || !(at == start || at == start + 1 && interrogative(lower(&words[start])))
+        || !question_mark(doc, s)
+    {
+        return None;
+    }
+    let following = &words[at + 1..];
+    let mut best: Option<super::Subject> = None;
+    for (i, word) in following.iter().take(7).enumerate() {
+        if !gap(doc, &words[at + i], word)?.is_empty() {
+            break;
+        }
+        if i == 0 {
+            continue;
+        }
+        let next = lower(word);
+        let flags = tags(next);
+        let predicate = match verb {
+            Verb::Be | Verb::Was => {
+                flags & (ADJECTIVE | PARTICIPLE) != 0
+                    || determiner(next) != 0
+                    || preposition(next)
+                    || matches!(next, "here" | "there" | "okay")
+            }
+            Verb::Do => flags & (FINITE | THIRD_VERB) == FINITE || matches!(next, "do" | "have"),
+            Verb::Have => flags & PARTICIPLE != 0 || next == "been",
+            Verb::Lexical(_) => false,
+        };
+        if predicate && let Some(head) = noun_phrase(doc, &following[..i], false) {
+            if best.is_some_and(|other| other.person != head.person) {
+                return None;
+            }
+            best = Some(head);
+        }
+    }
+    best
+}
+
+fn interrogative(word: &str) -> bool {
+    matches!(word, "why" | "how" | "when" | "where")
+}
+
+fn question_mark(doc: &Document, sentence: &Sentence) -> bool {
+    sentence.span.slice(&doc.prose).trim_end_matches(['"', '\'', '”', '’', '»']).ends_with('?')
+}
+
+fn hypothetical(prefix: &[Word]) -> bool {
+    prefix.iter().any(|w| matches!(lower(w), "if" | "wish" | "wishes" | "wished" | "suppose"))
+}
+
+fn imperative_object(doc: &Document, words: &[Word], first: usize, at: usize) -> bool {
+    if at <= first || at - first > 6 || tags(lower(&words[first])) & (FINITE | THIRD_VERB) != FINITE {
+        return false;
+    }
+    let object_end = at + 1;
+    let next = words.get(object_end);
+    let valid_end = next.is_none_or(|next| {
+        gap(doc, &words[at], next).is_some_and(|s| s.starts_with([',', '.', '!', '?', ';']))
+            || preposition(lower(next))
+            || tags(lower(next)) & ADVERB != 0
+    });
+    valid_end && nominal(doc, &words[first + 1..object_end]).is_some()
+}
+
+fn loose_lexical_slot(doc: &Document, words: &[Word], start: usize, at: usize, head: super::Subject) -> bool {
+    let Some(next) = words.get(at + 1) else { return false };
+    let object = matches!(lower(next), "me" | "us" | "him" | "her" | "them" | "it")
+        || pronoun(lower(&words[start])).is_some() && determiner(lower(next)) != 0;
+    object
+        && head.person.is_some()
+        && (pronoun(lower(&words[start])).is_some() || determiner(lower(&words[start])) != 0)
+        && gap(doc, &words[at], next) == Some("")
+        && !competing_nominal(doc, words, start, at)
+}
+
+#[cfg(test)]
+pub(super) fn model_verb(word: &str) -> Option<Verb> {
+    Verb::aux(word).or_else(|| {
+        let (_, _, alternate) = entry(word)?;
+        (!alternate.is_empty()).then_some(Verb::Lexical(alternate))
+    })
+}

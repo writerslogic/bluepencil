@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Rebuild crates/bluepencil-core/data/english_frequency.tsv from the Google Books
+"""Rebuild ./data/english_frequency.tsv from the Google Books
 Ngram Viewer 1-gram English dataset (version 20120701).
 
 Source: https://books.google.com/ngrams/info -- "Ngram Viewer graphs and data may
@@ -46,7 +46,7 @@ def shard_counts(shard: str) -> Counter:
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--top", type=int, default=15000)
-    parser.add_argument("--out", default="crates/bluepencil-core/data/english_frequency.tsv")
+    parser.add_argument("--out", default="./data/english_frequency.tsv")
     parser.add_argument("--shards", default=",".join(SHARDS), help="comma-separated shard letters/digits to process")
     args = parser.parse_args()
 

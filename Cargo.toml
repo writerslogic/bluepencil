@@ -1,42 +1,191 @@
+[package]
+name = "bluepencil"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+authors.workspace = true
+description = "Mechanical prose analysis for WritersLogic applications and writers"
+readme = "README.md"
+include = ["/src/**", "/data/**", "/build.rs", "/Cargo.toml", "/README.md", "/LICENSE*"]
+autotests = false
+default-run = "bluepencil"
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "bluepencil"
+path = "src/cli/main.rs"
+required-features = ["cli"]
+
+[[bin]]
+name = "bluepencil-lsp"
+path = "src/lsp/main.rs"
+required-features = ["lsp"]
+
+[features]
+default = ["cli"]
+cli = ["imports", "graph", "dep:clap", "dep:clap_complete", "dep:glob", "dep:serde_json", "dep:toml", "dep:rtf-to-html", "dep:tempfile"]
+imports = ["dep:anyhow", "dep:quick-xml", "dep:zip"]
+graph = ["dep:narrative-graph"]
+graph-serde = ["graph", "narrative-graph/serde"]
+explain = ["cli", "dep:ureq", "dep:url"]
+lsp = ["graph", "dep:tokio", "dep:tower-lsp"]
+
 [workspace]
 resolver = "2"
-members = ["crates/bluepencil", "crates/bluepencil-core", "crates/bluepencil-lsp", "crates/bluepencil-node", "crates/bluepencil-web"]
-exclude = ["xtask", "fuzz"]
+members = [".", "crates/bluepencil-node", "crates/bluepencil-web"]
+exclude = ["fuzz"]
 
 [workspace.package]
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
-rust-version = "1.88"
+rust-version = "1.89"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/writerslogic/bluepencil"
 homepage = "https://github.com/writerslogic/bluepencil"
 authors = ["David Condrey"]
 
 [workspace.dependencies]
-bluepencil-core = { path = "crates/bluepencil-core", version = "0.2.0" }
-anyhow = "1"
-clap = { version = "4", features = ["derive", "wrap_help"] }
-clap_complete = "4"
-glob = "0.3"
-quick-xml = "0.42"
-schemars = "1.2"
+bluepencil = { path = ".", version = "0.3.0", default-features = false }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
+
+[dependencies]
+serde.workspace = true
+schemars = "1.2"
 similar = "3.2"
-tokio = "1"
-toml = "1.1"
-tower-lsp = "0.20"
 unicode-segmentation = "1"
-ureq = { version = "3", features = ["json"] }
-url = "2"
-zip = { version = "9.1", default-features = false, features = ["deflate"] }
+narrative-graph = { version = "0.3.1", default-features = false, optional = true }
+anyhow = { version = "1", optional = true }
+quick-xml = { version = "0.42", optional = true }
+zip = { version = "9.1", default-features = false, features = ["deflate"], optional = true }
+clap = { version = "4", features = ["derive", "wrap_help"], optional = true }
+clap_complete = { version = "4", optional = true }
+glob = { version = "0.3", optional = true }
+serde_json = { workspace = true, optional = true }
+toml = { version = "1.1", optional = true }
+rtf-to-html = { version = "0.1", optional = true }
+tempfile = { version = "3", optional = true }
+ureq = { version = "3", features = ["json"], optional = true }
+url = { version = "2", optional = true }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "io-std"], optional = true }
+tower-lsp = { version = "0.20", optional = true }
+
+[dev-dependencies]
+serde_json.workspace = true
+toml = "1.1"
 
 [profile.release]
 lto = "thin"
 codegen-units = 1
 strip = true
 
-# The profile that 'dist' will build with
 [profile.dist]
 inherits = "release"
-lto = "thin"
+
+[[test]]
+name = "chat_providers"
+path = "tests/chat_providers.rs"
+required-features = ["explain"]
+
+[[test]]
+name = "check_since"
+path = "tests/check_since.rs"
+required-features = ["cli"]
+
+[[test]]
+name = "cli"
+path = "tests/cli.rs"
+required-features = ["cli"]
+
+[[test]]
+name = "continuity"
+path = "tests/continuity.rs"
+required-features = ["cli"]
+
+[[test]]
+name = "diff"
+path = "tests/diff.rs"
+
+[[test]]
+name = "docx"
+path = "tests/docx.rs"
+required-features = ["cli"]
+
+[[test]]
+name = "explain"
+path = "tests/explain.rs"
+required-features = ["explain"]
+
+[[test]]
+name = "init"
+path = "tests/init.rs"
+required-features = ["cli"]
+
+[[test]]
+name = "native_imports"
+path = "tests/native_imports.rs"
+required-features = ["cli"]
+
+[[test]]
+name = "overuse"
+path = "tests/overuse.rs"
+
+[[test]]
+name = "passive"
+path = "tests/passive.rs"
+
+[[test]]
+name = "progress"
+path = "tests/progress.rs"
+required-features = ["cli"]
+
+[[test]]
+name = "repeats"
+path = "tests/repeats.rs"
+
+[[test]]
+name = "report_cache"
+path = "tests/report_cache.rs"
+required-features = ["cli"]
+
+[[test]]
+name = "report_revisions"
+path = "tests/report_revisions.rs"
+required-features = ["cli"]
+
+[[test]]
+name = "report_trend"
+path = "tests/report_trend.rs"
+required-features = ["cli"]
+
+[[test]]
+name = "schema"
+path = "tests/schema.rs"
+required-features = ["cli"]
+
+[[test]]
+name = "sentence"
+path = "tests/sentence.rs"
+
+[[test]]
+name = "tokenize"
+path = "tests/tokenize.rs"
+
+[[test]]
+name = "version_sync"
+path = "tests/version_sync.rs"
+required-features = ["cli"]
+
+[[test]]
+name = "graph_evidence"
+path = "tests/graph_evidence.rs"
+required-features = ["graph"]
+
+[[test]]
+name = "incremental"
+path = "tests/incremental.rs"

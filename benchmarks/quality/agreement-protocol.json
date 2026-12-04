@@ -1,0 +1,45 @@
+{
+  "scope": "English finite subject–verb agreement in prose. Single-span detection, exact replacement, and all-edit correction are scored separately.",
+  "learner": {
+    "development": ["FCE v2.1 dev", "W&I+LOCNESS v2.1 ABCN dev"],
+    "confirmation": "FCE v2.1 test, all sentences",
+    "archive_sha256": "c574c1cdba6d3ab5a87280f180133cdcf0609848f5dc87cfa2c3f4b0c07ec67e",
+    "test_m2_sha256": "085ac316aaa2751738fd59208d4404cadd190bc369ac5915fe988c4b6641dd9b",
+    "target": "ERRANT R:VERB:SVA, with adjacent/long-distance and auxiliary/lexical results reported where identifiable. All other gold edits remain in the all-edit denominator."
+  },
+  "syntax": {
+    "revision": "3e56b06fcabca9b30822fc66435fca6b1aa40bb1",
+    "families": ["regular_plural_subject_verb_agreement_1", "regular_plural_subject_verb_agreement_2", "irregular_plural_subject_verb_agreement_1", "irregular_plural_subject_verb_agreement_2", "distractor_agreement_relational_noun", "distractor_agreement_relative_clause"],
+    "development": "First 100 records in each upstream file",
+    "confirmation": "Records 100–999 in each upstream file, paired by original row number"
+  },
+  "follow_up": {
+    "purpose": "Independent replication after the initial confirmation exposed unsafe imperative and noun-compound repairs.",
+    "dataset": "CoNLL-2014 official test Release 3.2, noalt combined M2, all 1312 sentences. Score annotator 0 and annotator 1 as separate references.",
+    "archive_sha256": "d45784ef928b47521d2fb30f4fa24e59d316357f1567eae922ce02560ba6cf04",
+    "m2_sha256": "07771f4653844f2732e1d93a5711181995ff2ae0828016a276ad1e7335c96085",
+    "primary_target": "Official SVA; other edit types are retained in the all-edit denominator. Cluster by original document ID. Treatments on the initial confirmation material are retrospective."
+  },
+  "fiction": {
+    "commit_lock_sha256": "7d971aa04035ba7e8dd549dc377edd3d806a3181d422a850b7e4cf05aabb5008",
+    "book_lock_sha256": "34d5b5729145d65e8017e2062ed7e0d3625cdde71cc451876c8c749fdf1c9a71",
+    "reference": "Standard Ebooks' independently made transcription repairs and published post-repair readings",
+    "selection": "GitHub commit search org:standardebooks \"transcription errors\" committer-date:2025-01-01..2025-12-31, ascending committer date. Retain any aligned body paragraph with a single finite auxiliary agreement replacement. Keep source and post-repair reading together. Exclude paratext and non-fiction works. The broader candidate extractor returned four noun-number changes that share verb spellings. These are recorded as a labeling correction, not agreement positives.",
+    "split": "SHA-256 of the lowercase canonical Standard Ebooks repository author slug (before the first underscore). First byte below 64 is development, all others are confirmation. Keep all works by an author together. Do not tune on unadjudicated published prose.",
+    "controls": "Post-repair readings plus published passages separate from the repair pairs. Record any alert requiring additional human judgment as unadjudicated."
+  },
+  "learner_stories": {
+    "dataset": "B and C official training records in Write & Improve v2.1, held out from BluePencil development. Entire texts and independently provided corrections.",
+    "archive_sha256": "d5cbf68cda3da0c3af69dd672614d07287bfe996b87da0c75051d5349d76c666",
+    "manifest_sha256": "1cef86e189a4086ecd631eb6a8562be67167cb5e96253a1251c4d4fe3fb97af2",
+    "selection": "Screen the shortlist using only openings and work IDs. Exclude reviews, essays, profile descriptions, and stories by writers in W&I development. Keep one work per writer. Shared prompts may leave residual correlations."
+  },
+  "comparison": {
+    "harper": "3.3.0 default US rules",
+    "languagetool": "2026-12-01 standalone open snapshot, en-US defaults, no external n-grams",
+    "open_tagger": "kotoshu/grammar-en-cc at 39459823b2353715a30e2a2ed660e64c79e1535b, single model, default iterative decoding",
+    "fiction_tagger": "deepquillapp/gector-grammar at 2232e0ef109dd12e11e2c74b565b7318e36379e4, single model, default threshold",
+    "fluency_and_ensembles": "Published context only. No pooled scores with this minimal-edit single-system experiment.",
+    "uncertainty": "Paired cluster bootstrap, resampling documents/authors or BLiMP pairs, seed 20261201. At shared attainable recall, interpolate by uniform thinning of accepted predictions and report the base operating points as well. Zero common recall is undefined."
+  }
+}

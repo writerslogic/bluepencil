@@ -1,0 +1,24 @@
+{
+  "previous_manifest_sha256": "b25ec388fc20389adb9aef6c406992afa595537b0f21f472c061acbe8c95afc9",
+  "incumbent_binary_sha256": "7d3596eb418118c8d26091a181c2f5e077ac59f1d22fe3acf666f71ddb46a4be",
+  "candidate_binary_sha256": "95fb69700ec0ff8df53b6a57ec90a45fa8a5524b61b84f1d71a6518a1c80f79f",
+  "files": {
+    "benchmarks/quality/agreement-story-lock.tsv": "1cef86e189a4086ecd631eb6a8562be67167cb5e96253a1251c4d4fe3fb97af2",
+    "benchmarks/quality/agreement_eval.py": "e908b07e935c02890620047c9315d5fd1a438bc89ae4c46a53cb46bbfcdadd53",
+    "benchmarks/quality/agreement_story.py": "3a2271db18a185e6f2ab00ba90c12d122a60dc91489cc0d9cc71f9af568ddb9a",
+    "benchmarks/quality/minimal_repair/evaluate.py": "17df5331639db88c2bdcbfea63c4c1bfed5aa979e2fabee03c46015eb713c15f",
+    "benchmarks/quality/minimal_repair/pairs.json": "4869c608848d6f42618c0f0708a0150f067636ddf824d42079c30b1469491b58",
+    "benchmarks/quality/minimal_repair/protocol.json": "ffa5644a77c86f561d26caaba2bbfd88644e050f5662d5da7844bdb83155a37a",
+    "benchmarks/quality/minimal_repair/replicate.py": "81143a4bd4e5ec2d680afd574f507119e9750bd3593a081e4818192b940c75eb",
+    "benchmarks/quality/minimal_repair/replication-protocol.json": "157616517dbbe815dee5bcaf4a36fdd9ff1a7a4856884d9251a4c40108fb4995",
+    "benchmarks/quality/minimal_repair/train.py": "7fcb3121a1ac28d0feb2e07d1677d1d5555d41710577ec809b452de532a0e742",
+    "benchmarks/quality/minimal_repair/treebank.py": "f79117f215d8f4ca8ec877e83dfefb3015939367947cd2d99505b1180b11545e",
+    "benchmarks/quality/minimal_repair/whole-protocol.json": "71aa0892e61bd13de62c20f4714ebe8c7e59832730dd5e36eb2e34ad2dfc2853",
+    "benchmarks/quality/minimal_repair/whole_documents.py": "84fce816897a94a923e06094c78bfc0c108beaff493a2dbf3eb719552ec19a6c",
+    "data/agreement_lexicon.rs": "d3585df23550128033d473c2e5cf05fc74f4b7026a28b51318415e39bf9e1d15",
+    "data/agreement_role_weights.bin": "f497e6904354e97a97f317cdc327c5e89bb355e6786d7e402e41a70f92a5424c",
+    "src/analysis/agreement.rs": "e5cc71ccfd9c08bb4fb46339538178540c43b07f5e2e662ef29c3967dda4d53e",
+    "src/analysis/agreement/lattice.rs": "571cf365c5b75144edc8668b9a8ac7d1656471dbf4dbb223e9b3aaedc32b9b18",
+    "src/analysis/agreement/model.rs": "4027d627d2fe58c70acdd0051e7e6f857bb5585ecf81b4325699c5ae0271f444"
+  }
+}

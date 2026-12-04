@@ -1,0 +1,179 @@
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::sync::Arc;
+
+use schemars::JsonSchema;
+use serde::Serialize;
+
+use crate::document::Document;
+use crate::lexicon::{Lexicons, WordSet};
+use crate::span::Span;
+
+#[derive(Debug, Clone, Serialize, JsonSchema)]
+pub struct Echo {
+    pub word: String,
+    pub first: Span,
+    pub second: Span,
+    pub distance: usize,
+}
+
+/// Words that are always capitalized except at the start of a sentence (names, places).
+pub fn proper_nouns(doc: &Document) -> HashSet<&str> {
+    #[cfg(feature = "graph")]
+    {
+        doc.names.iter().map(String::as_str).collect()
+    }
+    #[cfg(not(feature = "graph"))]
+    {
+        let _ = doc;
+        HashSet::new()
+    }
+}
+
+/// A content word reappearing within `window` words of its previous use.
+pub fn echoes(
+    doc: &Document,
+    lex: &Lexicons,
+    window: usize,
+    min_length: usize,
+    ignore: &WordSet,
+    include_names: bool,
+) -> Vec<Echo> {
+    let mut state = EchoWindow::new(window, min_length, include_names);
+    doc.paragraphs
+        .iter()
+        .flat_map(|p| {
+            p.sentences
+                .iter()
+                .enumerate()
+                .flat_map(move |(sentence, s)| (0..s.words.len()).map(move |word| (p, sentence, word)))
+        })
+        .filter_map(|(p, sentence, word)| state.observe(doc, lex, ignore, p, sentence, word))
+        .collect()
+}
+
+struct Occurrence {
+    position: usize,
+    span: Span,
+    section: Option<usize>,
+    opening: Opening,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Opening {
+    Ordinary,
+    Quoted,
+    Parallel,
+}
+
+/// Exact recent occurrences, shared by the streaming and stateless entry points.
+pub(crate) struct EchoWindow {
+    last: HashMap<Arc<String>, Occurrence>,
+    recent: VecDeque<(usize, Arc<String>)>,
+    position: usize,
+    window: usize,
+    min_length: usize,
+    include_names: bool,
+}
+
+impl EchoWindow {
+    pub(crate) fn new(window: usize, min_length: usize, include_names: bool) -> Self {
+        Self { last: HashMap::new(), recent: VecDeque::new(), position: 0, window, min_length, include_names }
+    }
+
+    pub(crate) fn observe(
+        &mut self,
+        doc: &Document,
+        lex: &Lexicons,
+        ignore: &WordSet,
+        paragraph: &crate::Paragraph,
+        sentence: usize,
+        index: usize,
+    ) -> Option<Echo> {
+        let word = &paragraph.sentences[sentence].words[index];
+        let position = self.position;
+        self.position += 1;
+        if let Some((at, key)) = self.recent.front()
+            && position - at > self.window
+        {
+            if self.last.get(key).is_some_and(|latest| latest.position == *at) {
+                self.last.remove(key);
+            }
+            self.recent.pop_front();
+        }
+        if word.lower.len() < self.min_length
+            || word.lower.chars().take(self.min_length).count() < self.min_length
+            || lex.stopwords.contains(&word.lower)
+            || ignore.contains(&word.lower)
+        {
+            return None;
+        }
+        #[cfg(feature = "graph")]
+        if !self.include_names && doc.names.contains(word.lower.as_str()) {
+            return None;
+        }
+        #[cfg(not(feature = "graph"))]
+        let _ = self.include_names;
+
+        let key = doc.stem_identity(word);
+        self.recent.push_back((position, key.clone()));
+        let opening = opening(doc, paragraph, sentence, index);
+        let previous = self
+            .last
+            .insert(key.clone(), Occurrence { position, span: word.span, section: paragraph.section, opening })?;
+        let distance = position - previous.position;
+        if previous.section != paragraph.section
+            || (opening == Opening::Parallel && previous.opening == Opening::Parallel)
+            || (opening == Opening::Quoted && previous.opening == Opening::Quoted && distance <= 8)
+            || (distance == 1 && intentional_pause(doc, previous.span, word.span))
+        {
+            return None;
+        }
+        Some(Echo { word: key.as_str().to_owned(), first: previous.span, second: word.span, distance })
+    }
+
+    pub(crate) fn retained_bytes(&self) -> usize {
+        self.last.capacity() * (std::mem::size_of::<(Arc<String>, Occurrence)>() + 1)
+            + self.recent.capacity() * std::mem::size_of::<(usize, Arc<String>)>()
+    }
+}
+
+fn opening(doc: &Document, paragraph: &crate::Paragraph, sentence: usize, index: usize) -> Opening {
+    if index >= 2 {
+        return Opening::Ordinary;
+    }
+    let s = &paragraph.sentences[sentence];
+    if index == 0 && s.words[0].span.start - s.span.start <= 64 {
+        let prefix = &doc.prose[s.span.start..s.words[0].span.start];
+        if prefix.trim_end().ends_with(['"', '“', '«', '‘']) {
+            return Opening::Quoted;
+        }
+    }
+    if parallel_opening(paragraph, sentence) {
+        return Opening::Parallel;
+    }
+    Opening::Ordinary
+}
+
+pub(crate) fn parallel_opening(paragraph: &crate::Paragraph, sentence: usize) -> bool {
+    let words = &paragraph.sentences[sentence].words;
+    if words.len() < 3 {
+        return false;
+    }
+    let parallel = |candidate: usize| {
+        let other = &paragraph.sentences[candidate].words;
+        other.len() >= 3
+            && Arc::ptr_eq(&other[0].lower, &words[0].lower)
+            && Arc::ptr_eq(&other[1].lower, &words[1].lower)
+            && !Arc::ptr_eq(&other[2].lower, &words[2].lower)
+    };
+    let start = sentence.saturating_sub(2);
+    let end = (sentence + 3).min(paragraph.sentences.len());
+    (start..end).filter(|&i| i != sentence && parallel(i)).take(2).count() == 2
+}
+
+fn intentional_pause(doc: &Document, first: Span, second: Span) -> bool {
+    let gap = &doc.prose[first.end..second.start];
+    gap.len() <= 12
+        && matches!(gap.trim(), "," | "—" | "–" | "..." | "…")
+        && doc.text(first).eq_ignore_ascii_case(doc.text(second))
+}

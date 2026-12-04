@@ -1,68 +1,15 @@
-# Contributing
+# Contributing and releasing
 
-Thanks for helping make bluepencil better.
+Use stable Rust with rustfmt and Clippy. `cargo fmt --all --check`, `cargo test --all-targets --features explain,lsp`, and `cargo clippy --all-targets --features explain,lsp -- -D warnings` cover the engine, CLI, and LSP. Check `cargo check --no-default-features` separately. Build the private Node and WASM adapters to verify consumer contracts; they are never crates.io publications.
 
-## Setup
+Keep changes focused on mechanical prose analysis. Add regression cases for behavior changes, including Unicode offsets. Preserve lexicon provenance and browser asset licenses. Do not commit private manuscripts, caches, generated binaries, or internal reports.
 
-Install Rust (the toolchain is pinned in `rust-toolchain.toml`) and optionally [just](https://github.com/casey/just).
+## Release
 
-```sh
-just check    # fmt, clippy, tests
-just demo     # run the report on the sample novel
-```
+The workspace version is authoritative; npm and VS Code versions must match it. This consolidation is 0.3.0 because crate names, features, extraction behavior, and developmental commands change. `tests/version_sync.rs` enforces synchronization.
 
-## Layout
+Only an explicitly pushed version tag starts publication. Ordinary pushes run CI. Release Node builds all five declared targets, assembles one allowlisted tarball, installs that exact artifact on every supported target, records SHA-256, and publishes that same file using npm trusted publishing and provenance. Configure trusted publishing for `release-node.yml`; registry acceptance/ownership of `bluepencil` must be verified by the maintainer before creating the tag. A 404 does not prove permission to publish a name. The previous README records npm rejecting this name as too similar to an unrelated package; registry support may be required. Never claim unrelated names.
 
-- `crates/bluepencil-core` holds parsing, tokenizing, sentence splitting, statistics, and every analysis. It has no I/O.
-- `crates/bluepencil` is the CLI: argument parsing, config, file loading, and output.
-- `crates/bluepencil-core/data` holds the bundled word lists, embedded at compile time.
-- `crates/bluepencil/templates` holds the `init` templates. The genre presets are mirrored in `examples/<genre>/bluepencil.toml`; a test keeps the two identical.
+The Rust release publishes only the root `bluepencil` package through crates.io trusted publishing after tests. Private adapters are build artifacts. GitHub releases, CLI installers, Homebrew, VS Code, and the playground retain their respective workflows.
 
-## Adding a command
-
-1. Put the analysis in `crates/bluepencil-core/src/analysis/` and return plain data or `Finding`s with spans.
-2. Add the subcommand to `cli.rs` and a module in `crates/bluepencil/src/commands/`.
-3. Support `--json`.
-4. Add a page under `docs/src/commands/` and a row to the README table.
-
-## Tests
-
-Add tests for logic that is genuinely tricky, such as tokenizing and sentence boundaries. Keep them focused.
-
-## Browser writing desk
-
-The browser uses the Rust WebAssembly engine and a bundled CodeMirror editor. The build versions the stylesheet, application, worker, and engine assets together so cached files cannot mix incompatible builds. Install the browser dependencies before building the site, then run its integration checks:
-
-```sh
-npm --prefix docs/playground ci
-bash scripts/build-pages.sh
-cd docs/playground
-npx playwright install chromium
-npm test
-```
-
-The checks serve the built site locally and exercise large documents, inline highlights, scrolling, charts, cancellation, editing, and import errors. To check WebKit as well, run `npx playwright install webkit` and `BLUEPENCIL_BROWSER=webkit npm test` from `docs/playground`. Rust rule and chart-value regression tests run with `cargo test -p bluepencil-web -p bluepencil-core` from the repository root.
-
-## Fuzzing
-
-The parsers (`crates/bluepencil-core/src/parse/`) handle arbitrary user files, so they're
-fuzzed with `cargo-fuzz`:
-
-```sh
-cargo install cargo-fuzz
-cargo +nightly fuzz run parse
-```
-
-## Word lists
-
-Suggestions for the bundled lists are welcome. One entry per line, lowercase, and please keep additions widely applicable rather than genre-specific.
-
-`data/english_frequency.tsv` (the baseline `overused` compares against) is generated,
-not hand-curated: it's the top words by total occurrence in the Google Books Ngram
-Viewer 1-gram English dataset (2012-07-01), freely usable per
-[Google's own terms](https://books.google.com/ngrams/info) (no share-alike, attribution
-appreciated but not required). Regenerate with:
-
-```sh
-uv run python scripts/build_english_frequency.py
-```
+After the canonical crate is published and installed successfully, migrate Narrative Lens from `bluepencil-core = "0.2"` to `bluepencil = { version = "0.3", default-features = false }`. StoryLogic's pinned `bluepencil-core` dependency also needs migration. Enable `graph` for cast and other Graph-backed commands. Check both downstream lockfiles and rerun their integration checks before considering any crate yank. Deprecate npm `bluepencil-node` and its five platform packages after verifying consumer migration to the canonical npm package. Keep existing artifacts available for consumers with pinned versions.

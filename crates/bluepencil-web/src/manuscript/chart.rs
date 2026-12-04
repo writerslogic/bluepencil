@@ -1,7 +1,9 @@
 use std::collections::HashSet;
 use std::ops::Range;
 
-use bluepencil_core::{Document, Finding, Span};
+#[cfg(test)]
+use bluepencil::Finding;
+use bluepencil::{Document, Span};
 use serde::Serialize;
 
 use super::SourceIndex;
@@ -70,7 +72,13 @@ pub(super) struct ChartData {
 }
 
 impl ChartData {
+    #[cfg(test)]
     pub(super) fn new(doc: &Document, findings: &[Finding]) -> Self {
+        let starts: Vec<_> = findings.iter().map(|finding| finding.span.start).collect();
+        Self::from_finding_starts(doc, &starts)
+    }
+
+    pub(super) fn from_finding_starts(doc: &Document, findings: &[usize]) -> Self {
         let headings = chapter_headings(doc);
         let mut sentences = Vec::new();
         let mut first_word = 1;
@@ -83,8 +91,8 @@ impl ChartData {
                 let heading = headings.partition_point(|(_, span)| span.end < sentence.span.end);
                 let is_heading = headings.get(heading).is_some_and(|(_, span)| span.contains(sentence.span));
                 if words > 0 && !is_heading {
-                    let first = findings.partition_point(|finding| finding.span.start < sentence.span.start);
-                    let last = findings.partition_point(|finding| finding.span.start < sentence.span.end);
+                    let first = findings.partition_point(|&start| start < sentence.span.start);
+                    let last = findings.partition_point(|&start| start < sentence.span.end);
                     sentences.push(MetricSentence {
                         span: sentence.span,
                         words,
