@@ -12,7 +12,7 @@ import {
   type StyleReport,
   type Echo,
   type Report,
-} from '../index.js';
+} from 'bluepencil';
 
 const style: StyleReport = checkStyle('Example.', { format: 'plain', tics: ['example'] });
 const rule: string = style.findings[0]?.rule ?? '';
@@ -28,13 +28,18 @@ const full: Report = report('Example.');
 const grade: number = full.readability.fleschKincaidGrade;
 void [rule, line, count, variation, ratio, sections, starters, grade];
 
-import { AnalysisSession, type AnalysisDelta, type AnalysisSnapshot } from '../index.js';
+import { AnalysisSession, type AnalysisDelta, type AnalysisSnapshot } from 'bluepencil';
 async function retainedSessionContract(): Promise<AnalysisSnapshot> {
   const session = new AnalysisSession('Example.', 'plain', { diagnostics: ['adverbs'], depth: 'local' });
   session.on('delta', (delta: AnalysisDelta) => { void delta.work.retokenized_words; });
   await session.ready;
   await session.replace(0, 0, 'Quietly. ');
   const result: AnalysisSnapshot = await session.currentFindings();
+  const target = result.findings[0];
+  if (target?.replacement) {
+    const interpretation = await session.explainAgreement(result.revision, target.finding.span.start);
+    if (interpretation?.outcome === 'repair') await session.applyAgreement(result.revision, target.id);
+  }
   await session.close();
   return result;
 }

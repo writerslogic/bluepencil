@@ -1,0 +1,26 @@
+{
+  "scope": "Additional prospective test after revising the overly broad noun ambiguity guard. Retain verified corrections and safety against broken source grammar in complete unseen documents.",
+  "inputs": {
+    "wi-locness.tar.gz": "d5cbf68cda3da0c3af69dd672614d07287bfe996b87da0c75051d5349d76c666",
+    "gum-test.conllu": "617aaf9a0e537c481cfc7604103c12d3a6e215f3188e7e2da90257a5449681dd"
+  },
+  "sources": {
+    "wi-locness.tar.gz": "https://www.cl.cam.ac.uk/research/nl/bea2019st/data/wi+locness_v2.1.bea19.tar.gz",
+    "gum-test.conllu": "https://raw.githubusercontent.com/UniversalDependencies/UD_English-GUM/d650dac3b46abb373c98f23c8568e1044024b992/en_gum-ud-train.conllu"
+  },
+  "assessment": {
+    "positive_corpus": "Cambridge Write & Improve v2.1 CEFR A official training partition, held out from this project's implementation, training and evaluation. Analyse complete raw JSON manuscripts with the original punctuation. Exclude authors in ABC dev or the prior B/C story lock. Keep one document per remaining writer, ranked by SHA-256 of 20261201 and the work ID. No text-based selection.",
+    "controls": "GUM official train documents, held out from implementation and role training. Take the first 12 documents within each prespecified genre ordered by SHA-256 of 20261201 and document ID.",
+    "annotation_rule": "The released author's prose and human edit, with ERRANT R:VERB:SVA type. Project token labels onto complete raw documents using exact normalized alignment and canonical original spans. Report reference mismatches apart from independent GUM syntax-verified harm. Preserve independent writer/document groups in uncertainty estimates."
+  },
+  "gum_genres": ["academic", "bio", "essay", "fiction", "letter", "news", "voyage", "whow"],
+  "gum_documents_per_genre": 12,
+  "margins": [1, 3, 5, 6, 7, 8, 9, 10, 12, 16, 32],
+  "operating_margin": 6,
+  "bootstrap_replicates": 2000,
+  "release_criteria": {
+    "accuracy": "At margin 6 preserve or increase exact W&I matches and either gain at least three with no increase in W&I reference mismatches or reduce W&I reference mismatches by at least 20% and three reports. No increase in GUM syntax-verified harm. Report individual lost and gained exact matches.",
+    "model": "All threshold actions must equal always using the learner, saving at least 70% of calls. Prefer gating over lattice only with at least one extra human-edited repair or one fewer verified harm without losing exact repairs.",
+    "runtime": "Preserve the previously frozen latency, correctness and memory accounting requirements. Leave the incumbent default if neither method passes."
+  }
+}

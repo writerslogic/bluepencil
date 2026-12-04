@@ -2,8 +2,8 @@ use schemars::JsonSchema;
 use serde::Serialize;
 
 use super::Finding;
-use crate::document::{Document, Sentence};
-use crate::span::Span;
+use super::drift::{DriftStream, Signal};
+use crate::document::Document;
 
 const PAST_AUX: &[&str] = &["was", "were", "had", "did"];
 const PRESENT_AUX: &[&str] = &["is", "are", "am", "does", "has", "have"];
@@ -23,57 +23,23 @@ pub struct TenseResult {
     pub findings: Vec<Finding>,
 }
 
-/// Classifies a sentence's narration (dialogue excluded, since a character can speak in any
-/// tense without the narration drifting) as `Past`, `Present`, or unclassified when neither
-/// signal is present or the two tie. Past is signaled by a past-tense auxiliary or a regular
-/// `-ed` inflection; present by a present-tense auxiliary. There's no POS tagger, so a
-/// present-tense main verb without an auxiliary ("she walks") is invisible to this heuristic,
-/// the same asymmetry every auxiliary-based tense heuristic has.
-fn classify(doc: &Document, sentence: &Sentence) -> Option<Tense> {
-    let mut past = 0u32;
-    let mut present = 0u32;
-    for w in &sentence.words {
-        if doc.in_dialogue(w.span) {
-            continue;
-        }
-        if PAST_AUX.contains(&w.lower.as_str()) || (w.lower.len() > 3 && w.lower.ends_with("ed")) {
-            past += 1;
-        } else if PRESENT_AUX.contains(&w.lower.as_str()) {
-            present += 1;
-        }
-    }
-    match past.cmp(&present) {
-        std::cmp::Ordering::Greater => Some(Tense::Past),
-        std::cmp::Ordering::Less => Some(Tense::Present),
-        std::cmp::Ordering::Equal => None,
+pub(crate) fn signal(word: &str) -> Option<usize> {
+    if PAST_AUX.contains(&word) || (word.len() > 3 && word.ends_with("ed")) {
+        Some(0)
+    } else if PRESENT_AUX.contains(&word) {
+        Some(1)
+    } else {
+        None
     }
 }
 
-/// Runs of at least `run` consecutive classified sentences that use the tense the document
-/// doesn't predominantly use.
+/// Runs of classified narration sentences that differ from the dominant tense.
 pub fn tense(doc: &Document, run: usize) -> TenseResult {
-    let classified: Vec<(Tense, Span)> =
-        doc.sentences().filter_map(|s| classify(doc, s).map(|t| (t, s.span))).collect();
-
-    let past_sentences = classified.iter().filter(|(t, _)| *t == Tense::Past).count();
-    let present_sentences = classified.len() - past_sentences;
-    let dominant = if present_sentences > past_sentences { Tense::Present } else { Tense::Past };
-
+    let mut scan = DriftStream::new(Signal::Tense, run, 0, 0);
     let mut findings = Vec::new();
-    let mut i = 0;
-    while i < classified.len() {
-        let j = i + classified[i..].iter().take_while(|(t, _)| *t != dominant).count();
-        if j - i >= run && classified[i].0 != dominant {
-            let other = classified[i].0;
-            findings.push(Finding {
-                rule: "tense-drift",
-                message: format!("{} sentences drift into {other:?} tense", j - i),
-                span: Span::new(classified[i].1.start, classified[j - 1].1.end),
-            });
-        }
-        i = j.max(i + 1);
-    }
-
+    while !scan.advance(doc, 4096, &mut findings) {}
+    let [past_sentences, present_sentences, _] = scan.counts();
+    let dominant = [Tense::Past, Tense::Present][scan.dominant()];
     TenseResult { dominant, past_sentences, present_sentences, findings }
 }
 

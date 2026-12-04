@@ -53,11 +53,13 @@ class AnalysisSession extends EventEmitter {
   }
   replace(start, end, replacement) {
     if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 0 || end < start || typeof replacement !== 'string') return Promise.reject(new Error('invalid UTF-8 edit range'));
-    return this._request('replace', { start, end, replacement }, true);
+    return this._request('replace', { start, end, replacement }, start !== end || replacement.length !== 0);
   }
   configure(config) { return this._request('configure', { config }, true); }
   setEvidence(revision, evidence) { return this._request('evidence', { revision, evidence }, true); }
   currentFindings(start, end) { return this._request('findings', { start, end }); }
+  explainAgreement(revision, byte) { return this._request('explainAgreement', { revision, byte }); }
+  applyAgreement(revision, id) { return this._request('applyAgreement', { revision, findingId: id }, true); }
   measurements(readability = false) { return this._request('measurements', { readability }); }
   utf16Position(byte) { return this._request('position', { byte }); }
   byteOffset(line, column) { return this._request('offset', { line, column }); }

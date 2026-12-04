@@ -38,62 +38,71 @@ pub fn attributions(doc: &Document, lex: &Lexicons) -> Vec<Attribution> {
         .flat_map(|graph| &graph.dialogue.lines)
         .flat_map(|line| line.spoken_spans.iter().map(move |&[a, b]| (Span::new(a, b), &line.speaker)))
         .collect();
-    for p in &doc.paragraphs {
-        let first = doc.dialogue.partition_point(|dialogue| dialogue.start < p.span.start);
-        let dialogue = doc.dialogue[first..].iter().take_while(|dialogue| dialogue.end <= p.span.end);
-        if dialogue.clone().next().is_none() {
-            continue;
+    for &dialogue in &doc.dialogue {
+        #[allow(unused_mut)]
+        let Some(mut attribution) = nearby(doc, dialogue, lex) else { continue };
+        #[cfg(feature = "graph")]
+        if let Some(speaker) = speakers.get(&dialogue) {
+            attribution.speaker = (*speaker).clone();
+        } else if doc.format == crate::Format::Fountain
+            && let Some(graph) = &doc.graph
+        {
+            attribution.speaker = graph
+                .dialogue
+                .lines
+                .iter()
+                .find(|line| {
+                    line.spoken_spans.iter().any(|&[start, end]| start <= dialogue.start && end >= dialogue.end)
+                })
+                .and_then(|line| line.speaker.clone());
         }
-        let words: Vec<&Word> = p.sentences.iter().flat_map(|s| &s.words).collect();
-        for dlg in dialogue {
-            #[allow(unused_mut)]
-            let mut attribution = attribution_for(*dlg, &words, lex);
-            #[cfg(feature = "graph")]
-            if let Some(speaker) = speakers.get(dlg) {
-                attribution.speaker = (*speaker).clone();
-            } else if doc.format == crate::Format::Fountain
-                && let Some(graph) = &doc.graph
-            {
-                attribution.speaker = graph
-                    .dialogue
-                    .lines
-                    .iter()
-                    .find(|line| line.spoken_spans.iter().any(|&[start, end]| start <= dlg.start && end >= dlg.end))
-                    .and_then(|line| line.speaker.clone());
-            }
-            out.push(attribution);
-        }
+        out.push(attribution);
     }
     out
 }
 
-fn attribution_for(dialogue: Span, words: &[&Word], lex: &Lexicons) -> Attribution {
-    let after_start = words.partition_point(|w| w.span.start < dialogue.end);
-    let before_end = words.partition_point(|w| w.span.end <= dialogue.start);
-    let after: Vec<usize> = (after_start..words.len().min(after_start + WINDOW + 1)).collect();
-    let before: Vec<usize> = (before_end.saturating_sub(WINDOW + 1)..before_end).rev().collect();
-
-    for candidates in [&after, &before] {
-        for (rank, &i) in candidates.iter().take(WINDOW).enumerate() {
-            let w = words[i];
-            let kind = if lex.dialogue_tags.contains(&w.lower) {
-                Some(TagKind::Plain)
-            } else if lex.said_bookisms.contains(&w.lower) {
-                Some(TagKind::Showy)
-            } else {
-                None
-            };
-            let Some(kind) = kind else { continue };
-
-            let adverb = candidates
-                .get(rank + 1)
-                .map(|&j| words[j])
-                .is_some_and(|next| next.lower.ends_with("ly") && !lex.not_adverbs.contains(&next.lower));
-
-            return Attribution { dialogue, tag: Some(w.span), kind: Some(kind), adverb, speaker: None };
-        }
+pub(crate) fn nearby(doc: &Document, dialogue: Span, lex: &Lexicons) -> Option<Attribution> {
+    let index = doc.paragraphs.partition_point(|p| p.span.start <= dialogue.start).checked_sub(1)?;
+    let p = &doc.paragraphs[index];
+    if !p.span.contains(dialogue) {
+        return None;
     }
-    Attribution { dialogue, tag: None, kind: None, adverb: false, speaker: None }
+    let first = p.sentences.partition_point(|s| s.span.end <= dialogue.end);
+    let last = p.sentences.partition_point(|s| s.span.start < dialogue.start);
+    let after = p.sentences[first..].iter().flat_map(|s| {
+        let start = s.words.partition_point(|w| w.span.start < dialogue.end);
+        s.words[start..].iter()
+    });
+    let before = p.sentences[..last].iter().rev().flat_map(|s| {
+        let end = s.words.partition_point(|w| w.span.end <= dialogue.start);
+        s.words[..end].iter().rev()
+    });
+    let hit = tag_near(after, lex).or_else(|| tag_near(before, lex));
+    Some(Attribution {
+        dialogue,
+        tag: hit.map(|(span, _, _)| span),
+        kind: hit.map(|(_, kind, _)| kind),
+        adverb: hit.is_some_and(|(_, _, adverb)| adverb),
+        speaker: None,
+    })
+}
+
+fn tag_near<'a>(candidates: impl Iterator<Item = &'a Word>, lex: &Lexicons) -> Option<(Span, TagKind, bool)> {
+    let mut candidates = candidates.peekable();
+    for _ in 0..WINDOW {
+        let w = candidates.next()?;
+        let kind = if lex.dialogue_tags.contains(&w.lower) {
+            TagKind::Plain
+        } else if lex.said_bookisms.contains(&w.lower) {
+            TagKind::Showy
+        } else {
+            continue;
+        };
+        let adverb =
+            candidates.peek().is_some_and(|next| next.lower.ends_with("ly") && !lex.not_adverbs.contains(&next.lower));
+        return Some((w.span, kind, adverb));
+    }
+    None
 }
 
 #[cfg(all(test, feature = "graph"))]

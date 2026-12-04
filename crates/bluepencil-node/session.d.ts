@@ -1,7 +1,9 @@
 import { EventEmitter } from 'node:events';
 
-export type Diagnostic = 'adverbs' | 'filter' | 'hedges' | 'cliches' | 'tics' | 'passive' | 'nominalizations' | 'rhythm' | 'starters' | 'echoes' | 'repetition' | 'tense' | 'pov' | 'dialogue-tags';
+export type Diagnostic = 'adverbs' | 'filter' | 'hedges' | 'cliches' | 'tics' | 'passive' | 'nominalizations' | 'rhythm' | 'starters' | 'echoes' | 'repetition' | 'tense' | 'pov' | 'dialogue-tags' | 'agreement';
 export interface ByteSpan { start: number; end: number }
+export type AgreementStrategy = 'incumbent' | 'lattice' | 'selective' | 'learned'
+  | 'contextual' | 'contextual-always' | 'contextual-structure';
 export interface AnalysisConfig {
   diagnostics?: Diagnostic[];
   depth?: 'immediate' | 'local' | 'contextual' | 'global';
@@ -19,15 +21,39 @@ export interface AnalysisConfig {
   drift_run?: number;
   min_drift_sentences?: number;
   min_dominance_percent?: number;
+  agreement_in_quotes?: boolean;
+  agreement_strategy?: AgreementStrategy;
+  agreement_min_margin?: number;
   extract_evidence?: boolean;
   max_source_bytes?: number;
   memory_budget_bytes?: number;
+}
+export interface AgreementExplanation {
+  revision: number;
+  span: ByteSpan;
+  quoted: boolean;
+  model_used: boolean;
+  outcome: 'repair' | 'keep' | 'abstain';
+  margin: number | null;
+  readings: Array<{
+    role: 'finite' | 'noun' | 'imperative' | 'infinitive' | 'bare-complement' | 'participle' | 'modifier' | 'past' | 'irrealis' | 'protected-quotation' | 'unresolved';
+    subject: {
+      span: ByteSpan;
+      person: 'first' | 'second' | 'third';
+      number: 'singular' | 'plural' | 'either';
+      relation: 'subject' | 'relative' | 'coordinated' | 'interrupted' | 'inverted' | 'existential';
+    } | null;
+    replacement: string | null;
+    score: number;
+  }>;
 }
 export interface TrackedFinding {
   id: number;
   owner: number;
   finding: { rule: string; message: string; span: ByteSpan };
   related: ByteSpan | null;
+  /** Replace finding.span in the containing revision. */
+  replacement?: string;
 }
 export interface AnalysisDelta {
   revision: number;
@@ -40,7 +66,7 @@ export interface AnalysisDelta {
   cancelled: boolean;
   resource_limited: boolean;
   retained_bytes: number;
-  work: { retokenized_words: number; reused_paragraphs: number; local_paragraphs: number; contextual_passes: number; global_passes: number; echo_paragraphs: number; ngram_paragraphs: number };
+  work: { retokenized_words: number; rescanned_bytes: number; reused_paragraphs: number; local_paragraphs: number; contextual_passes: number; global_passes: number; echo_paragraphs: number; ngram_paragraphs: number; repetition_selections_reused: number; evidence_extractions: number; agreement_words: number; agreement_candidates: number; agreement_abstained: number; agreement_model_calls: number };
 }
 export interface Measurements {
   revision: number; sequence: number;
@@ -63,6 +89,10 @@ export declare class AnalysisSession extends EventEmitter {
   configure(config: AnalysisConfig): Promise<AnalysisDelta>;
   setEvidence(revision: number, evidence: unknown): Promise<AnalysisDelta>;
   currentFindings(start?: number, end?: number): Promise<AnalysisSnapshot>;
+  /** Explain the target at a UTF-8 byte offset, including readings that keep the text. */
+  explainAgreement(revision: number, byte: number): Promise<AgreementExplanation | null>;
+  /** Apply an active agreement finding. Rejects obsolete revisions and withdrawn findings. */
+  applyAgreement(revision: number, id: number): Promise<AnalysisDelta>;
   measurements(readability?: boolean): Promise<Measurements>;
   /** One-based line and UTF-16 column. */
   utf16Position(byte: number): Promise<{ line: number; column: number }>;

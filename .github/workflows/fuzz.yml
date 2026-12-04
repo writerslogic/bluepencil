@@ -4,7 +4,10 @@ on:
   schedule:
     - cron: "0 7 * * 1"
   push:
-    paths: ["fuzz/**", "src/parse/**"]
+    branches: [main]
+    paths: [".github/workflows/fuzz.yml", "Cargo.toml", "fuzz/**", "src/**"]
+  pull_request:
+    paths: [".github/workflows/fuzz.yml", "Cargo.toml", "fuzz/**", "src/**"]
 
 permissions:
   contents: read
@@ -16,4 +19,5 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # nightly
       - run: cargo install cargo-fuzz --locked
+      - run: cargo metadata --locked --manifest-path fuzz/Cargo.toml --format-version 1 > /dev/null
       - run: cargo +nightly fuzz run parse -- -max_total_time=180

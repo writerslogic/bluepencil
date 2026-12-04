@@ -1,0 +1,16 @@
+{
+  "incumbent_source_sha256": "409410b40472f6ca5b83597422628870ec3540f6b7ce1b560e477e613ca1c2ce",
+  "incumbent_binary_sha256": "7d3596eb418118c8d26091a181c2f5e077ac59f1d22fe3acf666f71ddb46a4be",
+  "files": {
+    "benchmarks/quality/minimal_repair/evaluate.py": "17df5331639db88c2bdcbfea63c4c1bfed5aa979e2fabee03c46015eb713c15f",
+    "benchmarks/quality/minimal_repair/pairs.json": "68f9b1d5ebb28b002577e09a3bdef4a3f70b83c2a573511457b13fbaaa20decc",
+    "benchmarks/quality/minimal_repair/protocol.json": "ffa5644a77c86f561d26caaba2bbfd88644e050f5662d5da7844bdb83155a37a",
+    "benchmarks/quality/minimal_repair/train.py": "7fcb3121a1ac28d0feb2e07d1677d1d5555d41710577ec809b452de532a0e742",
+    "benchmarks/quality/minimal_repair/treebank.py": "f79117f215d8f4ca8ec877e83dfefb3015939367947cd2d99505b1180b11545e",
+    "data/agreement_lexicon.rs": "d3585df23550128033d473c2e5cf05fc74f4b7026a28b51318415e39bf9e1d15",
+    "data/agreement_role_weights.bin": "f497e6904354e97a97f317cdc327c5e89bb355e6786d7e402e41a70f92a5424c",
+    "src/analysis/agreement/lattice.rs": "4125c8b68e42b72818a9aa892d96540e50c3c3f80d83dadfd4f0719123b4c8e2",
+    "src/analysis/agreement/model.rs": "4027d627d2fe58c70acdd0051e7e6f857bb5585ecf81b4325699c5ae0271f444",
+    "src/analysis/agreement.rs": "dc301dfd099dd6b5f6f6ffe986d2a6ecc6699a4d2545ff4799f74f361bf030e8"
+  }
+}

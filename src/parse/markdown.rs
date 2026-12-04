@@ -7,6 +7,7 @@ pub fn parse(source: &str) -> Parsed {
     let body = frontmatter::strip(source, &mut mask);
     let mut headings = Vec::new();
     let mut breaks = Vec::new();
+    let mut block_quotes = Vec::new();
     let mut fence: Option<(u8, usize)> = None;
     let mut in_comment = false;
     let mut prev_text: Option<(usize, &str)> = None;
@@ -85,6 +86,9 @@ pub fn parse(source: &str) -> Parsed {
         loop {
             let rest = &source[content..end];
             if let Some(after) = rest.strip_prefix('>') {
+                if block_quotes.last().is_none_or(|span: &Span| span.start != start) {
+                    block_quotes.push(Span::new(start, end));
+                }
                 let skip = 1 + (after.len() - after.trim_start().len());
                 mask.blank(content, content + skip);
                 content += skip;
@@ -119,7 +123,7 @@ pub fn parse(source: &str) -> Parsed {
         prev_text = Some((start, line));
     }
 
-    Parsed { prose: mask.finish(), headings, breaks, dialogue: None }
+    Parsed { prose: mask.finish(), headings, breaks, dialogue: None, block_quotes }
 }
 
 fn heading(level: usize, title: &str, start: usize, end: usize) -> Heading {

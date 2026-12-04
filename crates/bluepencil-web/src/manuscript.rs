@@ -4,8 +4,9 @@ use chart::{Chart, ChartData};
 use std::collections::{BTreeMap, HashSet};
 
 use bluepencil::analysis::counts::Counts;
+use bluepencil::engine::FindingRef;
 use bluepencil::location::SourceIndex;
-use bluepencil::{AnalysisConfig, AnalysisEngine, CancellationToken, Document, Finding, Format, Lexicons, Span};
+use bluepencil::{AnalysisConfig, AnalysisEngine, CancellationToken, Document, Format, Lexicons, Span};
 use serde::Serialize;
 
 pub const BROWSER_INPUT_BYTES: usize = 16 * 1024 * 1024;
@@ -21,6 +22,8 @@ pub struct FindingView {
     start: usize,
     end: usize,
     priority: u8,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    replacement: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -64,10 +67,9 @@ pub struct ProgressSummary {
 
 pub struct BrowserManuscript {
     engine: AnalysisEngine,
-    findings: Vec<Finding>,
+    rule_counts: BTreeMap<&'static str, usize>,
     counts: Counts,
     stage: usize,
-    max_ends: Vec<usize>,
     chart_data: std::sync::OnceLock<ChartData>,
     finished: bool,
 }
@@ -108,10 +110,9 @@ impl BrowserManuscript {
                 Lexicons::shared(),
             )
             .map_err(str::to_owned)?,
-            findings: Vec::new(),
+            rule_counts: BTreeMap::new(),
             counts: Counts::default(),
             stage: 0,
-            max_ends: Vec::new(),
             chart_data: Default::default(),
             finished: false,
         })
@@ -169,7 +170,6 @@ impl BrowserManuscript {
         self.chart_data.take();
         self.finished = false;
         self.stage = 0;
-        self.max_ends.clear();
         Ok(())
     }
 
@@ -182,17 +182,10 @@ impl BrowserManuscript {
     }
 
     fn finish(&mut self) {
-        self.findings = self.engine.findings(None).into_iter().map(|f| f.finding).collect();
-        let doc = self.engine.document();
-        self.findings.retain(|f| browser_finding(doc, f));
-        self.findings.sort_by(|a, b| (a.span, a.rule).cmp(&(b.span, b.rule)));
-        self.findings.dedup_by(|a, b| a.span == b.span && a.rule == b.rule);
+        let mut counts = BTreeMap::new();
+        self.visit(None, |finding| *counts.entry(finding.rule).or_default() += 1);
+        self.rule_counts = counts;
         self.counts = Counts::of(self.engine.document());
-        let mut max_end = 0;
-        for finding in &self.findings {
-            max_end = max_end.max(finding.span.end);
-            self.max_ends.push(max_end);
-        }
         self.finished = true;
     }
 
@@ -204,13 +197,10 @@ impl BrowserManuscript {
             words: self.counts.words,
             sentences: self.counts.sentences,
             paragraphs: self.counts.paragraphs,
-            total_findings: self.findings.len(),
-            rule_counts: rule_counts(self.findings.iter()),
+            total_findings: self.rule_counts.values().sum(),
+            rule_counts: self.rule_counts.clone(),
             length: self.engine.document().source_index().length,
-            chapters: self
-                .chart_data
-                .get_or_init(|| ChartData::new(self.engine.document(), &self.findings))
-                .chapter_count(),
+            chapters: self.chart_data.get_or_init(|| self.build_chart()).chapter_count(),
         })
     }
 
@@ -234,35 +224,39 @@ impl BrowserManuscript {
             return Err("Choose available finding types.");
         }
         let enabled: HashSet<_> = enabled.iter().map(String::as_str).collect();
-        if !self.is_finished() {
-            let current = self.engine.findings(Some(span));
-            let matches: Vec<_> =
-                current.iter().map(|f| &f.finding).filter(|f| browser_finding(self.engine.document(), f)).collect();
-            let rule_counts = rule_counts(matches.iter().copied());
-            let selected: Vec<_> = matches.into_iter().filter(|f| enabled.contains(f.rule)).collect();
-            let total = selected.len();
-            return Ok(VisibleReview {
-                findings: views(
-                    self.engine.document(),
-                    self.engine.document().source_index(),
-                    &selected[..total.min(1000)],
-                ),
-                total,
-                truncated: total > 1000,
-                rule_counts,
-                complete: false,
-            });
-        }
-        let first = self.max_ends.partition_point(|end| *end <= span.start);
-        let last = self.findings.partition_point(|finding| finding.span.start < span.end);
-        let matches: Vec<_> =
-            self.findings[first.min(last)..last].iter().filter(|finding| finding.span.end > span.start).collect();
-        let rule_counts = rule_counts(matches.iter().copied());
-        let selected: Vec<_> = matches.into_iter().filter(|finding| enabled.contains(finding.rule)).collect();
+        let mut selected = Vec::new();
+        let mut rule_counts = BTreeMap::new();
+        self.visit(Some(span), |finding| {
+            *rule_counts.entry(finding.rule).or_default() += 1;
+            if enabled.contains(finding.rule) {
+                selected.push(finding);
+            }
+        });
+        selected.sort_unstable_by_key(|f| (f.span, f.rule));
         let total = selected.len();
         let findings =
             views(self.engine.document(), self.engine.document().source_index(), &selected[..total.min(1000)]);
-        Ok(VisibleReview { findings, total, truncated: total > 1000, rule_counts, complete: true })
+        Ok(VisibleReview { findings, total, truncated: total > 1000, rule_counts, complete: self.is_finished() })
+    }
+
+    fn visit<'a>(&'a self, visible: Option<Span>, mut visit: impl FnMut(FindingRef<'a>)) {
+        let doc = self.engine.document();
+        let mut tags = HashSet::new();
+        self.engine.visit_findings(visible, |finding| {
+            if browser_finding(doc, &finding)
+                && (!matches!(finding.rule, "dialogue-tag" | "adverbial-tag")
+                    || tags.insert((finding.span, finding.rule)))
+            {
+                visit(finding);
+            }
+        });
+    }
+
+    fn build_chart(&self) -> ChartData {
+        let mut starts = Vec::new();
+        self.visit(None, |finding| starts.push(finding.span.start));
+        starts.sort_unstable();
+        ChartData::from_finding_starts(self.engine.document(), &starts)
     }
 
     pub fn chart(&self, from: usize, to: usize, scope: &str, detail: &str) -> Result<Chart, &'static str> {
@@ -270,7 +264,7 @@ impl BrowserManuscript {
             return Err("Analysis is still running.");
         }
         let span = self.byte_range(from, to)?;
-        self.chart_data.get_or_init(|| ChartData::new(self.engine.document(), &self.findings)).view(
+        self.chart_data.get_or_init(|| self.build_chart()).view(
             &self.engine.document().source,
             self.engine.document().source_index(),
             span,
@@ -280,18 +274,28 @@ impl BrowserManuscript {
     }
 
     pub fn legacy_analysis(&self) -> LegacyAnalysis {
-        let selected: Vec<_> = self.findings.iter().take(LEGACY_FINDINGS).collect();
+        let mut selected = Vec::new();
+        self.visit(None, |finding| {
+            let position =
+                selected.partition_point(|f: &FindingRef<'_>| (f.span, f.rule) < (finding.span, finding.rule));
+            if position < LEGACY_FINDINGS {
+                if selected.len() == LEGACY_FINDINGS {
+                    selected.pop();
+                }
+                selected.insert(position, finding);
+            }
+        });
         LegacyAnalysis {
             words: self.counts.words,
             sentences: self.counts.sentences,
             paragraphs: self.counts.paragraphs,
             findings: views(self.engine.document(), self.engine.document().source_index(), &selected),
-            truncated: self.findings.len() > LEGACY_FINDINGS,
+            truncated: self.rule_counts.values().sum::<usize>() > LEGACY_FINDINGS,
         }
     }
 }
 
-fn browser_finding(doc: &Document, finding: &Finding) -> bool {
+fn browser_finding(doc: &Document, finding: &FindingRef<'_>) -> bool {
     match finding.rule {
         "echo" | "tense-drift" | "pov-drift" => !crosses_heading(doc, finding.span),
         "monotony" | "repeated-starter" => !overlaps_dialogue(doc, finding.span) && !crosses_heading(doc, finding.span),
@@ -305,14 +309,6 @@ fn browser_finding(doc: &Document, finding: &Finding) -> bool {
     }
 }
 
-fn rule_counts<'a>(findings: impl Iterator<Item = &'a Finding>) -> BTreeMap<&'static str, usize> {
-    let mut counts = BTreeMap::new();
-    for finding in findings {
-        *counts.entry(finding.rule).or_default() += 1;
-    }
-    counts
-}
-
 fn crosses_heading(doc: &Document, span: Span) -> bool {
     let next = doc.headings.partition_point(|heading| heading.span.start <= span.start);
     doc.headings.get(next).is_some_and(|heading| heading.span.start < span.end)
@@ -323,8 +319,8 @@ fn overlaps_dialogue(doc: &Document, span: Span) -> bool {
     doc.dialogue.get(next).is_some_and(|dialogue| dialogue.start < span.end)
 }
 
-fn sensory_description(doc: &Document, finding: &Finding) -> bool {
-    if !matches!(finding.message.as_str(), "smell" | "smells" | "smelled" | "smelt" | "taste" | "tastes" | "tasted") {
+fn sensory_description(doc: &Document, finding: &FindingRef<'_>) -> bool {
+    if !matches!(finding.message, "smell" | "smells" | "smelled" | "smelt" | "taste" | "tastes" | "tasted") {
         return false;
     }
     let next = doc.prose[finding.span.end..].split_whitespace().next().unwrap_or_default();
@@ -333,6 +329,7 @@ fn sensory_description(doc: &Document, finding: &Finding) -> bool {
 
 fn priority(rule: &str) -> u8 {
     match rule {
+        "subject-verb-agreement" => 110,
         "repeated-phrase" => 100,
         "repeated-starter" => 95,
         "echo" => 90,
@@ -351,7 +348,7 @@ fn priority(rule: &str) -> u8 {
     }
 }
 
-fn views(doc: &Document, source_index: &SourceIndex, findings: &[&Finding]) -> Vec<FindingView> {
+fn views(doc: &Document, source_index: &SourceIndex, findings: &[FindingRef<'_>]) -> Vec<FindingView> {
     findings
         .iter()
         .map(|finding| {
@@ -365,13 +362,14 @@ fn views(doc: &Document, source_index: &SourceIndex, findings: &[&Finding]) -> V
                 .map_or(finding.span, |sentence| sentence.span);
             FindingView {
                 rule: finding.rule,
-                message: finding.message.clone(),
+                message: finding.message.to_owned(),
                 excerpt: excerpt(&doc.source, context, finding.span.start),
                 line: start.line,
                 column: start.column,
                 start: start.utf16,
                 end: end.utf16,
                 priority: priority(finding.rule),
+                replacement: finding.replacement.map(str::to_owned),
             }
         })
         .collect()

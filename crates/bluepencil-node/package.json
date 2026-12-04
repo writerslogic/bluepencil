@@ -47,7 +47,11 @@
     "README.md",
     "LICENSE-MIT",
     "LICENSE-APACHE",
-    "browser/**"
+    "browser/package.json",
+    "browser/bluepencil_web.js",
+    "browser/bluepencil_web.d.ts",
+    "browser/bluepencil_web_bg.wasm",
+    "browser/bluepencil_web_bg.wasm.d.ts"
   ],
   "napi": {
     "binaryName": "bluepencil",

@@ -1,5 +1,4 @@
-//! The model-backed layer. Everything here is opt-in, leaves the machine, and is
-//! non-deterministic; the analyses in `bluepencil-core` never depend on it.
+//! Opt-in, remote model providers for the CLI's explanation feature.
 
 pub mod chat;
 pub mod claude;

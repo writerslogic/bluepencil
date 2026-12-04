@@ -1,0 +1,31 @@
+{
+  "scope": "One-token English finite subject–verb inflection changes. Current worktree incumbent before the probes, the sparse lattice, selective finite-role scorer, and the same scorer at every admitted site.",
+  "inputs": {
+    "cweb.tar.gz": "4466ca9326f52b299e8a790c2d49b8a9dea7f734e44eb66018153b6a9fb86fe3",
+    "gum-test.conllu": "b878a09cd66bac2a714cd15bc3d5eb81bfcb6f2f35c414168b161b029d31435b"
+  },
+  "sources": {
+    "cweb.tar.gz": "https://codeload.github.com/SimonHFL/CWEB/tar.gz/08d1da0ff2b78885b1f060b4fa11460a98eb9218",
+    "gum-test.conllu": "https://raw.githubusercontent.com/UniversalDependencies/UD_English-GUM/d650dac3b46abb373c98f23c8568e1044024b992/en_gum-ud-test.conllu"
+  },
+  "development": ["paired contextual contrasts", "existing FCE, CoNLL and BLiMP studies", "CWEB-G and CWEB-S dev only"],
+  "confirmation": ["all CWEB-G and CWEB-S test sentences as released, keeping original untokenized text", "whole GUM test documents in the listed genres, reconstructed with original text and annotated paragraph breaks"],
+  "gum_genres": ["academic", "bio", "essay", "fiction", "letter", "news", "voyage", "whow"],
+  "margins": [1, 3, 5, 6, 7, 8, 9, 10, 12, 16, 32],
+  "operating_margin": 6,
+  "bootstrap_replicates": 2000,
+  "annotations": {
+    "exact": "Accept either human CWEB reference at each R:VERB:SVA source span after apostrophe normalization and source-preserving token alignment. Each distinct source span contributes one recall opportunity. Keep multisite and multicharacter references in the denominator. Report unaligned reference rows separately.",
+    "reference_mismatch": "An issued edit without an exact CWEB match, or an edit in uncorrected GUM text. A mismatch by itself is unadjudicated.",
+    "verified_harm": "Use only an exact GUM annotated source token and positive human syntax evidence: nonverbal category, nonfinite or explicitly imperative/subjunctive form, or an internally consistent indicative form governed by an uncoordinated personal pronoun that the replacement breaks. Skip marked typos and unknown syntax. Counts are lower bounds.",
+    "clean_controls": "CWEB sentences both editors leave intact and ordinary GUM prose. GUM is a control corpus with syntax annotations; lack of a correction alone proves no harm.",
+    "coverage": "Repairs issued per common admitted lattice site. Exact recall counts useful coverage over all alignable target edits, and edits per 10000 words show burden. No randomized thinning or fitted confirmation cut.",
+    "uncertainty": "Paired bootstrap of GUM documents and contiguous 20-row CWEB blocks within each domain. CWEB website IDs are unavailable in the release."
+  },
+  "release_criteria": {
+    "natural_prose": "At margin 6, recover at least as many exact CWEB repairs as the incumbent, losing at most one exact repair in either domain. Recover at least three additional exact repairs with no increase in CWEB mismatches, or reduce CWEB mismatches by at least 20% and three edits while preserving recall. GUM syntax-verified harmful suggestions must not increase.",
+    "selective": "All emitted repairs must equal always-scored output at each fixed cut, with at least 70% fewer scoring calls. To prefer selective over the lattice require at least one additional exact confirmation repair or at least one fewer syntax-verified harmful suggestion with no reduction in exact CWEB matches.",
+    "runtime": "Using the same cumulative delta trace, submission p95 below 5 ms and useful local diagnostics p95 below 20 ms. Agreement-only full edit completion p95 must remain below 20 ms and no more than 2x the incumbent delta path plus 1 ms. Report allocation volume, retained bytes, and whole-process peak RSS.",
+    "correctness": "Cumulative incremental edits, including quotation propagation, must preserve original UTF-8 spans, match fresh analysis, stop on cooperative cancellation, and reject stale repairs."
+  }
+}

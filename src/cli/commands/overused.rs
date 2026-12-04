@@ -1,9 +1,9 @@
 use anyhow::Result;
-use bluepencil::analysis::overuse::{Overused, overused};
+use bluepencil::analysis::overuse::{AuthorBaseline, Overused, overused};
 use schemars::JsonSchema;
 use serde::Serialize;
 
-use crate::cli::OverusedArgs;
+use crate::cli::{Input, OverusedArgs};
 use crate::context::Context;
 use crate::output::json;
 use crate::output::table::{Align, Table};
@@ -15,14 +15,23 @@ pub struct OverusedOutput {
 
 pub fn run(ctx: &Context, args: &OverusedArgs) -> Result<()> {
     let docs = ctx.documents(&args.input)?;
-    let rows = overused(&docs, &ctx.lexicons, args.min_ratio, args.min_count);
+    let rows = if args.author_reference.is_empty() {
+        overused(&docs, &ctx.lexicons, args.min_ratio, args.min_count)
+    } else {
+        if args.author_reference.iter().any(|path| path == "-") {
+            anyhow::bail!("author references must be files");
+        }
+        let references = ctx.documents(&Input { files: args.author_reference.clone() })?;
+        let profile = AuthorBaseline::fit(&references, &ctx.lexicons).map_err(anyhow::Error::msg)?;
+        profile.overused(&docs, &ctx.lexicons, args.min_ratio, args.min_count)
+    };
 
     if ctx.json {
         return json::print(&OverusedOutput { words: rows.iter().take(ctx.limit).cloned().collect() });
     }
 
     if rows.is_empty() {
-        if ctx.lexicons.english_frequency.is_empty() {
+        if args.author_reference.is_empty() && ctx.lexicons.english_frequency.is_empty() {
             println!("No baseline frequency data bundled; `overused` has nothing to compare against.");
         } else {
             println!("Nothing found.");

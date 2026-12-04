@@ -18,63 +18,122 @@ pub struct Rhythm {
 /// Flags runs of `min_run`+ consecutive sentences whose lengths stay within `tolerance` words,
 /// and sentences longer than `long`.
 pub fn rhythm(doc: &Document, min_run: usize, tolerance: usize, long: usize) -> Rhythm {
-    let sentences: Vec<_> = doc.sentences().collect();
-    let lengths: Vec<usize> = sentences.iter().map(|s| s.words.len()).collect();
+    let lengths: Vec<_> = doc.sentences().map(|s| s.words.len()).collect();
     let summary = Summary::of(&lengths);
     let mut findings = Vec::new();
-
-    let mut lows = std::collections::VecDeque::<usize>::new();
-    let mut highs = std::collections::VecDeque::<usize>::new();
-    let (mut i, mut j) = (0, 0);
-    while i < lengths.len() {
-        let next_heading = doc.headings.partition_point(|heading| heading.span.start <= sentences[i].span.start);
-        let section_end = doc.headings.get(next_heading).map_or(doc.source.len(), |heading| heading.span.start);
-        while j < lengths.len() && sentences[j].span.start < section_end {
-            let lo = lows.front().map_or(lengths[j], |&k| lengths[k].min(lengths[j]));
-            let hi = highs.front().map_or(lengths[j], |&k| lengths[k].max(lengths[j]));
-            if hi - lo > tolerance {
-                break;
-            }
-            while lows.back().is_some_and(|&k| lengths[k] >= lengths[j]) {
-                lows.pop_back();
-            }
-            while highs.back().is_some_and(|&k| lengths[k] <= lengths[j]) {
-                highs.pop_back();
-            }
-            lows.push_back(j);
-            highs.push_back(j);
-            j += 1;
-        }
-        if j - i >= min_run.max(1) {
-            let (lo, hi) = (lengths[*lows.front().unwrap()], lengths[*highs.front().unwrap()]);
-            findings.push(Finding {
-                rule: "monotony",
-                message: format!("{} sentences in a row between {lo} and {hi} words", j - i),
-                span: Span::new(sentences[i].span.start, sentences[j - 1].span.end),
-            });
-            i = j;
-            lows.clear();
-            highs.clear();
-        } else {
-            if lows.front() == Some(&i) {
-                lows.pop_front();
-            }
-            if highs.front() == Some(&i) {
-                highs.pop_front();
-            }
-            i += 1;
+    let mut stream = RhythmStream::new(min_run, tolerance, long);
+    for paragraph in &doc.paragraphs {
+        for sentence in 0..paragraph.sentences.len() {
+            while !stream.observe(paragraph, sentence, &mut findings) {}
         }
     }
-
-    for s in &sentences {
-        if s.words.len() > long {
-            findings.push(Finding { rule: "long-sentence", message: format!("{} words", s.words.len()), span: s.span });
-        }
-    }
+    stream.finish(&mut findings);
     findings.sort_by_key(|f| f.span);
 
     let variation = if summary.mean > 0.0 { summary.stdev / summary.mean } else { 0.0 };
     Rhythm { lengths, summary, variation, findings }
+}
+
+use std::collections::{BTreeMap, VecDeque};
+
+pub(crate) struct RhythmStream {
+    shortest_run: usize,
+    tolerance: usize,
+    long: usize,
+    section: Option<usize>,
+    short: VecDeque<(Span, usize)>,
+    lengths: BTreeMap<usize, usize>,
+    run: Option<Run>,
+}
+
+struct Run {
+    span: Span,
+    count: usize,
+    lo: usize,
+    hi: usize,
+}
+
+impl RhythmStream {
+    pub(crate) fn new(min_run: usize, tolerance: usize, long: usize) -> Self {
+        Self {
+            shortest_run: min_run.max(1),
+            tolerance,
+            long,
+            section: None,
+            short: VecDeque::new(),
+            lengths: BTreeMap::new(),
+            run: None,
+        }
+    }
+
+    pub(crate) fn observe(&mut self, p: &crate::Paragraph, index: usize, out: &mut Vec<Finding>) -> bool {
+        let sentence = &p.sentences[index];
+        let words = sentence.words.len();
+        let parallel = super::echoes::parallel_opening(p, index);
+        if p.section != self.section || parallel {
+            self.finish(out);
+            self.section = p.section;
+        }
+        if !parallel {
+            if let Some(run) = &mut self.run {
+                let lo = run.lo.min(words);
+                let hi = run.hi.max(words);
+                if hi - lo <= self.tolerance.min((hi / 4).max(1)) {
+                    run.lo = lo;
+                    run.hi = hi;
+                    run.count += 1;
+                    run.span.end = sentence.span.end;
+                } else {
+                    self.finish(out);
+                    return false;
+                }
+            } else {
+                let lo = self.lengths.first_key_value().map_or(words, |(&n, _)| n.min(words));
+                let hi = self.lengths.last_key_value().map_or(words, |(&n, _)| n.max(words));
+                if hi - lo > self.tolerance.min((hi / 4).max(1)) {
+                    let (_, removed) = self.short.pop_front().expect("incompatible rhythm window is nonempty");
+                    let count = self.lengths.get_mut(&removed).expect("rhythm window tracks its lengths");
+                    *count -= 1;
+                    if *count == 0 {
+                        self.lengths.remove(&removed);
+                    }
+                    return false;
+                }
+                self.short.push_back((sentence.span, words));
+                *self.lengths.entry(words).or_default() += 1;
+                if self.short.len() == self.shortest_run {
+                    self.run = Some(Run {
+                        span: Span::new(self.short[0].0.start, sentence.span.end),
+                        count: self.shortest_run,
+                        lo,
+                        hi,
+                    });
+                    self.short.clear();
+                    self.lengths.clear();
+                }
+            }
+        }
+        if words > self.long {
+            out.push(Finding { rule: "long-sentence", message: format!("{words} words"), span: sentence.span });
+        }
+        true
+    }
+
+    pub(crate) fn finish(&mut self, out: &mut Vec<Finding>) {
+        if let Some(run) = self.run.take() {
+            out.push(Finding {
+                rule: "monotony",
+                message: format!("{} sentences in a row between {} and {} words", run.count, run.lo, run.hi),
+                span: run.span,
+            });
+        }
+        self.short.clear();
+        self.lengths.clear();
+    }
+
+    pub(crate) fn retained_bytes(&self) -> usize {
+        self.short.capacity() * size_of::<(Span, usize)>() + self.lengths.len() * 32
+    }
 }
 
 #[cfg(test)]

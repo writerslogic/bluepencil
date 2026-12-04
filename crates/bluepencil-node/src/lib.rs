@@ -1,12 +1,8 @@
-//! Node.js bindings for `bluepencil-core`, built with napi-rs and published to
-//! npm as `bluepencil-node`.
+//! Native bindings for the `bluepencil` npm package.
 //!
-//! Every function takes the prose as a string (not a path) plus an optional
-//! options object, parses it once, and returns plain objects whose locations
-//! are 1-based `line`/`column` pairs with a short excerpt, so a caller never
-//! needs the byte offsets `bluepencil-core` works in. The CLI's config file is
-//! not consulted: defaults match `bluepencil init`, and each option can be
-//! overridden per call.
+//! Stateless functions accept source text and options. Located results include
+//! one-based positions and UTF-8 byte offsets. Retained sessions use byte ranges
+//! for edits and expose separate position helpers.
 
 mod session;
 

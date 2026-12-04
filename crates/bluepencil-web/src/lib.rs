@@ -124,9 +124,10 @@ impl AnalysisSession {
         self.engine.revision() as f64
     }
 
-    pub fn replace(&mut self, revision: f64, start: usize, end: usize, replacement: &str) -> Result<JsValue, JsValue> {
+    pub fn replace(&mut self, revision: f64, start: f64, end: f64, replacement: &str) -> Result<JsValue, JsValue> {
         let revision = valid_revision(revision)?;
-        let delta = self.engine.replace(revision, bluepencil::Span::new(start, end), replacement).map_err(js_error)?;
+        let span = bluepencil::Span::new(valid_index(start)?, valid_index(end)?);
+        let delta = self.engine.replace(revision, span, replacement).map_err(js_error)?;
         self.cancellation = Default::default();
         to_js(&delta)
     }
@@ -144,8 +145,8 @@ impl AnalysisSession {
         to_js(&delta)
     }
 
-    pub fn advance(&mut self, max_jobs: usize) -> Result<JsValue, JsValue> {
-        to_js(&self.engine.advance(max_jobs, &self.cancellation))
+    pub fn advance(&mut self, max_jobs: f64) -> Result<JsValue, JsValue> {
+        to_js(&self.engine.advance(valid_index(max_jobs)?, &self.cancellation))
     }
 
     pub fn cancel(&self) {
@@ -155,8 +156,8 @@ impl AnalysisSession {
         self.cancellation = Default::default();
     }
 
-    pub fn current_findings(&self, start: Option<usize>, end: Option<usize>) -> Result<JsValue, JsValue> {
-        let visible = match (start, end) {
+    pub fn current_findings(&self, start: Option<f64>, end: Option<f64>) -> Result<JsValue, JsValue> {
+        let visible = match (start.map(valid_index).transpose()?, end.map(valid_index).transpose()?) {
             (None, None) => None,
             (Some(a), Some(b)) if a <= b && b <= self.engine.document().source.len() => {
                 Some(bluepencil::Span::new(a, b))
@@ -166,20 +167,34 @@ impl AnalysisSession {
         to_js(&self.engine.snapshot(visible))
     }
 
+    pub fn explain_agreement(&self, revision: f64, byte: f64) -> Result<JsValue, JsValue> {
+        to_js(&self.engine.explain_agreement(valid_revision(revision)?, valid_index(byte)?).map_err(js_error)?)
+    }
+
+    pub fn apply_agreement(&mut self, revision: f64, id: f64) -> Result<JsValue, JsValue> {
+        let delta = self.engine.apply_agreement(valid_revision(revision)?, valid_revision(id)?).map_err(js_error)?;
+        self.cancellation = Default::default();
+        to_js(&delta)
+    }
+
     pub fn measurements(&self, readability: Option<bool>) -> Result<JsValue, JsValue> {
         to_js(&self.engine.measurements(readability.unwrap_or(false)))
     }
 
-    pub fn utf16_position(&self, byte: usize) -> Result<JsValue, JsValue> {
+    pub fn utf16_position(&self, byte: f64) -> Result<JsValue, JsValue> {
         let doc = self.engine.document();
+        let byte = valid_index(byte)?;
         if byte > doc.source.len() || !doc.source.is_char_boundary(byte) {
             return Err(js_error("invalid UTF-8 position"));
         }
         to_js(&doc.utf16_position(byte))
     }
 
-    pub fn byte_offset(&self, line: usize, utf16_column: usize) -> Result<usize, JsValue> {
-        self.engine.document().byte_offset(line, utf16_column).ok_or_else(|| js_error("invalid UTF-16 position"))
+    pub fn byte_offset(&self, line: f64, utf16_column: f64) -> Result<usize, JsValue> {
+        self.engine
+            .document()
+            .byte_offset(valid_index(line)?, valid_index(utf16_column)?)
+            .ok_or_else(|| js_error("invalid UTF-16 position"))
     }
 
     pub fn clear_caches(&mut self) -> Result<JsValue, JsValue> {
@@ -192,6 +207,14 @@ fn valid_revision(revision: f64) -> Result<u64, JsValue> {
         Err(js_error("revision must be a nonnegative safe integer"))
     } else {
         Ok(revision as u64)
+    }
+}
+
+fn valid_index(value: f64) -> Result<usize, JsValue> {
+    if value.fract() == 0.0 && (0.0..=f64::from(u32::MAX)).contains(&value) {
+        Ok(value as usize)
+    } else {
+        Err(js_error("expected an unsigned 32-bit integer"))
     }
 }
 

@@ -30,60 +30,43 @@ pub(crate) fn split_cached<'a>(
     cache: &mut std::collections::HashMap<&'a str, std::sync::Arc<String>>,
 ) -> Vec<Sentence> {
     let s = para.slice(text);
-    let chars: Vec<(usize, char)> = s.char_indices().collect();
-    let mut bounds = Vec::new();
+    let mut chars = s.char_indices().peekable();
+    let mut sentences = Vec::new();
     let mut start = 0;
-    let mut i = 0;
+    let mut push = |a, b| {
+        let piece: &str = &s[a..b];
+        let lead = piece.len() - piece.trim_start().len();
+        let span = Span::new(para.start + a + lead, para.start + a + piece.trim_end().len());
+        let words = tokenize::words_cached(text, span, cache);
+        if !words.is_empty() {
+            sentences.push(Sentence { span, words });
+        }
+    };
 
-    while i < chars.len() {
-        let (pos, c) = chars[i];
+    while let Some((position, c)) = chars.next() {
         if !is_terminal(c) {
-            i += 1;
             continue;
         }
-        let mut j = i + 1;
-        while j < chars.len() && is_terminal(chars[j].1) {
-            j += 1;
-        }
-        while j < chars.len() && is_closer(chars[j].1) {
-            j += 1;
-        }
-        if j >= chars.len() {
-            break;
-        }
-        if !chars[j].1.is_whitespace() {
-            i = j;
+        let after_terminal = chars.peek().copied();
+        while chars.next_if(|&(_, next)| is_terminal(next)).is_some() {}
+        while chars.next_if(|&(_, next)| is_closer(next)).is_some() {}
+        let Some(&(end, next)) = chars.peek() else { break };
+        if !next.is_whitespace() {
             continue;
         }
-        let end = chars[j].0;
-        let mut k = j;
-        while k < chars.len() && chars[k].1.is_whitespace() {
-            k += 1;
-        }
-        if k >= chars.len() {
-            break;
-        }
-        let next = chars[k].1;
+        while chars.next_if(|&(_, next)| next.is_whitespace()).is_some() {}
+        let Some(&(next_start, next)) = chars.peek() else { break };
         let capital = next.is_uppercase() || next.is_ascii_digit() || is_opener(next);
-        let abbreviated = c == '.' && j == i + 1 && is_abbreviation(token_before(s, pos));
+        let abbreviated = c == '.'
+            && after_terminal.is_some_and(|(after, _)| after == end)
+            && is_abbreviation(token_before(s, position));
         if capital && !abbreviated {
-            bounds.push((start, end));
-            start = chars[k].0;
+            push(start, end);
+            start = next_start;
         }
-        i = k;
     }
-    bounds.push((start, s.len()));
-
-    bounds
-        .into_iter()
-        .filter_map(|(a, b)| {
-            let piece = &s[a..b];
-            let lead = piece.len() - piece.trim_start().len();
-            let span = Span::new(para.start + a + lead, para.start + a + piece.trim_end().len());
-            let words = tokenize::words_cached(text, span, cache);
-            (!words.is_empty()).then_some(Sentence { span, words })
-        })
-        .collect()
+    push(start, s.len());
+    sentences
 }
 
 fn token_before(s: &str, pos: usize) -> &str {

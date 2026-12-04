@@ -1,0 +1,145 @@
+use super::{Finding, pov, tense};
+use crate::{Document, Span};
+
+#[derive(Clone, Copy)]
+pub(crate) enum Signal {
+    Tense,
+    Person,
+}
+
+struct Run {
+    class: usize,
+    count: usize,
+    span: Span,
+}
+
+pub(crate) struct DriftStream {
+    signal: Signal,
+    min_run: usize,
+    min_sentences: usize,
+    min_dominance: usize,
+    cursor: (usize, usize, usize),
+    sentence: [usize; 3],
+    counts: [usize; 3],
+    section: Option<usize>,
+    active: Option<Run>,
+    runs: Vec<Run>,
+    next: usize,
+    dominant: Option<usize>,
+}
+
+impl DriftStream {
+    pub(crate) fn new(signal: Signal, min_run: usize, min_sentences: usize, min_dominance: usize) -> Self {
+        Self {
+            signal,
+            min_run,
+            min_sentences,
+            min_dominance,
+            cursor: (0, 0, 0),
+            sentence: [0; 3],
+            counts: [0; 3],
+            section: None,
+            active: None,
+            runs: Vec::new(),
+            next: 0,
+            dominant: None,
+        }
+    }
+
+    fn finish_run(&mut self) {
+        if let Some(run) = self.active.take()
+            && run.count >= self.min_run
+        {
+            self.runs.push(run);
+        }
+    }
+
+    fn finish_sentence(&mut self, span: Span, section: Option<usize>) {
+        if self.section != section {
+            self.finish_run();
+            self.section = section;
+        }
+        let hits = std::mem::take(&mut self.sentence);
+        let max = hits.iter().copied().max().unwrap_or(0);
+        if max == 0 || hits.iter().filter(|&&count| count == max).count() > 1 {
+            return;
+        }
+        let class = hits.iter().position(|&count| count == max).expect("nonzero highest count");
+        self.counts[class] += 1;
+        if let Some(run) = &mut self.active
+            && run.class == class
+        {
+            run.count += 1;
+            run.span.end = span.end;
+        } else {
+            self.finish_run();
+            self.active = Some(Run { class, count: 1, span });
+        }
+    }
+
+    pub(crate) fn advance(&mut self, doc: &Document, budget: usize, out: &mut Vec<Finding>) -> bool {
+        for _ in 0..budget {
+            if let Some(dominant) = self.dominant {
+                let Some(run) = self.runs.get(self.next) else { return true };
+                self.next += 1;
+                if run.class != dominant {
+                    let (rule, class, unit) = match self.signal {
+                        Signal::Tense => ("tense-drift", ["Past", "Present"][run.class], "tense"),
+                        Signal::Person => ("pov-drift", ["First", "Second", "Third"][run.class], "person"),
+                    };
+                    out.push(Finding {
+                        rule,
+                        message: format!("{} sentences drift into {class} {unit}", run.count),
+                        span: run.span,
+                    });
+                }
+                continue;
+            }
+            let (p, s, w) = self.cursor;
+            let Some(paragraph) = doc.paragraphs.get(p) else {
+                self.finish_run();
+                let dominant = match self.signal {
+                    Signal::Tense => usize::from(self.counts[1] > self.counts[0]),
+                    Signal::Person => (0..3).max_by_key(|&i| self.counts[i]).expect("three person classes"),
+                };
+                self.dominant = Some(dominant);
+                let total = self.counts.iter().sum::<usize>();
+                if total < self.min_sentences || self.counts[dominant] * 100 < total * self.min_dominance {
+                    return true;
+                }
+                continue;
+            };
+            let sentence = &paragraph.sentences[s];
+            if let Some(word) = sentence.words.get(w)
+                && !doc.in_dialogue(word.span)
+            {
+                let class = match self.signal {
+                    Signal::Tense => tense::signal(&word.lower),
+                    Signal::Person => pov::signal(&word.lower),
+                };
+                if let Some(class) = class {
+                    self.sentence[class] += 1;
+                }
+            }
+            self.cursor = if w + 1 < sentence.words.len() {
+                (p, s, w + 1)
+            } else {
+                self.finish_sentence(sentence.span, paragraph.section);
+                if s + 1 < paragraph.sentences.len() { (p, s + 1, 0) } else { (p + 1, 0, 0) }
+            };
+        }
+        false
+    }
+
+    pub(crate) fn retained_bytes(&self) -> usize {
+        self.runs.capacity() * size_of::<Run>()
+    }
+
+    pub(crate) fn counts(&self) -> [usize; 3] {
+        self.counts
+    }
+
+    pub(crate) fn dominant(&self) -> usize {
+        self.dominant.expect("drift baseline has completed")
+    }
+}

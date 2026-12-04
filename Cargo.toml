@@ -5,10 +5,11 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
+homepage.workspace = true
 authors.workspace = true
 description = "Mechanical prose analysis for WritersLogic applications and writers"
 readme = "README.md"
-include = ["src/**", "data/**", "build.rs", "Cargo.toml", "README.md", "LICENSE*"]
+include = ["/src/**", "/data/**", "/build.rs", "/Cargo.toml", "/README.md", "/LICENSE*"]
 autotests = false
 default-run = "bluepencil"
 
@@ -37,7 +38,7 @@ lsp = ["graph", "dep:tokio", "dep:tower-lsp"]
 [workspace]
 resolver = "2"
 members = [".", "crates/bluepencil-node", "crates/bluepencil-web"]
-exclude = ["xtask", "fuzz"]
+exclude = ["fuzz"]
 
 [workspace.package]
 version = "0.3.0"

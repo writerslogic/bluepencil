@@ -23,6 +23,20 @@ pub fn find(doc: &Document, lex: &Lexicons, diagnostics: &[Diagnostic]) -> Vec<F
 
 pub(crate) fn find_paragraph(p: &Paragraph, lex: &Lexicons, mask: u16) -> Vec<Finding> {
     let mut out = Vec::new();
+    for sentence in &p.sentences {
+        find_words(sentence, lex, mask, 0..sentence.words.len(), &mut [0; 6], &mut out);
+    }
+    out
+}
+
+pub(crate) fn find_words(
+    sentence: &crate::document::Sentence,
+    lex: &Lexicons,
+    mask: u16,
+    words: std::ops::Range<usize>,
+    next: &mut [usize; 6],
+    out: &mut Vec<Finding>,
+) {
     let enabled = |d: Diagnostic| mask & (1 << d as u8) != 0;
     let sets = [
         (Diagnostic::Filter, "filter", &lex.filter),
@@ -31,51 +45,49 @@ pub(crate) fn find_paragraph(p: &Paragraph, lex: &Lexicons, mask: u16) -> Vec<Fi
         (Diagnostic::Tics, "tic", &lex.tics),
     ]
     .map(|(d, rule, set)| if enabled(d) && !set.is_empty() { Some((rule, set)) } else { None });
-    for sentence in &p.sentences {
-        // Each lexicon has independent greedy coverage: a hit in one must not
-        // suppress another rule or an overlapping candidate from a different set.
-        let mut next = [0usize; 6];
-        for (i, w) in sentence.words.iter().enumerate() {
-            if enabled(Diagnostic::Adverbs)
-                && w.lower.len() > 4
-                && w.lower.ends_with("ly")
-                && !lex.not_adverbs.contains(&w.lower)
-            {
-                out.push(Finding { rule: "adverb", message: w.lower.as_str().to_owned(), span: w.span });
+    for (i, w) in sentence.words[words.clone()].iter().enumerate() {
+        let i = i + words.start;
+        if enabled(Diagnostic::Adverbs)
+            && w.lower.len() > 4
+            && w.lower.ends_with("ly")
+            && !lex.not_adverbs.contains(&w.lower)
+        {
+            out.push(Finding { rule: "adverb", message: w.lower.as_str().to_owned(), span: w.span });
+        }
+        for (index, set) in sets.iter().enumerate() {
+            if i < next[index] {
+                continue;
             }
-            for (index, set) in sets.iter().enumerate() {
-                if i < next[index] {
+            if let Some((rule, set)) = set
+                && let Some((phrase, span)) = set.match_at(&sentence.words, i)
+            {
+                next[index] = i + phrase.len();
+                if *rule == "cliche" && super::cliches::literal_food_phrase(&sentence.words, i, phrase) {
                     continue;
                 }
-                if let Some((rule, set)) = set
-                    && let Some((phrase, span)) = set.match_at(&sentence.words, i)
-                {
-                    next[index] = i + phrase.len();
-                    out.push(Finding { rule, message: phrase.join(" "), span });
-                }
-            }
-            if enabled(Diagnostic::Passive)
-                && i >= next[4]
-                && let Some((finding, end)) = super::passive::match_at(&sentence.words, i, lex)
-            {
-                next[4] = end;
-                out.push(finding);
-            }
-            if enabled(Diagnostic::Nominalizations)
-                && i >= next[5]
-                && let Some((phrase, span)) = lex.nominalizations.match_at(&sentence.words, i)
-            {
-                next[5] = i + phrase.len();
-                let mut message = phrase.join(" ");
-                if let Some(verb) = lex.nominalizations.suggestion(&message) {
-                    message.push_str(" -> ");
-                    message.push_str(verb);
-                }
-                out.push(Finding { rule: "nominal", message, span });
+                out.push(Finding { rule, message: phrase.join(" "), span });
             }
         }
+        if enabled(Diagnostic::Passive)
+            && i >= next[4]
+            && let Some((finding, end)) = super::passive::match_at(&sentence.words, i, lex)
+        {
+            next[4] = end;
+            out.push(finding);
+        }
+        if enabled(Diagnostic::Nominalizations)
+            && i >= next[5]
+            && let Some((phrase, span)) = lex.nominalizations.match_at(&sentence.words, i)
+        {
+            next[5] = i + phrase.len();
+            let mut message = phrase.join(" ");
+            if let Some(verb) = lex.nominalizations.suggestion(&message) {
+                message.push_str(" -> ");
+                message.push_str(verb);
+            }
+            out.push(Finding { rule: "nominal", message, span });
+        }
     }
-    out
 }
 
 pub fn counts(findings: &[Finding]) -> [usize; 7] {

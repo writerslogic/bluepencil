@@ -15,6 +15,7 @@ pub struct Parsed {
     pub breaks: Vec<usize>,
     /// Formats with explicit dialogue structure report it; otherwise quotes are scanned.
     pub dialogue: Option<Vec<Span>>,
+    pub(crate) block_quotes: Vec<Span>,
 }
 
 pub fn parse(source: &str, format: Format) -> Parsed {

@@ -9,7 +9,7 @@ fn analyzed(source: &str, format: Format) -> BrowserManuscript {
 }
 
 fn has(manuscript: &BrowserManuscript, rule: &str) -> bool {
-    manuscript.findings.iter().any(|finding| finding.rule == rule)
+    manuscript.rule_counts.contains_key(rule)
 }
 
 fn for_rule(manuscript: &BrowserManuscript, rule: &str) -> VisibleReview {
@@ -21,6 +21,16 @@ fn for_rule(manuscript: &BrowserManuscript, rule: &str) -> VisibleReview {
 fn selected_text(source: &str, finding: &FindingView) -> String {
     let utf16: Vec<_> = source.encode_utf16().collect();
     String::from_utf16(&utf16[finding.start..finding.end]).unwrap()
+}
+
+#[test]
+fn visible_agreement_replacement_uses_source_utf16_offsets() {
+    let source = "# Chapter\n\n🗝 The **keys** to the cabinet is missing.\n\n> The hinges is loose.";
+    let manuscript = analyzed(source, Format::Markdown);
+    let findings = for_rule(&manuscript, "subject-verb-agreement");
+    assert_eq!(findings.total, 1);
+    assert_eq!(findings.findings[0].replacement.as_deref(), Some("are"));
+    assert_eq!(selected_text(source, &findings.findings[0]), "is");
 }
 
 #[test]

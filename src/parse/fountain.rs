@@ -81,7 +81,7 @@ pub fn parse(source: &str) -> Parsed {
     blank_between(source, &mut mask, "[[", "]]");
     blank_between(source, &mut mask, "/*", "*/");
     dialogue.sort();
-    Parsed { prose: mask.finish(), headings, breaks: Vec::new(), dialogue: Some(dialogue) }
+    Parsed { prose: mask.finish(), headings, breaks: Vec::new(), dialogue: Some(dialogue), block_quotes: Vec::new() }
 }
 
 fn title_page(all: &[(usize, &str)], mask: &mut Mask) -> usize {

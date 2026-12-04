@@ -63,3 +63,22 @@ fn real_bundled_corpus_flags_a_hammered_word_but_not_ordinary_prose() {
     );
     assert!(overused(&[ordinary], &lex, 3.0, 3).is_empty());
 }
+
+#[test]
+fn author_baseline_uses_independent_samples_and_resists_a_single_outlier() {
+    use bluepencil::analysis::overuse::AuthorBaseline;
+    let lex = Lexicons::default();
+    let sample = |n, label| {
+        let mut source = format!("{label} {}", "window ".repeat(n));
+        source.push_str(&"stairs ".repeat(99 - n));
+        Document::mechanical(label, source, Format::Plain)
+    };
+    let references = [sample(2, "First"), sample(2, "Second"), sample(90, "Third")];
+    assert!(AuthorBaseline::fit(&references[..2], &lex).is_err());
+    let baseline = AuthorBaseline::fit(&references, &lex).unwrap();
+    let habitual = baseline.overused(&[sample(2, "Draft")], &lex, 3.0, 3);
+    assert!(!habitual.iter().any(|row| row.word == "window"));
+    let unusual = baseline.overused(&[sample(8, "Draft")], &lex, 3.0, 3);
+    let window = unusual.iter().find(|row| row.word == "window").unwrap();
+    assert_eq!(window.ratio, 4.0);
+}

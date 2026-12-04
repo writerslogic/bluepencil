@@ -10,6 +10,7 @@ Mechanical prose analysis from **WritersLogic**. Measure readability, repetition
 cargo install bluepencil
 bluepencil report manuscript.md
 bluepencil check manuscript.md --json
+bluepencil agreement manuscript.md
 cargo add bluepencil --no-default-features
 cargo install bluepencil --no-default-features --features lsp --bin bluepencil-lsp
 ```
@@ -31,6 +32,10 @@ The next npm distribution is `bluepencil`, containing all five supported native 
 Licensed under MIT OR Apache-2.0. Bundled lexicon and browser asset notices remain alongside their data.
 
 For continuous analysis, retain an `AnalysisEngine`. `replace(base_revision, byte_span, replacement)` validates edits, returns immediate invalidations and offset relocations, and supersedes pending work. `advance` and native `advance_for` resume the same queue, prioritizing visible paragraphs before contextual and global checks. Selected diagnostics, depth, evidence extraction, source admission and estimated retained-memory budgets are caller-controlled. Apply deltas in sequence; use `(revision, sequence)` to reject stale responses. `snapshot` returns current findings and rule assessment states. An empty pending queue does not imply every selected rule was assessed: depth or missing evidence can leave rules unassessed.
+
+Use half-open UTF-8 spans for edits and findings. Position helpers use one-based lines and UTF-16 columns. Replay removals, paragraph relocations, and additions in that order. A relocation applies to both the finding and its related span. Recover from a sequence gap with a snapshot. The Node worker can omit events from superseded requests.
+
+With the `graph` feature, attach an `Arc<DocumentAnalysis>` from Narrative Graph using `set_evidence` and the revision used to produce it. Extract against the document's masked `prose` so byte spans align. Set `extract_evidence: false` to supply evidence explicitly. A source edit that changes the masked prose detaches the old evidence. BluePencil checks the revision and span bounds. The caller supplies the source association because Narrative Graph 0.3.1 carries no source identity in its result. Its extraction call runs synchronously in the evidence stage. The other queued diagnostic stages resume in bounded token or occurrence batches.
 
 The engine interns normalized words, updates frequencies through edits, reuses exact paragraphs across moves, retains sentence-bounded n-gram occurrences, and propagates echo windows until context converges. Requested counts and readability use composable summaries updated through insertions and deletions. Plain text and syntax-free Markdown paragraph edits use local segmentation. Formatting changes conservatively rebuild the markup mask and reuse unchanged tokens. UTF-8/UTF-16 positions share an incrementally maintained sparse index. Native deadlines and cancellation are cooperative between work units; upstream extraction and whole-manuscript diagnostics can overrun one budget. For orchestrated applications, set `extract_evidence: false` and supply revision-matched Narrative Graph evidence through `set_evidence`.
 

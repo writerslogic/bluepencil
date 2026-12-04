@@ -1,4 +1,5 @@
 mod adverbs;
+mod agreement;
 mod arc;
 mod cast;
 mod check;
@@ -77,6 +78,7 @@ pub fn run(cli: Cli) -> Result<Status> {
         Command::Adverbs(a) => adverbs::run(&ctx, &a),
         Command::Cliches(a) => cliches::run(&ctx, &a),
         Command::Passive(a) => passive::run(&ctx, &a),
+        Command::Agreement(a) => agreement::run(&ctx, &a),
         Command::Overused(a) => overused::run(&ctx, &a),
         Command::Wdiff(a) => wdiff::run(&ctx, &a),
         Command::Split(a) => split::run(&ctx, &a),

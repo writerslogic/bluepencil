@@ -1,0 +1,38 @@
+{
+  "scope": "Independent replication after round one missed the predeclared improvement criterion. The original and round-one engines are comparators. The revised representation resolves or preserves ambiguous roles at punctuation boundaries, noun compounds, unmarked relative clauses and existential inversion.",
+  "development": ["paired contextual contrasts", "previously inspected FCE, CoNLL and BLiMP", "CWEB and GUM official test from round one, now retrospective"],
+  "inputs": {
+    "gmeg.tar.gz": "21153c71e607673641bae4c717eb2bf615d389a5f23c985215769ccf906060be",
+    "jfleg.tar.gz": "fbf9e18d3f89043498bfe0fd48ec9333f968817884e5ff79547987e33ef03467",
+    "gum-test.conllu": "3d82f594c1945994230f6376ef5f7251954764e692fb063cddf4f698ee286f91",
+    "verb-form-vocab.txt": "5906804ec8a1acd8cbfc2918522bf429ce5edded8bbc46ffc2be861d280d3abf"
+  },
+  "sources": {
+    "gmeg.tar.gz": "https://codeload.github.com/grammarly/GMEG/tar.gz/83be7cd0a94f6986028bd60ca7fa2c8ba036ad3b",
+    "jfleg.tar.gz": "https://codeload.github.com/keisks/jfleg/tar.gz/ee06ff806a208aba815ac45313f4e750a48330a5",
+    "gum-test.conllu": "https://raw.githubusercontent.com/UniversalDependencies/UD_English-GUM/d650dac3b46abb373c98f23c8568e1044024b992/en_gum-ud-dev.conllu",
+    "verb-form-vocab.txt": "https://raw.githubusercontent.com/grammarly/gector/3d41d2841512d2690cffce1b5ac6795fe9a0a5dd/data/verb-form-vocab.txt"
+  },
+  "parallel": {
+    "GMEG-Wiki": {
+      "archive": "gmeg.tar.gz", "source": "data/test/wiki/source",
+      "references": ["data/test/wiki/ref0", "data/test/wiki/ref1", "data/test/wiki/ref2", "data/test/wiki/ref3"]
+    },
+    "JFLEG": {
+      "archive": "jfleg.tar.gz", "source": "test/test.src",
+      "references": ["test/test.ref0", "test/test.ref1", "test/test.ref2", "test/test.ref3"]
+    }
+  },
+  "gum_genres": ["academic", "bio", "essay", "fiction", "letter", "news", "voyage", "whow"],
+  "minimum_votes": 2,
+  "margins": [1, 3, 5, 6, 7, 8, 9, 10, 12, 16, 32],
+  "operating_margin": 6,
+  "bootstrap_replicates": 2000,
+  "annotation_rule": "Source-preserving token diff. A source span and replacement must each be one token and form a present agreement or past-be pair from the pinned inflection inventory or the auxiliary inventory. At least two of four independently released human corrections must support the same span and replacement. These are human-supported inflection edits, including possible nominal ambiguities, not manually labeled agreement gold. Count all admitted alerts. Unmatched edits remain unadjudicated except for the positive GUM human syntax rules frozen in protocol.json. Report excluded single-reference edits and all clean paragraphs or sentences.",
+  "release_criteria": {
+    "independent": "At margin 6 preserve the number of matched repairs across both parallel corpora, losing at most one matched repair in either. Either gain at least three matches without more reference mismatches or reduce parallel mismatches by at least 20% and three reports. GUM verified harm must not increase. No confirmation threshold tuning.",
+    "retrospective": "On CWEB recheck coverage at the original margin and the originally frozen criterion as a regression check. This rerun is development evidence.",
+    "selection": "Prefer selective over lattice only if it adds at least one exact independent repair or reduces independently verified harm by at least one with no loss of exact matches. The selective and always policies must issue the same repairs at every cut with at least 70% fewer model calls. Keep the incumbent default if neither approach passes.",
+    "runtime": "Apply the original cumulative delta, memory and UI latency criteria. Results are hardware-specific."
+  }
+}

@@ -8,39 +8,24 @@ pub struct Position {
 
 #[derive(Debug, Clone)]
 pub struct LineIndex {
-    starts: Vec<usize>,
     index: SourceIndex,
 }
 
 impl LineIndex {
     pub fn shrink_to_fit(&mut self) {
-        self.starts.shrink_to_fit();
         self.index.checkpoints.shrink_to_fit();
     }
     pub fn source_index(&self) -> &SourceIndex {
         &self.index
     }
     pub fn retained_bytes(&self) -> usize {
-        self.starts.capacity() * std::mem::size_of::<usize>()
-            + self.index.checkpoints.capacity() * std::mem::size_of::<SourcePosition>()
+        self.index.checkpoints.capacity() * std::mem::size_of::<SourcePosition>()
     }
     pub fn replace(&mut self, source: &str, span: crate::Span, replacement: &str) {
         self.index.replace(source, span, replacement);
-        let first = self.starts.partition_point(|&start| start <= span.start);
-        let last = self.starts.partition_point(|&start| start <= span.end);
-        let shift = replacement.len() as isize - span.len() as isize;
-        let inserted = replacement.bytes().enumerate().filter(|(_, b)| *b == b'\n').map(|(i, _)| span.start + i + 1);
-        self.starts.splice(first..last, inserted);
-        // Old suffix offsets have not moved yet; use the number of inserted line starts.
-        let inserted_count = replacement.bytes().filter(|&b| b == b'\n').count();
-        for start in &mut self.starts[first + inserted_count..] {
-            *start = start.wrapping_add_signed(shift);
-        }
     }
     pub fn new(text: &str) -> Self {
-        let mut starts = vec![0];
-        starts.extend(text.bytes().enumerate().filter(|(_, b)| *b == b'\n').map(|(i, _)| i + 1));
-        Self { starts, index: SourceIndex::new(text) }
+        Self { index: SourceIndex::new(text) }
     }
 
     pub fn utf16_position(&self, text: &str, offset: usize) -> Position {
@@ -50,11 +35,10 @@ impl LineIndex {
 
     /// One-based line and UTF-16 column; rejects the middle of surrogate pairs.
     pub fn byte_offset(&self, text: &str, line: usize, column: usize) -> Option<usize> {
-        let start = *self.starts.get(line.checked_sub(1)?)?;
-        let end = self.starts.get(line).copied().unwrap_or(text.len());
-        let units = self.index.position(text, start).utf16.checked_add(column.checked_sub(1)?)?;
+        let start = self.index.line_start(text, line)?;
+        let units = start.utf16.checked_add(column.checked_sub(1)?)?;
         let byte = self.index.checked_byte(text, units)?;
-        (byte <= end && self.index.position(text, byte).line == line).then_some(byte)
+        (self.index.position(text, byte).line == line).then_some(byte)
     }
 
     /// One-based line and column (columns count characters, not bytes).
@@ -135,6 +119,24 @@ impl SourceIndex {
         (self.position(source, byte).utf16 == utf16).then_some(byte)
     }
 
+    fn line_start(&self, source: &str, line: usize) -> Option<SourcePosition> {
+        let mut position = self.checkpoints[0];
+        if line == 0 {
+            return None;
+        }
+        if line > 1 {
+            let index = self.checkpoints.partition_point(|p| p.line < line) - 1;
+            position = self.checkpoints[index];
+            for character in source[position.byte..].chars() {
+                position.advance(character);
+                if position.line == line {
+                    break;
+                }
+            }
+        }
+        (position.line == line).then_some(position)
+    }
+
     fn replace(&mut self, source: &str, span: crate::Span, replacement: &str) {
         let base = self.checkpoints.partition_point(|p| p.byte <= span.start) - 1;
         let tail = self.checkpoints.partition_point(|p| p.byte < span.end).max(base + 1);
@@ -147,6 +149,10 @@ impl SourceIndex {
         let byte_shift = replacement.len() as isize - span.len() as isize;
         let unit_shift = new_end.utf16 as isize - old_end.utf16 as isize;
         let line_shift = new_end.line as isize - old_end.line as isize;
+        let column_changed = new_end.column != old_end.column || new_end.utf16_column != old_end.utf16_column;
+        if tail == base + 1 && byte_shift == 0 && unit_shift == 0 && line_shift == 0 && !column_changed {
+            return;
+        }
         let mut position = self.checkpoints[base];
         let mut checkpoint_byte = position.byte;
         let mut middle = Vec::new();
@@ -162,9 +168,11 @@ impl SourceIndex {
             }
         }
         for checkpoint in &mut self.checkpoints[tail..] {
-            if checkpoint.line == old_end.line {
+            if column_changed && checkpoint.line == old_end.line {
                 checkpoint.column = new_end.column + (checkpoint.column - old_end.column);
                 checkpoint.utf16_column = new_end.utf16_column + (checkpoint.utf16_column - old_end.utf16_column);
+            } else if byte_shift == 0 && unit_shift == 0 && line_shift == 0 {
+                break;
             }
             checkpoint.byte = checkpoint.byte.wrapping_add_signed(byte_shift);
             checkpoint.utf16 = checkpoint.utf16.wrapping_add_signed(unit_shift);

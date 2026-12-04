@@ -12,7 +12,10 @@ pub mod text;
 
 pub use analysis::Finding;
 pub use document::{Document, Format, Heading, Paragraph, Sentence, Word};
-pub use engine::{AnalysisConfig, AnalysisDelta, AnalysisEngine, CancellationToken, Depth, Diagnostic};
+pub use engine::{
+    AgreementExplanation, AgreementStrategy, AnalysisConfig, AnalysisDelta, AnalysisEngine, CancellationToken, Depth,
+    Diagnostic,
+};
 pub use lexicon::Lexicons;
 pub use location::Position;
 pub use span::Span;

@@ -47,6 +47,28 @@ fn assert_fresh(engine: &mut AnalysisEngine) {
         .map(|f| (f.finding.message, f.finding.span))
         .collect();
     assert_eq!(actual_echoes, expected_echoes);
+    let expected_repeats: std::collections::BTreeSet<_> = bluepencil::analysis::repetition::repeats(
+        engine.document(),
+        &Lexicons::shared(),
+        engine.config().repeat_min,
+        engine.config().repeat_max,
+        engine.config().repeat_count,
+    )
+    .into_iter()
+    .flat_map(|repeat| {
+        repeat
+            .spans
+            .into_iter()
+            .map(move |span| (format!("\"{}\" appears {} times", repeat.phrase, repeat.count), span))
+    })
+    .collect();
+    let actual_repeats = engine
+        .findings(None)
+        .into_iter()
+        .filter(|f| f.finding.rule == "repeated-phrase")
+        .map(|f| (f.finding.message, f.finding.span))
+        .collect();
+    assert_eq!(expected_repeats, actual_repeats);
     assert_eq!(
         serde_json::to_value(bluepencil::analysis::readability::document(engine.document())).unwrap(),
         serde_json::to_value(bluepencil::stats::readability::score(
@@ -102,6 +124,10 @@ fn apply(state: &mut BTreeMap<u64, TrackedFinding>, delta: AnalysisDelta) {
         for f in state.values_mut().filter(|f| f.owner == relocation.owner) {
             f.finding.span.start = f.finding.span.start.wrapping_add_signed(shift);
             f.finding.span.end = f.finding.span.end.wrapping_add_signed(shift);
+            if let Some(related) = &mut f.related {
+                related.start = related.start.wrapping_add_signed(shift);
+                related.end = related.end.wrapping_add_signed(shift);
+            }
         }
     }
     for finding in delta.added {
@@ -259,4 +285,337 @@ fn corrected_evidence_is_revision_checked_and_reassessed() {
     assert_fresh(&mut e);
     e.replace(e.revision(), Span::new(0, 4), "Elena").unwrap();
     assert!(e.set_evidence(0, evidence).is_err());
+}
+
+#[test]
+fn progressing_inside_an_oversized_sentence_preserves_exact_findings_after_supersession() {
+    let source = format!("😀 {} lantern quietly.", "the north window closed ".repeat(780));
+    let config = AnalysisConfig {
+        diagnostics: vec![Diagnostic::Adverbs, Diagnostic::Echoes, Diagnostic::Repetition, Diagnostic::Pov],
+        include_names: true,
+        ..Default::default()
+    };
+    let make =
+        |source: &str| AnalysisEngine::new("test", source, Format::Plain, config.clone(), Lexicons::shared()).unwrap();
+    let mut retained = make(&source);
+    let first = retained.advance(1, &CancellationToken::default());
+    assert_eq!(first.work.local_paragraphs, 0);
+    assert!(first.pending > 0);
+    let cancelled = CancellationToken::default();
+    cancelled.cancel();
+    let paused = retained.advance(usize::MAX, &cancelled);
+    assert!(paused.cancelled && paused.added.is_empty());
+    retained.replace(0, Span::new(0, 4), "é").unwrap();
+    finish(&mut retained);
+    let mut fresh = make(&retained.document().source);
+    finish(&mut fresh);
+    assert_eq!(normalized(&retained), normalized(&fresh));
+}
+
+#[test]
+fn same_size_edit_preserves_unaffected_repeat_selection_and_rechecks_crossings() {
+    let source = "She moved quietly.\n\nHe opened the long black gate.\n\nShe opened the long black gate.\n\nI opened the long black gate.";
+    let mut e = engine(source, Format::Plain);
+    finish(&mut e);
+    let ids = |e: &AnalysisEngine| {
+        e.findings(None).into_iter().filter(|f| f.finding.rule == "repeated-phrase").map(|f| f.id).collect::<Vec<_>>()
+    };
+    let before = ids(&e);
+    assert!(!before.is_empty());
+    let at = source.find("quietly").unwrap();
+    e.replace(0, Span::new(at, at + 7), "quickly").unwrap();
+    finish(&mut e);
+    assert_eq!(ids(&e), before);
+    assert_eq!(e.counters().repetition_selections_reused, 1);
+    let at = e.document().source.find("black").unwrap();
+    e.replace(1, Span::new(at, at + 5), "green").unwrap();
+    assert_fresh(&mut e);
+    assert_ne!(ids(&e), before);
+}
+
+#[test]
+fn reducing_depth_removes_deeper_findings_and_reenabling_matches_fresh() {
+    let mut retained = engine("A lantern glowed. She grabbed the lantern and moved slowly.", Format::Plain);
+    finish(&mut retained);
+    assert!(retained.findings(None).iter().any(|finding| finding.finding.rule == "echo"));
+    let full = retained.config().clone();
+    let shallow = AnalysisConfig { depth: Depth::Local, ..full.clone() };
+    let delta = retained.configure(shallow).unwrap();
+    assert!(!delta.removed.is_empty());
+    assert!(retained.findings(None).iter().all(|finding| finding.finding.rule != "echo"));
+    retained.configure(full).unwrap();
+    assert_fresh(&mut retained);
+}
+
+#[test]
+fn agreement_agrees_through_modifiers_and_leaves_ambiguous_readings_open() {
+    let text = concat!(
+        "The keys to the cabinet is missing. The girl who doesn't annoy the adults works here. ",
+        "The locks that the caretaker checked is rusty. I insist that he stay. ",
+        "The students who is interested can apply. The team are here. If I were there, I would wait. ",
+        "They has a plan. Pat put her feet down. There was no discounts available. How are you? ",
+        "The trainees aren’t ready. The trainer aren’t ready. A new gold watch. The wind may howl."
+    );
+    let mut analyzer = engine(text, Format::Plain);
+    analyzer.configure(AnalysisConfig { diagnostics: vec![Diagnostic::Agreement], ..Default::default() }).unwrap();
+    finish(&mut analyzer);
+    let results = analyzer.findings(None);
+    let evidence: Vec<_> = results
+        .iter()
+        .map(|f| {
+            (
+                analyzer.document().text(f.finding.span),
+                f.replacement.as_deref().unwrap(),
+                analyzer.document().text(f.related.unwrap()),
+            )
+        })
+        .collect();
+    assert_eq!(
+        evidence,
+        [
+            ("is", "are", "keys"),
+            ("is", "are", "locks"),
+            ("is", "are", "students"),
+            ("has", "have", "They"),
+            ("was", "were", "discounts"),
+            ("aren’t", "isn’t", "trainer"),
+        ]
+    );
+}
+
+#[test]
+fn agreement_quote_context_converges_and_relocates_later_findings() {
+    let text = "“That was yesterday.\n\nThe keys to the cabinet is missing.\n\n“See for yourself.”\n\n🗝 The locks by the door is rusty.";
+    let config = AnalysisConfig { diagnostics: vec![Diagnostic::Agreement], ..Default::default() };
+    let mut analyzer = AnalysisEngine::new("quotes", text, Format::Plain, config.clone(), Lexicons::shared()).unwrap();
+    finish(&mut analyzer);
+    let initial = analyzer.findings(None);
+    assert_eq!(initial.len(), 1);
+    let id = initial[0].id;
+    let delta = analyzer.replace(0, Span::new(0, '“'.len_utf8()), "").unwrap();
+    assert!(!delta.removed.contains(&id));
+    finish(&mut analyzer);
+    let findings = analyzer.findings(None);
+    assert_eq!(findings.len(), 2);
+    assert_eq!(findings[1].id, id);
+    assert_eq!(analyzer.document().text(findings[1].related.unwrap()), "locks");
+    let inserted = findings[0].id;
+    let delta = analyzer.replace(1, Span::new(0, 0), "“").unwrap();
+    assert!(delta.removed.contains(&inserted));
+    assert!(!delta.removed.contains(&id));
+    finish(&mut analyzer);
+    assert_eq!(analyzer.findings(None)[0].id, id);
+    analyzer.configure(AnalysisConfig { agreement_in_quotes: true, ..config }).unwrap();
+    finish(&mut analyzer);
+    assert_eq!(analyzer.findings(None).len(), 2);
+}
+
+#[test]
+fn agreement_editing_cue_and_quoted_markup_updates_scope() {
+    for (format, text, marker, replacement) in [
+        (Format::Markdown, "> The keys is missing.\n\nThe locks is rusty.", "> ", ""),
+        (Format::Fountain, "MARA\nThe keys is missing.\n\nThe locks is rusty.", "MARA", "= note"),
+    ] {
+        let config = AnalysisConfig { diagnostics: vec![Diagnostic::Agreement], ..Default::default() };
+        let mut analyzer = AnalysisEngine::new("markup", text, format, config, Lexicons::shared()).unwrap();
+        finish(&mut analyzer);
+        let initial = analyzer.findings(None);
+        assert_eq!(initial.len(), 1);
+        assert_eq!(analyzer.document().text(initial[0].related.unwrap()), "locks");
+        analyzer.replace(0, Span::new(0, marker.len()), replacement).unwrap();
+        finish(&mut analyzer);
+        let findings = analyzer.findings(None);
+        assert_eq!(findings.len(), 2);
+        assert_eq!(findings[1].id, initial[0].id);
+        assert_eq!(analyzer.document().text(findings[0].related.unwrap()), "keys");
+    }
+}
+
+#[test]
+fn internal_fountain_edit_preserves_speech_ranges_and_uses_the_local_path() {
+    let text =
+        "INT. STUDY - NIGHT\n\nMARA\nThe keys is missing.\n\nMARA\nThe doors are locked.\n\nThe locks is rusted.";
+    let mut doc = Document::mechanical("scene", text, Format::Fountain);
+    let start = text.find("keys").unwrap();
+    let work = doc.replace(Span::new(start, start + 4), "clé").unwrap();
+    let fresh = Document::mechanical("scene", &doc.source, Format::Fountain);
+    assert_eq!(doc.dialogue, fresh.dialogue);
+    assert_eq!(doc.prose, fresh.prose);
+    assert_eq!(doc.word_count(), fresh.word_count());
+    assert!(work.rescanned_bytes < text.len());
+}
+
+#[test]
+fn agreement_keeps_quote_delimiters_in_paragraphs_without_words() {
+    let text = "Narration.\n\n“\n\nThe hinges is loose.\n\n”\n\nThe doors is open.";
+    let config = AnalysisConfig { diagnostics: vec![Diagnostic::Agreement], ..Default::default() };
+    let mut analyzer = AnalysisEngine::new("quotes", text, Format::Plain, config, Lexicons::shared()).unwrap();
+    finish(&mut analyzer);
+    assert_eq!(analyzer.findings(None).len(), 1);
+    let close = text.find('”').unwrap();
+    let delta = analyzer.replace(0, Span::new(close, close + '”'.len_utf8()), "").unwrap();
+    assert_eq!(delta.removed.len(), 1);
+    finish(&mut analyzer);
+    assert!(analyzer.findings(None).is_empty());
+    assert_fresh(&mut analyzer);
+}
+
+#[test]
+fn agreement_checks_that_the_target_is_a_finite_verb() {
+    let config = AnalysisConfig { diagnostics: vec![Diagnostic::Agreement], ..Default::default() };
+    let text = concat!(
+        "Do not hesitate to call. A phone call in time for an ambulance can save a life. ",
+        "The bus stop you should get off at is by the school. Lots of books, papers. ",
+        "I prepared a report for the students who want to apply. ",
+        "There are some well - known bands playing tonight. The keys to the cabinet is missing."
+    );
+    let mut analyzer = AnalysisEngine::new("verb slot", text, Format::Plain, config, Lexicons::shared()).unwrap();
+    finish(&mut analyzer);
+    let findings = analyzer.findings(None);
+    assert_eq!(findings.len(), 1);
+    assert_eq!(analyzer.document().text(findings[0].related.unwrap()), "keys");
+    assert_eq!(findings[0].replacement.as_deref(), Some("are"));
+}
+
+#[test]
+fn agreement_competing_actions_follow_cumulative_edits() {
+    use bluepencil::AgreementStrategy::Selective;
+    use bluepencil::engine::{AgreementNumber, AgreementOutcome, AgreementRelation, AgreementRole};
+
+    let text = "🗝 The keys, along with the map, was missing.\n\nShe watch him.\n\nI wish she were here.";
+    let mut retained = AnalysisEngine::new(
+        "interpretations",
+        text,
+        Format::Plain,
+        AnalysisConfig {
+            diagnostics: vec![Diagnostic::Agreement],
+            agreement_strategy: Selective,
+            ..Default::default()
+        },
+        Lexicons::shared(),
+    )
+    .unwrap();
+    finish(&mut retained);
+    let initial = retained.findings(None);
+    assert_eq!(initial.len(), 2);
+    let was = initial[0].finding.span;
+    let explanation = retained.explain_agreement(0, was.start).unwrap().unwrap();
+    assert_eq!(explanation.span, was);
+    assert_eq!(explanation.outcome, AgreementOutcome::Repair);
+    assert_eq!(retained.document().text(was), "was");
+    let subject = explanation.readings[0].subject.unwrap();
+    assert_eq!(subject.relation, AgreementRelation::Interrupted);
+    assert_eq!(subject.number, AgreementNumber::Plural);
+    assert_eq!(retained.document().text(subject.span), "keys");
+    assert!(explanation.readings.iter().any(|r| r.replacement.is_none()));
+    assert!(retained.explain_agreement(0, 1).is_err());
+    let tail = retained.document().source.rfind("were").unwrap();
+    let wish = retained.explain_agreement(0, tail).unwrap().unwrap();
+    assert_eq!(wish.outcome, AgreementOutcome::Keep);
+    assert_eq!(wish.readings[0].role, AgreementRole::Irrealis);
+
+    let mut state = initial.iter().cloned().map(|f| (f.id, f)).collect();
+    for (needle, replacement) in
+        [("keys", "key"), ("map", "maps"), ("She", "Her"), (" him", " is broken"), ("wish", "know")]
+    {
+        let at = retained.document().source.find(needle).unwrap();
+        let revision = retained.revision();
+        apply(&mut state, retained.replace(revision, Span::new(at, at + needle.len()), replacement).unwrap());
+        assert!(retained.explain_agreement(revision, 0).is_err());
+        assert!(retained.apply_agreement(revision, initial[0].id).is_err());
+        let canceled = CancellationToken::default();
+        canceled.cancel();
+        let delta = retained.advance(usize::MAX, &canceled);
+        assert!(delta.cancelled && delta.added.is_empty());
+        apply(&mut state, delta);
+        while retained.pending() != 0 {
+            apply(&mut state, retained.advance(1, &CancellationToken::default()));
+        }
+        assert_fresh(&mut retained);
+        let actual: BTreeMap<_, _> = retained.findings(None).into_iter().map(|f| (f.id, f)).collect();
+        let bytes = &retained.document().source;
+        for (&id, projected) in &state {
+            let fresh = &actual[&id];
+            assert_eq!((projected.finding.span, projected.related), (fresh.finding.span, fresh.related));
+            assert!(bytes.get(fresh.finding.span.start..fresh.finding.span.end).is_some());
+            assert!(fresh.related.is_some_and(|s| bytes.get(s.start..s.end).is_some()));
+        }
+        assert_eq!(state.len(), actual.len());
+    }
+    let only = retained.findings(None);
+    assert_eq!(only.len(), 1);
+    let revision = retained.revision();
+    assert!(retained.apply_agreement(revision, initial[0].id).is_err());
+    let delta = retained.apply_agreement(revision, only[0].id).unwrap();
+    assert!(delta.removed.contains(&only[0].id));
+    assert!(retained.document().source.ends_with("I know she was here."));
+    finish(&mut retained);
+    assert!(retained.findings(None).is_empty());
+}
+
+#[test]
+fn agreement_minimum_margin_is_inclusive_and_reconfiguration_withdraws_repairs() {
+    let config = AnalysisConfig {
+        diagnostics: vec![Diagnostic::Agreement],
+        agreement_strategy: bluepencil::AgreementStrategy::Lattice,
+        agreement_min_margin: 8,
+        ..Default::default()
+    };
+    let mut retained =
+        AnalysisEngine::new("margin", "Why is the doors locked?", Format::Plain, config.clone(), Lexicons::shared())
+            .unwrap();
+    for (margin, count) in [(8, 1), (9, 1), (10, 0)] {
+        retained.configure(AnalysisConfig { agreement_min_margin: margin, ..config.clone() }).unwrap();
+        finish(&mut retained);
+        assert_eq!(retained.findings(None).len(), count);
+    }
+    let revision = retained.revision();
+    let invalid = AnalysisConfig { agreement_min_margin: 33, ..config };
+    assert!(retained.configure(invalid).is_err());
+    assert_eq!(retained.revision(), revision);
+    assert_eq!(retained.config().agreement_min_margin, 10);
+}
+
+#[test]
+fn default_agreement_preserves_finite_readings_in_modified_and_relative_clauses() {
+    let config = AnalysisConfig { diagnostics: vec![Diagnostic::Agreement], ..Default::default() };
+    let text = concat!(
+        "The keys stored in the safe was rusted. The key stored in the safes was rusted. ",
+        "A chef that try new tastes will learn. A chef that tries new tastes will learn."
+    );
+    let mut engine = AnalysisEngine::new("finite clauses", text, Format::Plain, config, Lexicons::shared()).unwrap();
+    finish(&mut engine);
+    let doc = engine.document();
+    let findings = engine.findings(None);
+    let readings: Vec<_> = findings
+        .iter()
+        .map(|f| (doc.text(f.finding.span), doc.text(f.related.unwrap()), f.replacement.as_deref().unwrap()))
+        .collect();
+    assert_eq!(readings, [("was", "keys", "were"), ("try", "chef", "tries")]);
+}
+
+#[test]
+fn agreement_quantity_evidence_stays_within_the_sentence() {
+    let config = AnalysisConfig { diagnostics: vec![Diagnostic::Agreement], ..Default::default() };
+    let text = "The year is 2024.\n\nYears is passing.\n\n12 years is a long wait.";
+    let mut engine = AnalysisEngine::new("quantity", text, Format::Plain, config, Lexicons::shared()).unwrap();
+    finish(&mut engine);
+    let findings = engine.findings(None);
+    assert_eq!(findings.len(), 1);
+    assert_eq!(engine.document().text(findings[0].related.unwrap()), "Years");
+    let at = text.find("2024").unwrap();
+    let change = engine.replace(0, Span::new(at, at + 4), "late").unwrap();
+    assert!(!change.removed.contains(&findings[0].id));
+    let mut fresh = AnalysisEngine::new(
+        "quantity",
+        engine.document().source.as_str(),
+        Format::Plain,
+        engine.config().clone(),
+        Lexicons::shared(),
+    )
+    .unwrap();
+    finish(&mut engine);
+    finish(&mut fresh);
+    assert_eq!(normalized(&engine), normalized(&fresh));
+    assert_eq!(engine.findings(None)[0].id, findings[0].id);
 }

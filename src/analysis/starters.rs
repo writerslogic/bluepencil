@@ -26,36 +26,61 @@ pub fn starters(doc: &Document, run: usize) -> Starters {
     let mut sentence = HashMap::new();
     let mut paragraph = HashMap::new();
     let mut findings = Vec::new();
-
+    let mut stream = StarterStream::new(run);
     for p in &doc.paragraphs {
         if let Some(w) = p.sentences.first().and_then(|s| s.words.first()) {
             *paragraph.entry(w.lower.as_str().to_owned()).or_default() += 1;
         }
-    }
-
-    let firsts: Vec<(&str, Span)> =
-        doc.sentences().filter_map(|s| s.words.first().map(|w| (w.lower.as_str(), s.span))).collect();
-    for (w, _) in &firsts {
-        *sentence.entry(w.to_string()).or_default() += 1;
-    }
-
-    let mut i = 0;
-    while i < firsts.len() {
-        let next_heading = doc.headings.partition_point(|heading| heading.span.start <= firsts[i].1.start);
-        let section_end = doc.headings.get(next_heading).map_or(doc.source.len(), |heading| heading.span.start);
-        let j =
-            i + firsts[i..].iter().take_while(|(word, span)| *word == firsts[i].0 && span.start < section_end).count();
-        if j - i >= run {
-            findings.push(Finding {
-                rule: "repeated-starter",
-                message: format!("{} sentences in a row start with \"{}\"", j - i, firsts[i].0),
-                span: Span::new(firsts[i].1.start, firsts[j - 1].1.end),
-            });
+        for (index, s) in p.sentences.iter().enumerate() {
+            if let Some(w) = s.words.first() {
+                *sentence.entry(w.lower.as_str().to_owned()).or_default() += 1;
+            }
+            stream.observe(p, index, &mut findings);
         }
-        i = j;
     }
+    stream.finish(&mut findings);
 
     Starters { sentence: ranked(sentence), paragraph: ranked(paragraph), findings }
+}
+
+pub(crate) struct StarterStream {
+    min_run: usize,
+    active: Option<(std::sync::Arc<String>, Option<usize>, Span, usize)>,
+}
+
+impl StarterStream {
+    pub(crate) fn new(min_run: usize) -> Self {
+        Self { min_run, active: None }
+    }
+
+    pub(crate) fn observe(&mut self, p: &crate::Paragraph, index: usize, out: &mut Vec<Finding>) {
+        let s = &p.sentences[index];
+        let Some(word) = s.words.first() else { return };
+        if super::echoes::parallel_opening(p, index) {
+            self.finish(out);
+        } else if let Some((start, section, span, count)) = &mut self.active
+            && *section == p.section
+            && std::sync::Arc::ptr_eq(start, &word.lower)
+        {
+            span.end = s.span.end;
+            *count += 1;
+        } else {
+            self.finish(out);
+            self.active = Some((word.lower.clone(), p.section, s.span, 1));
+        }
+    }
+
+    pub(crate) fn finish(&mut self, out: &mut Vec<Finding>) {
+        if let Some((word, _, span, count)) = self.active.take()
+            && count >= self.min_run
+        {
+            out.push(Finding {
+                rule: "repeated-starter",
+                message: format!("{count} sentences in a row start with \"{word}\""),
+                span,
+            });
+        }
+    }
 }
 
 #[cfg(test)]

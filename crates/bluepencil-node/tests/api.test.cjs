@@ -139,4 +139,52 @@ test('retained worker preserves revision, Unicode, cancellation, and local findi
   assert.strictEqual(after.revision, 1);
   assert.ok(after.findings.some(f => f.finding.message === 'boldly'));
   assert.strictEqual(after.findings.find(f => f.finding.message === 'quietly').id, retained);
+  await assert.rejects(session.replace(2 ** 32, 2 ** 32, 'x'), /32-bit/);
+  const latest = finalized(13);
+  const edits = Array.from({ length: 12 }, (_, index) => session.replace(0, 4, index % 2 ? '😀' : '🧭'));
+  const completed = await Promise.all(edits);
+  assert.strictEqual(completed.at(-1).revision, 13);
+  await latest;
+  assert.strictEqual((await session.currentFindings()).revision, 13);
+});
+
+test('worker stops at the retained memory budget and resumes after reconfiguration', async (t) => {
+  const session = new addon.AnalysisSession('😀 She moved slowly.', 'plain', {
+    diagnostics: ['adverbs'], depth: 'local', memory_budget_bytes: 1,
+  });
+  t.after(() => session.close());
+  const limited = new Promise(resolve => session.once('delta', resolve));
+  await session.ready;
+  assert.ok((await limited).resource_limited);
+  const complete = new Promise(resolve => session.once('delta', resolve));
+  await session.configure({ diagnostics: ['adverbs'], depth: 'local' });
+  assert.strictEqual((await complete).pending, 0);
+  assert.strictEqual((await session.currentFindings()).findings[0].finding.message, 'slowly');
+});
+
+test('agreement exposes a replacement and its subject in the current revision', async (t) => {
+  const source = '🗝 The keys, along with the map, is missing.';
+  const session = new addon.AnalysisSession(source, 'plain', {
+    diagnostics: ['agreement'], depth: 'local', agreement_strategy: 'lattice',
+  });
+  t.after(() => session.close());
+  const analyzed = new Promise(resolve => session.once('delta', resolve));
+  await session.ready;
+  const { added: [finding], pending } = await analyzed;
+  assert.strictEqual(pending, 0);
+  assert.strictEqual(finding.replacement, 'are');
+  const bytes = Buffer.from(source);
+  const { start, end } = finding.finding.span;
+  assert.strictEqual(bytes.subarray(start, end).toString(), 'is');
+  assert.strictEqual(bytes.subarray(finding.related.start, finding.related.end).toString(), 'keys');
+  const explanation = await session.explainAgreement(0, start);
+  assert.strictEqual(explanation.outcome, 'repair');
+  assert.strictEqual(explanation.readings[0].subject.relation, 'interrupted');
+  assert.ok(explanation.readings.some(reading => reading.replacement === null));
+  assert.strictEqual(await session.explainAgreement(0, 0), null);
+  const edit = await session.applyAgreement(0, finding.id);
+  assert.ok(edit.removed.includes(finding.id));
+  await assert.rejects(session.applyAgreement(0, finding.id), /obsolete/);
+  await assert.rejects(session.explainAgreement(0, start), /obsolete/);
+  assert.deepStrictEqual((await session.currentFindings()).findings, []);
 });

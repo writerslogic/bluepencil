@@ -13,6 +13,8 @@ Build using `npm ci && npm run build`; tests must load an addon successfully. Re
 
 MIT OR Apache-2.0.
 
+The bundled English agreement data is available under CC BY-SA 4.0. [Data attribution and generator](https://github.com/writerslogic/bluepencil/blob/main/data/agreement-lexicon.md)
+
 For editors, use the retained worker session:
 
 ```js
@@ -28,5 +30,7 @@ await session.close();
 Edits use UTF-8 byte ranges in submission order. Apply each returned mutation delta before its progressive events. IDs remain stable for reusable local findings; `removed` deletes findings and `relocated` translates all findings for a paragraph owner by `to - from`. Every result carries a revision and sequence; rule assessment distinguishes unassessed, incomplete and finalized analysis. `pending: 0` alone does not mean every rule was assessed. `configure` supplies a full configuration (omitted fields use defaults); `setEvidence(revision, evidence)` accepts published Narrative Graph document analysis. Disable automatic extraction when the application owns upstream evidence. Shared position helpers use one-based lines and UTF-16 columns.
 
 `cancel` pauses between work units, `resume` continues, and edits supersede the previous analysis queue. Submission promises are bounded to 128 outstanding operations; queue saturation rejects explicitly. Global diagnostics and upstream extraction may exceed a single cooperative deadline, but run off the JavaScript event loop. Existing stateless functions are synchronous batch APIs. `NativeAnalysisSession` is the low-level bridge for dedicated workers.
+
+For an agreement finding, `await session.explainAgreement(snapshot.revision, finding.finding.span.start)` returns the competing readings and their scores. `await session.applyAgreement(snapshot.revision, finding.id)` applies a current repair and gives you its edit delta. A stale revision or a withdrawn finding rejects the request. Set `agreement_in_quotes: true` to assess dialogue or `agreement_min_margin` to change the default margin of 6.
 
 `measurements(true)` returns revision-tagged counts and readability. These summaries initialize lazily and update through edits; omit the argument to request counts alone. Deferred latency and event-loop measurements are available through `node benchmarks/performance.mjs` from the repository root after building the native artifact.

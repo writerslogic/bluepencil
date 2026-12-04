@@ -11,7 +11,7 @@ function schedule() {
   scheduled = setImmediate(() => {
     scheduled = undefined;
     try {
-      const value = session.advance(1, 8);
+      const value = session.advance(32, 8);
       parentPort.postMessage({ type: 'delta', generation, value });
       if (value.pending && !value.resource_limited) schedule();
     } catch (error) {
@@ -34,6 +34,8 @@ parentPort.on('message', request => {
       case 'configure': value = session.configure(request.config); break;
       case 'evidence': value = session.setEvidence(request.revision, request.evidence); break;
       case 'findings': value = session.currentFindings(request.start, request.end); break;
+      case 'explainAgreement': value = session.explainAgreement(request.revision, request.byte) ?? null; break;
+      case 'applyAgreement': value = session.applyAgreement(request.revision, request.findingId); break;
       case 'measurements': value = session.measurements(request.readability); break;
       case 'position': value = session.utf16Position(request.byte); break;
       case 'offset': value = session.byteOffset(request.line, request.column); break;

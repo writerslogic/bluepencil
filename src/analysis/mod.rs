@@ -1,4 +1,5 @@
 pub mod adverbs;
+pub(crate) mod agreement;
 pub mod arc;
 pub mod cast;
 pub mod cliches;
@@ -8,6 +9,7 @@ pub mod dialogue_tags;
 pub mod diff;
 pub mod distribution;
 pub mod diversity;
+pub(crate) mod drift;
 pub mod echoes;
 pub mod filter_words;
 pub mod frequency;

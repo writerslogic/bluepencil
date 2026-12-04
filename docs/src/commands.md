@@ -18,6 +18,19 @@ bluepencil adverbs
 Add `--json` for machine-readable output.
 
 
+## agreement
+
+Checks finite English subject–verb agreement. A finding points to the verb, identifies its subject, and offers one replacement when the clause supports it.
+
+```sh
+bluepencil agreement manuscript.md --json
+bluepencil agreement scene.fountain --include-quotes
+```
+
+The default preserves dialogue, quotations, and Markdown block quotes. `--include-quotes` requests standard agreement in those passages. The JSON `replacement` applies to `finding.span` in the returned revision. [Coverage and measurements](quality.md#finite-agreement)
+
+Use `--json --explain-byte <offset>` to inspect the readings at a UTF-8 byte offset, including readings that keep the text. `--min-margin <1–32>` changes the required advantage of a repair over its best competitor. The default is 6. `--strategy selective` enables local learned scoring where it can change the action. `--strategy incumbent` reproduces the original rules.
+
 ## arc
 
 The manuscript's pacing shape: a profile per section (chapter, if you use headings for them) of word count, dialogue ratio, sentence rhythm, and style density (adverbs and passive voice per 1,000 words).
@@ -456,7 +469,7 @@ Schemas use JSON Schema Draft 2020-12.
 bluepencil schema count
 ```
 
-Every command with structured `--json` output is covered: `adverbs`, `arc`, `cast`, `check`,
+Available schemas cover `adverbs`, `arc`, `cast`, `check`,
 `cliches`, `config`, `continuity`, `count`, `dialogue`, `echoes`, `filter`, `freq`,
 `hedges`, `histogram`, `nominal`, `outline`, `overused`, `passive`, `pov`, `progress`,
 `readability`, `repeats`, `report`, `rhythm`, `speakers`, `starters`, `tags`,

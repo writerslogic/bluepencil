@@ -42,6 +42,7 @@ impl Backend {
                     Diagnostic::Hedges,
                     Diagnostic::Passive,
                     Diagnostic::Echoes,
+                    Diagnostic::Agreement,
                 ],
                 ..Default::default()
             },
@@ -191,6 +192,7 @@ fn run_document(
         }
     };
     let mut dirty = true;
+    let mut published = None;
     let mut desynchronized = false;
     let mut pending_update = None;
     loop {
@@ -257,13 +259,18 @@ fn run_document(
         let token = CancellationToken::default();
         *cancellation.lock().unwrap() = token.clone();
         let delta = engine.advance_for(8, 8, &token);
-        dirty |= !delta.added.is_empty();
-        if (dirty || delta.pending == 0) && version == latest.load(Ordering::Acquire) && !closed.load(Ordering::Acquire)
+        dirty |= !delta.added.is_empty() || !delta.removed.is_empty();
+        let complete = delta.pending == 0 || delta.resource_limited;
+        let first = published.is_none_or(|(previous, _)| previous != version);
+        if (first && dirty || complete && (dirty || published != Some((version, true))))
+            && version == latest.load(Ordering::Acquire)
+            && !closed.load(Ordering::Acquire)
         {
             let diagnostics =
                 engine.findings(None).iter().map(|f| tracked_to_diagnostic(engine.document(), &uri, f)).collect();
             if version == latest.load(Ordering::Acquire) && !closed.load(Ordering::Acquire) {
                 runtime.block_on(client.publish_diagnostics(uri.clone(), diagnostics, Some(version)));
+                published = Some((version, complete));
                 dirty = false;
             }
         }

@@ -2,8 +2,8 @@ use schemars::JsonSchema;
 use serde::Serialize;
 
 use super::Finding;
-use crate::document::{Document, Sentence};
-use crate::span::Span;
+use super::drift::{DriftStream, Signal};
+use crate::document::Document;
 
 const FIRST: &[&str] = &["i", "me", "my", "mine", "myself", "we", "us", "our", "ours", "ourselves"];
 const SECOND: &[&str] = &["you", "your", "yours", "yourself", "yourselves"];
@@ -43,74 +43,17 @@ pub struct PovResult {
     pub findings: Vec<Finding>,
 }
 
-/// Classifies a sentence's narration (dialogue excluded, since a character addressing
-/// someone as "you" doesn't change the narrator's person) by whichever personal-pronoun set
-/// has the most hits; unclassified when no pronoun appears or two sets tie.
-fn classify(doc: &Document, sentence: &Sentence) -> Option<Pov> {
-    let (mut first, mut second, mut third) = (0u32, 0u32, 0u32);
-    for w in &sentence.words {
-        if doc.in_dialogue(w.span) {
-            continue;
-        }
-        if FIRST.contains(&w.lower.as_str()) {
-            first += 1;
-        } else if SECOND.contains(&w.lower.as_str()) {
-            second += 1;
-        } else if THIRD.contains(&w.lower.as_str()) {
-            third += 1;
-        }
-    }
-    let max = first.max(second).max(third);
-    if max == 0 {
-        return None;
-    }
-    // A tie between two non-zero counts is ambiguous, not evidence for either.
-    let winners = [first == max, second == max, third == max].into_iter().filter(|w| *w).count();
-    if winners > 1 {
-        return None;
-    }
-    if first == max {
-        Some(Pov::First)
-    } else if second == max {
-        Some(Pov::Second)
-    } else {
-        Some(Pov::Third)
-    }
+pub(crate) fn signal(word: &str) -> Option<usize> {
+    [FIRST, SECOND, THIRD].iter().position(|group| group.contains(&word))
 }
 
-/// Runs of at least `run` consecutive classified sentences that use a point of view other
-/// than the one the document predominantly uses.
+/// Runs of classified narration sentences that differ from the dominant grammatical person.
 pub fn pov(doc: &Document, run: usize) -> PovResult {
-    let classified: Vec<(Pov, Span)> = doc.sentences().filter_map(|s| classify(doc, s).map(|p| (p, s.span))).collect();
-
-    let first_sentences = classified.iter().filter(|(p, _)| *p == Pov::First).count();
-    let second_sentences = classified.iter().filter(|(p, _)| *p == Pov::Second).count();
-    let third_sentences = classified.len() - first_sentences - second_sentences;
-    let dominant = [(Pov::First, first_sentences), (Pov::Second, second_sentences), (Pov::Third, third_sentences)]
-        .into_iter()
-        .max_by_key(|(_, n)| *n)
-        .map(|(p, _)| p)
-        .unwrap_or(Pov::Third);
-
+    let mut scan = DriftStream::new(Signal::Person, run, 0, 0);
     let mut findings = Vec::new();
-    let mut i = 0;
-    while i < classified.len() {
-        let other = classified[i].0;
-        if other == dominant {
-            i += 1;
-            continue;
-        }
-        let j = i + classified[i..].iter().take_while(|(p, _)| *p == other).count();
-        if j - i >= run {
-            findings.push(Finding {
-                rule: "pov-drift",
-                message: format!("{} sentences drift into {other:?} person", j - i),
-                span: Span::new(classified[i].1.start, classified[j - 1].1.end),
-            });
-        }
-        i = j;
-    }
-
+    while !scan.advance(doc, 4096, &mut findings) {}
+    let [first_sentences, second_sentences, third_sentences] = scan.counts();
+    let dominant = [Pov::First, Pov::Second, Pov::Third][scan.dominant()];
     PovResult { dominant, first_sentences, second_sentences, third_sentences, findings }
 }
 

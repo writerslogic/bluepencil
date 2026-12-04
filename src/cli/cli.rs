@@ -89,6 +89,8 @@ pub enum Command {
     Cliches(ListArgs),
     /// Passive voice constructions (be-verb + past participle)
     Passive(ListArgs),
+    /// Finite subject–verb agreement with minimal replacements
+    Agreement(AgreementArgs),
     /// Words used far more than in general English usage
     Overused(OverusedArgs),
     /// Readability scores for each document and section
@@ -141,6 +143,24 @@ pub enum Command {
     Join(JoinArgs),
     /// Word count change per file since a git commit or date
     Progress(ProgressArgs),
+}
+
+#[derive(Args)]
+pub struct AgreementArgs {
+    #[command(flatten)]
+    pub input: Input,
+    /// Assess dialogue and quoted passages using the same agreement standard
+    #[arg(long)]
+    pub include_quotes: bool,
+    /// How to rank agreement readings
+    #[arg(long, value_enum)]
+    pub strategy: Option<bluepencil::AgreementStrategy>,
+    /// Minimum score advantage for a suggested repair (1–32)
+    #[arg(long, value_parser = clap::value_parser!(u8).range(1..=32))]
+    pub min_margin: Option<u8>,
+    /// Include the possible readings at a UTF-8 byte offset in the JSON output
+    #[arg(long)]
+    pub explain_byte: Option<usize>,
 }
 
 #[derive(Args)]
@@ -255,6 +275,9 @@ pub struct CheckArgs {
 pub struct OverusedArgs {
     #[command(flatten)]
     pub input: Input,
+    /// Reference text or glob from the same author. Repeat for independent reference samples.
+    #[arg(long)]
+    pub author_reference: Vec<String>,
     /// Flag a word once it's used at least this many times more than baseline
     #[arg(long, default_value_t = 3.0)]
     pub min_ratio: f64,

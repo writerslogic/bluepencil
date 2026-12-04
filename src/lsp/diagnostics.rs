@@ -1,4 +1,4 @@
-//! Maps `bluepencil-core` analysis output to LSP diagnostics.
+//! Maps BluePencil findings to LSP diagnostics.
 
 use bluepencil::{Document, Finding, Span};
 use tower_lsp::lsp_types::{
@@ -39,10 +39,14 @@ pub fn finding_to_diagnostic(doc: &Document, finding: &Finding) -> Diagnostic {
 
 pub fn tracked_to_diagnostic(doc: &Document, uri: &Url, tracked: &bluepencil::engine::TrackedFinding) -> Diagnostic {
     let mut diagnostic = finding_to_diagnostic(doc, &tracked.finding);
+    let mechanical = tracked.replacement.is_some();
+    if mechanical {
+        diagnostic.severity = Some(DiagnosticSeverity::WARNING);
+    }
     if let Some(span) = tracked.related {
         diagnostic.related_information = Some(vec![DiagnosticRelatedInformation {
             location: Location { uri: uri.clone(), range: range(doc, span) },
-            message: format!("previous use: {}", doc.text(span)),
+            message: if mechanical { "Subject".to_owned() } else { format!("previous use: {}", doc.text(span)) },
         }]);
     }
     diagnostic
@@ -87,5 +91,32 @@ mod tests {
         );
         assert_eq!(diagnostic.range.start, Position { line: 1, character: 5 });
         assert_eq!(diagnostic.range.end, Position { line: 1, character: 12 });
+    }
+
+    #[test]
+    fn agreement_diagnostic_keeps_its_governing_subject_after_a_utf16_edit() {
+        use bluepencil::{AnalysisConfig, AnalysisEngine, CancellationToken, Lexicons};
+
+        let mut engine = AnalysisEngine::new(
+            "test",
+            "😀 Why is the doors locked?",
+            Format::Plain,
+            AnalysisConfig { diagnostics: vec![bluepencil::Diagnostic::Agreement], ..Default::default() },
+            Lexicons::shared(),
+        )
+        .unwrap();
+        let token = CancellationToken::default();
+        engine.advance(usize::MAX, &token);
+        let finding = engine.findings(None).pop().unwrap();
+        let uri = Url::parse("file:///test.txt").unwrap();
+        let diagnostic = tracked_to_diagnostic(engine.document(), &uri, &finding);
+        assert_eq!(diagnostic.range.start.character, 7);
+        assert_eq!(diagnostic.severity, Some(DiagnosticSeverity::WARNING));
+        assert!(diagnostic.message.contains("third-person plural subject after the verb"));
+        let subject = diagnostic.related_information.unwrap().remove(0);
+        assert_eq!(subject.location.range.start.character, 14);
+        engine.replace(0, finding.related.unwrap(), "door").unwrap();
+        engine.advance(usize::MAX, &token);
+        assert!(engine.findings(None).is_empty());
     }
 }

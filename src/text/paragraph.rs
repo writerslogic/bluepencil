@@ -8,15 +8,7 @@ pub fn split(text: &str, breaks: &[usize]) -> Vec<Paragraph> {
     let mut offset = 0;
     let flush = |cur: &mut Option<Span>, out: &mut Vec<Paragraph>| {
         if let Some(s) = cur.take() {
-            out.push(Paragraph {
-                id: 0,
-                fingerprint: 0,
-                metrics: Default::default(),
-                readability: Default::default(),
-                span: s,
-                sentences: Vec::new(),
-                section: None,
-            });
+            out.push(Paragraph::unsegmented(s));
         }
     };
 

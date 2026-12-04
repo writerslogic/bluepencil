@@ -1,15 +1,16 @@
 import init, { Manuscript } from "./pkg/bluepencil_web.js";
+import { rules } from "./review.js";
 
 let manuscript;
 let analysisId;
 let epoch = 0;
-let scheduled;
+let scheduled = false;
 let pendingEdits = [];
 const ready = init();
+const tasks = new MessageChannel();
 
 function fail(error) {
-  if (scheduled) clearTimeout(scheduled);
-  scheduled = undefined;
+  scheduled = false;
   self.postMessage({ type: "error", id: analysisId, message: String(error) });
 }
 function progress() {
@@ -17,16 +18,21 @@ function progress() {
   self.postMessage({ type: "progress", id: analysisId, message: manuscript?.next_stage() || "Reading your manuscript…", completed: summary?.completed || 0, total: Math.max(1, summary?.total || 1), summary });
 }
 function schedule() {
-  if (scheduled || !manuscript) return;
-  scheduled = setTimeout(() => {
-    scheduled = undefined;
-    try {
-      manuscript.advance();
-      if (manuscript.finished()) self.postMessage({ type: "complete", id: analysisId, summary: JSON.parse(manuscript.summary()) });
-      else { progress(); schedule(); }
-    } catch (error) { fail(error); }
-  }, 0);
+  if (scheduled || !manuscript || manuscript.finished()) return;
+  scheduled = true;
+  tasks.port2.postMessage(null);
 }
+tasks.port1.onmessage = () => {
+  if (!scheduled) return;
+  scheduled = false;
+  try {
+    const deadline = performance.now() + 8;
+    do { manuscript.advance(); }
+    while (!manuscript.finished() && performance.now() < deadline);
+    if (manuscript.finished()) self.postMessage({ type: "complete", id: analysisId, summary: JSON.parse(manuscript.summary()) });
+    else { progress(); schedule(); }
+  } catch (error) { fail(error); }
+};
 function applyEdits(edits) {
   // Changes in one CodeMirror transaction reference its original document.
   for (let i = edits.length - 1; i >= 0; --i) {
@@ -42,8 +48,9 @@ self.onmessage = async ({ data }) => {
     if (!manuscript || data.id !== analysisId || !Number.isSafeInteger(data.query)) return;
     try {
       if (!Number.isSafeInteger(data.from) || !Number.isSafeInteger(data.to) || data.from < 0 || data.to < data.from) throw new Error("Choose a passage within this manuscript.");
-      if (data.type === "visible" && (!Array.isArray(data.enabled) || data.enabled.length > 15 || data.enabled.some(rule => typeof rule !== "string"))) throw new Error("Choose available finding types.");
+      if (data.type === "visible" && (!Array.isArray(data.enabled) || data.enabled.length > Object.keys(rules).length || data.enabled.some(rule => typeof rule !== "string"))) throw new Error("Choose available finding types.");
       if (data.type === "chart" && (!["whole", "visible"].includes(data.scope) || !["auto", "chapter-4", "chapter-8", "chapter-16", "overview-128", "overview-256", "overview-512", "paragraph", "sentence"].includes(data.detail))) throw new Error("Choose a chart scope and detail setting.");
+      if (data.type === "visible" && !manuscript.finished()) manuscript.prioritize(data.from, data.to);
       const result = data.type === "visible" ? manuscript.visible(data.from, data.to, JSON.stringify(data.enabled)) : manuscript.chart(data.from, data.to, data.scope, data.detail);
       self.postMessage({ type: data.type, id: data.id, query: data.query, result: JSON.parse(result) });
     } catch (error) {

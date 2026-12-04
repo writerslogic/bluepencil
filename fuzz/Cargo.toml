@@ -4,6 +4,8 @@ version = "0.0.0"
 publish = false
 edition = "2024"
 
+[workspace]
+
 [package.metadata]
 cargo-fuzz = true
 
@@ -12,6 +14,7 @@ libfuzzer-sys = "0.4"
 
 [dependencies.bluepencil]
 path = ".."
+default-features = false
 
 [[bin]]
 name = "parse"
@@ -19,4 +22,3 @@ path = "fuzz_targets/parse.rs"
 test = false
 doc = false
 bench = false
-default-features = false

@@ -52,6 +52,18 @@ impl Context {
     }
 
     pub fn documents(&self, input: &Input) -> Result<Vec<Document>> {
+        self.documents_with(input, Document::parse)
+    }
+
+    pub fn mechanical_documents(&self, input: &Input) -> Result<Vec<Document>> {
+        self.documents_with(input, Document::mechanical)
+    }
+
+    fn documents_with(
+        &self,
+        input: &Input,
+        parse: impl Fn(String, String, Format) -> Document,
+    ) -> Result<Vec<Document>> {
         let cwd = std::env::current_dir()?;
         let (patterns, base) = if !input.files.is_empty() {
             (input.files.clone(), cwd)
@@ -72,7 +84,7 @@ impl Context {
             let mut text = String::new();
             std::io::stdin().read_to_string(&mut text).context("reading stdin")?;
             let format = self.format.and_then(to_format).unwrap_or(Format::Markdown);
-            docs.push(Document::parse("<stdin>", text, format));
+            docs.push(parse("<stdin>".into(), text, format));
         }
         for path in glob::expand(&paths, &base)? {
             if self.format.is_none()
@@ -87,12 +99,12 @@ impl Context {
             if as_docx {
                 let text = bluepencil::parse::docx::extract(&bytes)
                     .with_context(|| format!("reading {} as .docx", path.display()))?;
-                docs.push(Document::parse(glob::display(&path), text, Format::Markdown));
+                docs.push(parse(glob::display(&path), text, Format::Markdown));
                 continue;
             }
             let text = String::from_utf8(bytes).with_context(|| format!("{} is not UTF-8 text", path.display()))?;
             let format = self.format.and_then(to_format).unwrap_or_else(|| Format::from_path(&path));
-            docs.push(Document::parse(glob::display(&path), text, format));
+            docs.push(parse(glob::display(&path), text, format));
         }
         Ok(docs)
     }

@@ -16,6 +16,8 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Added
 
+- Retained analysis sessions for Rust, Node, WASM, and the language server, with revisioned byte edits and progressively assessed rules.
+- Author-specific word frequency baselines for `overused --author-reference`. Each reference text contributes equally.
 - A manuscript-sized browser editor with inline highlights, type switches, explanations above the text, and findings that follow the visible passage.
 - A manuscript chart with independently selectable sentence length, paragraph length, dialogue share, finding density, and sentence variation; zoom to the visible passage or navigate from a chart node to the text.
 - Background analysis with progress and cancellation for text files up to 16 MiB, plus repeated phrases, wordy constructions, dialogue tags, and conservative tense/person observations in the browser.
@@ -26,6 +28,8 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Fixed
 
+- Echo diagnostics use quotation, emphasis punctuation, parallel sentence openings, and section boundaries. Literal uses of “piece of cake” after food preparation or consumption verbs pass the cliché check.
+- Large browser manuscripts prioritize the visible passage. Repetition analysis yields in batches and shares repeated finding messages.
 - Manuscript charts use separate aligned tracks with labeled scales, chapter-aware detail, and sentence or paragraph samples when following the visible passage. Explicit detail choices no longer disappear behind a 250-node cap. The editor uses more width on large displays.
 - Repetition and rhythm runs now stop at headings. Person-shift runs no longer combine different grammatical persons. Browser filters suppress conversational perception words and sensory descriptions, and large-document results are retrieved throughout the text.
 - Mobile import errors remain visible; the editor supports undo and downloading revisions.
