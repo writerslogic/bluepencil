@@ -93,11 +93,6 @@ path = "tests/chat_providers.rs"
 required-features = ["explain"]
 
 [[test]]
-name = "check_since"
-path = "tests/check_since.rs"
-required-features = ["cli"]
-
-[[test]]
 name = "continuity"
 path = "tests/continuity.rs"
 required-features = ["cli"]
@@ -127,23 +122,13 @@ name = "overuse"
 path = "tests/overuse.rs"
 
 [[test]]
-name = "progress"
-path = "tests/progress.rs"
+name = "git_history"
+path = "tests/git_history.rs"
 required-features = ["cli"]
 
 [[test]]
-name = "report_cache"
-path = "tests/report_cache.rs"
-required-features = ["cli"]
-
-[[test]]
-name = "report_revisions"
-path = "tests/report_revisions.rs"
-required-features = ["cli"]
-
-[[test]]
-name = "report_trend"
-path = "tests/report_trend.rs"
+name = "report"
+path = "tests/report.rs"
 required-features = ["cli"]
 
 [[test]]
