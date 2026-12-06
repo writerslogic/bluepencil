@@ -81,7 +81,7 @@ mod tests {
         let doc = Document::parse("test", "One.\nTwo", Format::Plain);
         let finding = Finding { rule: "adverb", message: String::new(), span: Span::new(6, 500) };
         let range = finding_to_diagnostic(&doc, &finding).range;
-        assert_eq!(range.start, Position { line: 1, character: 2 });
+        assert_eq!(range.start, Position { line: 1, character: 1 });
         assert_eq!(range.end, Position { line: 1, character: 3 });
 
         let empty = Document::parse("test", "", Format::Plain);
