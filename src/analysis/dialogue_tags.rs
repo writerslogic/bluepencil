@@ -32,29 +32,36 @@ pub struct Attribution {
 pub fn attributions(doc: &Document, lex: &Lexicons) -> Vec<Attribution> {
     let mut out = Vec::new();
     #[cfg(feature = "graph")]
-    let speakers: std::collections::HashMap<Span, _> = doc
-        .graph
-        .iter()
-        .flat_map(|graph| &graph.dialogue.lines)
-        .flat_map(|line| line.spoken_spans.iter().map(move |&[a, b]| (Span::new(a, b), &line.speaker)))
-        .collect();
+    let spoken: Vec<(Span, &Option<String>)> = {
+        let mut spoken: Vec<_> = doc
+            .graph
+            .iter()
+            .flat_map(|graph| &graph.dialogue.lines)
+            .flat_map(|line| line.spoken_spans.iter().map(move |&[a, b]| (Span::new(a, b), &line.speaker)))
+            .collect();
+        spoken.sort_by_key(|(span, _)| *span);
+        spoken
+    };
     for &dialogue in &doc.dialogue {
         #[allow(unused_mut)]
         let Some(mut attribution) = nearby(doc, dialogue, lex) else { continue };
         #[cfg(feature = "graph")]
-        if let Some(speaker) = speakers.get(&dialogue) {
-            attribution.speaker = (*speaker).clone();
-        } else if doc.format == crate::Format::Fountain
-            && let Some(graph) = &doc.graph
         {
-            attribution.speaker = graph
-                .dialogue
-                .lines
+            let at = spoken.partition_point(|(span, _)| span.start <= dialogue.start);
+            let found = spoken[..at]
                 .iter()
-                .find(|line| {
-                    line.spoken_spans.iter().any(|&[start, end]| start <= dialogue.start && end >= dialogue.end)
-                })
-                .and_then(|line| line.speaker.clone());
+                .rev()
+                .take_while(|(span, _)| span.start == dialogue.start)
+                .find(|(span, _)| *span == dialogue)
+                .or_else(|| {
+                    (doc.format == crate::Format::Fountain)
+                        .then(|| spoken[..at].last())
+                        .flatten()
+                        .filter(|(span, _)| span.contains(dialogue))
+                });
+            if let Some((_, speaker)) = found {
+                attribution.speaker = (*speaker).clone();
+            }
         }
         out.push(attribution);
     }
