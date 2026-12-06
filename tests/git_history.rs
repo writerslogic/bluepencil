@@ -1,11 +1,12 @@
 use std::process::Command;
 
 mod common;
-use common::{git, unique_dir};
+use common::git;
 
 #[test]
 fn reports_word_count_change_since_a_commit() {
-    let dir = unique_dir();
+    let workspace = tempfile::tempdir().unwrap();
+    let dir = workspace.path().to_path_buf();
     let chapters = dir.join("chapters");
     std::fs::create_dir_all(&chapters).unwrap();
     git(&dir, &["init", "-q"]);
@@ -32,13 +33,12 @@ fn reports_word_count_change_since_a_commit() {
     assert_eq!(json["total_before"], 5);
     assert_eq!(json["total_after"], 10);
     assert_eq!(json["total_change"], 5);
-
-    std::fs::remove_dir_all(&dir).ok();
 }
 
 #[test]
 fn reports_zero_before_for_a_file_that_did_not_exist_yet() {
-    let dir = unique_dir();
+    let workspace = tempfile::tempdir().unwrap();
+    let dir = workspace.path().to_path_buf();
     std::fs::create_dir_all(&dir).unwrap();
     git(&dir, &["init", "-q"]);
     git(&dir, &["config", "user.email", "test@example.com"]);
@@ -62,13 +62,12 @@ fn reports_zero_before_for_a_file_that_did_not_exist_yet() {
     let json: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(json["total_before"], 0);
     assert_eq!(json["total_after"], 3);
-
-    std::fs::remove_dir_all(&dir).ok();
 }
 
 #[test]
 fn resolves_project_files_when_run_from_an_unrelated_subdirectory() {
-    let dir = unique_dir();
+    let workspace = tempfile::tempdir().unwrap();
+    let dir = workspace.path().to_path_buf();
     let chapters = dir.join("chapters");
     let other = dir.join("other");
     std::fs::create_dir_all(&chapters).unwrap();
@@ -97,13 +96,12 @@ fn resolves_project_files_when_run_from_an_unrelated_subdirectory() {
     let json: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(json["total_before"], 3);
     assert_eq!(json["total_after"], 5);
-
-    std::fs::remove_dir_all(&dir).ok();
 }
 
 #[test]
 fn follows_a_rename_instead_of_reporting_the_file_as_brand_new() {
-    let dir = unique_dir();
+    let workspace = tempfile::tempdir().unwrap();
+    let dir = workspace.path().to_path_buf();
     std::fs::create_dir_all(&dir).unwrap();
     git(&dir, &["init", "-q"]);
     git(&dir, &["config", "user.email", "test@example.com"]);
@@ -131,13 +129,12 @@ fn follows_a_rename_instead_of_reporting_the_file_as_brand_new() {
     let json: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(json["total_before"], 50, "the rename should carry the before-count, not report 0: {json}");
     assert_eq!(json["total_after"], 51);
-
-    std::fs::remove_dir_all(&dir).ok();
 }
 
 #[test]
 fn compares_two_historical_points_for_a_file_since_deleted() {
-    let dir = unique_dir();
+    let workspace = tempfile::tempdir().unwrap();
+    let dir = workspace.path().to_path_buf();
     std::fs::create_dir_all(&dir).unwrap();
     git(&dir, &["init", "-q"]);
     git(&dir, &["config", "user.email", "test@example.com"]);
@@ -166,13 +163,12 @@ fn compares_two_historical_points_for_a_file_since_deleted() {
     let json: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(json["total_before"], 3);
     assert_eq!(json["total_after"], 5);
-
-    std::fs::remove_dir_all(&dir).ok();
 }
 
 #[test]
 fn resolves_a_relative_path_containing_dot_dot() {
-    let dir = unique_dir();
+    let workspace = tempfile::tempdir().unwrap();
+    let dir = workspace.path().to_path_buf();
     let chapters = dir.join("chapters");
     std::fs::create_dir_all(&chapters).unwrap();
     git(&dir, &["init", "-q"]);
@@ -198,13 +194,12 @@ fn resolves_a_relative_path_containing_dot_dot() {
     let json: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(json["total_before"], 3);
     assert_eq!(json["total_after"], 5);
-
-    std::fs::remove_dir_all(&dir).ok();
 }
 
 #[test]
 fn scopes_to_changed_lines_when_run_from_an_unrelated_subdirectory() {
-    let dir = unique_dir();
+    let workspace = tempfile::tempdir().unwrap();
+    let dir = workspace.path().to_path_buf();
     let chapters = dir.join("chapters");
     let other = dir.join("other");
     std::fs::create_dir_all(&chapters).unwrap();
@@ -242,6 +237,4 @@ fn scopes_to_changed_lines_when_run_from_an_unrelated_subdirectory() {
     let root_json: serde_json::Value = serde_json::from_slice(&root_output.stdout).unwrap();
     assert_eq!(root_json["passed"], false, "root run must also flag the cliche: {root_json}");
     assert_eq!(root_json["violations"][0]["rule"], json["violations"][0]["rule"]);
-
-    std::fs::remove_dir_all(&dir).ok();
 }

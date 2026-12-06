@@ -1,7 +1,7 @@
 use std::process::Command;
 
 mod common;
-use common::{git, unique_dir};
+use common::git;
 
 fn run_report(dir: &std::path::Path) -> String {
     let output = Command::new(env!("CARGO_BIN_EXE_bluepencil"))
@@ -16,7 +16,8 @@ fn run_report(dir: &std::path::Path) -> String {
 
 #[test]
 fn no_cache_does_not_create_cache_or_gitignore() {
-    let dir = unique_dir();
+    let workspace = tempfile::tempdir().unwrap();
+    let dir = workspace.path().to_path_buf();
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("one.md"), "One two three four five.\n").unwrap();
 
@@ -29,13 +30,12 @@ fn no_cache_does_not_create_cache_or_gitignore() {
     assert!(output.status.success(), "stderr: {}", String::from_utf8_lossy(&output.stderr));
     assert!(!dir.join(".bluepencil-cache").exists());
     assert!(!dir.join(".gitignore").exists());
-
-    std::fs::remove_dir_all(&dir).ok();
 }
 
 #[test]
 fn cached_rerun_on_unchanged_file_reports_identical_output() {
-    let dir = unique_dir();
+    let workspace = tempfile::tempdir().unwrap();
+    let dir = workspace.path().to_path_buf();
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("one.md"), "One two three four five. Six seven eight nine ten.\n").unwrap();
 
@@ -44,13 +44,12 @@ fn cached_rerun_on_unchanged_file_reports_identical_output() {
     let second = run_report(&dir);
 
     assert_eq!(first, second, "a cached rerun on unchanged content must match the first run exactly");
-
-    std::fs::remove_dir_all(&dir).ok();
 }
 
 #[test]
 fn a_cache_entry_from_a_single_file_run_does_not_leak_its_name_into_a_later_multi_file_run() {
-    let dir = unique_dir();
+    let workspace = tempfile::tempdir().unwrap();
+    let dir = workspace.path().to_path_buf();
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("solo.md"), "One two three four five six seven.\n").unwrap();
     std::fs::write(dir.join("other.md"), "Eight nine ten.\n").unwrap();
@@ -74,13 +73,12 @@ fn a_cache_entry_from_a_single_file_run_does_not_leak_its_name_into_a_later_mult
     let json: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
     let names: Vec<&str> = json["files"].as_array().unwrap().iter().map(|f| f["name"].as_str().unwrap()).collect();
     assert_eq!(names, vec!["solo.md", "other.md"], "cached entry leaked its old label: {json}");
-
-    std::fs::remove_dir_all(&dir).ok();
 }
 
 #[test]
 fn changed_content_invalidates_the_cache() {
-    let dir = unique_dir();
+    let workspace = tempfile::tempdir().unwrap();
+    let dir = workspace.path().to_path_buf();
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("one.md"), "One two three four five.\n").unwrap();
 
@@ -90,8 +88,6 @@ fn changed_content_invalidates_the_cache() {
     let second = run_report(&dir);
 
     assert_ne!(first, second, "changed content must not be served from a stale cache entry");
-
-    std::fs::remove_dir_all(&dir).ok();
 }
 
 #[test]
@@ -159,7 +155,8 @@ fn report_shortlists_narrated_perception_while_counting_all_filter_matches() {
 
 #[test]
 fn trend_since_without_html_is_rejected() {
-    let dir = unique_dir();
+    let workspace = tempfile::tempdir().unwrap();
+    let dir = workspace.path().to_path_buf();
     let chapters = dir.join("chapters");
     std::fs::create_dir_all(&chapters).unwrap();
     git(&dir, &["init", "-q"]);
@@ -177,13 +174,12 @@ fn trend_since_without_html_is_rejected() {
         .expect("running bluepencil");
     assert!(!output.status.success());
     assert!(String::from_utf8_lossy(&output.stderr).contains("--html"));
-
-    std::fs::remove_dir_all(&dir).ok();
 }
 
 #[test]
 fn trend_chart_reflects_word_count_growth_across_commits() {
-    let dir = unique_dir();
+    let workspace = tempfile::tempdir().unwrap();
+    let dir = workspace.path().to_path_buf();
     let chapters = dir.join("chapters");
     std::fs::create_dir_all(&chapters).unwrap();
     git(&dir, &["init", "-q"]);
@@ -228,13 +224,12 @@ fn trend_chart_reflects_word_count_growth_across_commits() {
     let polylines = html.matches("<polyline").count();
     assert_eq!(polylines, 4, "expected one word-count line and three flag lines, got {polylines}");
     assert!(!html.contains("{{trend}}"), "template placeholder leaked into output");
-
-    std::fs::remove_dir_all(&dir).ok();
 }
 
 #[test]
 fn no_trend_since_omits_the_trend_section() {
-    let dir = unique_dir();
+    let workspace = tempfile::tempdir().unwrap();
+    let dir = workspace.path().to_path_buf();
     let chapters = dir.join("chapters");
     std::fs::create_dir_all(&chapters).unwrap();
     git(&dir, &["init", "-q"]);
@@ -256,6 +251,4 @@ fn no_trend_since_omits_the_trend_section() {
     let html = std::fs::read_to_string(&html_path).unwrap();
     assert!(!html.contains("<h2>Trend</h2>"));
     assert!(!html.contains("{{trend}}"));
-
-    std::fs::remove_dir_all(&dir).ok();
 }
