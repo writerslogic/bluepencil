@@ -151,4 +151,6 @@ jobs:
         with:
           name: npm-tarball
       - run: sha256sum -c SHA256SUMS
-      - run: npm publish ./bluepencil-*.tgz --provenance --access public --ignore-scripts
+      - env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: npm publish ./bluepencil-*.tgz --provenance --access public --ignore-scripts
