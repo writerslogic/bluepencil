@@ -58,11 +58,7 @@ pub fn run(ctx: &Context, args: &ProgressArgs) -> Result<()> {
                 Ok(Delta { path: doc.name.clone(), before, after })
             })
             .collect::<Result<Vec<_>>>()?,
-        // The file set is normally read off disk, which can't see a path that existed only
-        // between `since` and `until` and was deleted before now. When every requested path
-        // is a literal name (no glob, no stdin) and `--until` bounds the comparison to two
-        // historical points, fall back to resolving both endpoints from git alone instead of
-        // surfacing the disk error; any other failure (globs, stdin, no `--until`) still does.
+        // A path deleted between `since` and `until` is invisible on disk; with literal paths and `--until`, resolve both endpoints from git.
         Err(disk_err) => historical_deltas(&args.input, &since, until.as_deref(), disk_err)?,
     };
 

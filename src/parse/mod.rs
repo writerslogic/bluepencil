@@ -34,7 +34,6 @@ impl Mask {
         Self(source.as_bytes().to_vec())
     }
 
-    // Callers pass char-boundary ranges, so the result stays valid UTF-8.
     fn blank(&mut self, start: usize, end: usize) {
         for b in &mut self.0[start..end] {
             if *b != b'\n' {

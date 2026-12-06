@@ -553,7 +553,6 @@ impl<'a> Site<'a> {
             AgreementStrategy::Incumbent | AgreementStrategy::Lattice => false,
             AgreementStrategy::Learned => true,
             AgreementStrategy::Selective => {
-                // Every repair moves equally with the adjustment. Its margin is monotonic against keeping the text.
                 roles_compete
                     && lattice.paths().iter().any(|p| p.replacement.is_some())
                     && self
@@ -572,7 +571,6 @@ impl<'a> Site<'a> {
             if roles_compete {
                 score
             } else {
-                // The always-scored reference deliberately pays for every invocation.
                 std::hint::black_box(score);
                 0
             }

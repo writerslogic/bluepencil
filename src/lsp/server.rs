@@ -65,7 +65,6 @@ impl Backend {
             }
             doc.version.store(update.version, Ordering::Release);
             doc.cancellation.lock().unwrap().cancel();
-            // Backpressure bounds queued edits; no analysis runs on this task.
             let _ = doc.sender.send(update).await;
         }
     }

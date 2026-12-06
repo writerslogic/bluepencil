@@ -18,8 +18,7 @@ fn count_schema_is_valid_json_with_the_expected_shape() {
 
 #[test]
 fn unmigrated_command_reports_no_schema_rather_than_a_wrong_one() {
-    // `split` has no --json output at all (it's a file-manipulation command), so it's the
-    // one genuinely unmigrated case left once every analysis command has a schema.
+    // `split` is the only command without `--json` output.
     let output = Command::new(env!("CARGO_BIN_EXE_bluepencil"))
         .args(["schema", "split"])
         .stdin(std::process::Stdio::null())

@@ -17,10 +17,6 @@ use napi_derive::napi;
 
 const EXCERPT_CHARS: usize = 80;
 
-// ---------------------------------------------------------------------------
-// Shared input/output shapes
-// ---------------------------------------------------------------------------
-
 /// Parses the `format` option: `"markdown"` (default), `"plain"`, or
 /// `"fountain"`. Markup is blanked out of the prose so headings and screenplay
 /// elements never count as sentences.
@@ -185,10 +181,6 @@ fn word_counts(items: Vec<(String, usize)>) -> Vec<WordCount> {
     items.into_iter().map(|(word, count)| WordCount { word, count: u(count) }).collect()
 }
 
-// ---------------------------------------------------------------------------
-// Style checks: every located, lexicon-driven rule in one pass
-// ---------------------------------------------------------------------------
-
 #[napi(object)]
 pub struct StyleOptions {
     /// `"markdown"` (default), `"plain"`, or `"fountain"`.
@@ -271,10 +263,6 @@ pub fn check_style(text: String, options: Option<StyleOptions>) -> napi::Result<
     let findings = all.iter().map(|f| finding(&doc, f)).collect();
     Ok(StyleReport { words: u(words), counts, per_thousand, findings })
 }
-
-// ---------------------------------------------------------------------------
-// Echoes and repeats
-// ---------------------------------------------------------------------------
 
 #[napi(object)]
 pub struct EchoOptions {
@@ -373,10 +361,6 @@ pub fn find_repeats(text: String, options: Option<RepeatOptions>) -> napi::Resul
     .collect())
 }
 
-// ---------------------------------------------------------------------------
-// Rhythm and sentence openers
-// ---------------------------------------------------------------------------
-
 #[napi(object)]
 pub struct RhythmOptions {
     /// `"markdown"` (default), `"plain"`, or `"fountain"`.
@@ -450,10 +434,6 @@ pub fn sentence_starters(text: String, options: Option<StarterOptions>) -> napi:
     })
 }
 
-// ---------------------------------------------------------------------------
-// Dialogue
-// ---------------------------------------------------------------------------
-
 #[napi(object)]
 pub struct FormatOptions {
     /// `"markdown"` (default), `"plain"`, or `"fountain"`.
@@ -524,10 +504,6 @@ pub fn analyze_dialogue(text: String, options: Option<FormatOptions>) -> napi::R
         untagged,
     })
 }
-
-// ---------------------------------------------------------------------------
-// Arc and the at-a-glance report
-// ---------------------------------------------------------------------------
 
 #[napi(object)]
 pub struct SectionArc {

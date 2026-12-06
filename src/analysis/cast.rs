@@ -83,9 +83,7 @@ pub fn name_variants(docs: &[Document], ignore: &std::collections::HashSet<Strin
             continue;
         }
         let threshold = if name.chars().count() > 7 { 2 } else { 1 };
-        // `all`, not `any`: matching only the closest existing member lets a bridge name chain
-        // together spellings that aren't themselves close ("lana"/"lano"/"lena" would otherwise
-        // merge into one cluster through "lano", even though "lana" and "lena" are 2 edits apart).
+        // `all`, not `any`: matching one close member would chain "lana"/"lano"/"lena" into one cluster.
         match clusters.iter_mut().find(|c| {
             c.iter().all(|existing| existing.chars().count() > 3 && edit_distance(existing, &name) <= threshold)
         }) {
@@ -104,8 +102,6 @@ pub fn name_variants(docs: &[Document], ignore: &std::collections::HashSet<Strin
             NameCluster { variants }
         })
         .collect();
-    // Highest total usage first, so a 200-vs-1 spelling drift outranks a one-off coincidence
-    // between two rare names.
     out.sort_by(|a, b| {
         let total = |c: &NameCluster| c.variants.iter().map(|v| v.count).sum::<usize>();
         total(b).cmp(&total(a)).then_with(|| a.variants[0].spelling.cmp(&b.variants[0].spelling))

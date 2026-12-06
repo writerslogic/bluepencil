@@ -61,10 +61,6 @@ fn a_cache_entry_from_a_single_file_run_does_not_leak_its_name_into_a_later_mult
     std::fs::write(dir.join("solo.md"), "One two three four five six seven.\n").unwrap();
     std::fs::write(dir.join("other.md"), "Eight nine ten.\n").unwrap();
 
-    // A single-file report caches solo.md's Metrics under the label "all files" (that call's
-    // `total`, since docs.len() == 1). The cache key is content + config only, not that label,
-    // so a later multi-file run must still show solo.md under its own name in the per-file
-    // breakdown rather than the stale "all files" label leaking through the cache hit.
     let output = Command::new(env!("CARGO_BIN_EXE_bluepencil"))
         .current_dir(&dir)
         .args(["report", "--json", "solo.md"])

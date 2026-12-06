@@ -45,7 +45,6 @@ fn counts_words_in_a_docx_file() {
     assert!(output.status.success(), "stderr: {}", String::from_utf8_lossy(&output.stderr));
 
     let json: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
-    // "Chapter One" is a Heading1 paragraph, so its two words are section structure, not prose.
     assert_eq!(json["total"]["words"], 10);
 
     std::fs::remove_dir_all(&dir).ok();

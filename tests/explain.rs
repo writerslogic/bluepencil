@@ -11,7 +11,6 @@ fn one_shot_server(reply_text: &str) -> (String, mpsc::Receiver<String>) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let addr = listener.local_addr().unwrap();
     let (tx, rx) = mpsc::channel();
-    // Split the text across two deltas so the client has to concatenate.
     let mid = reply_text.len() / 2;
     let delta = |t: &str| {
         serde_json::json!({"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": t}})

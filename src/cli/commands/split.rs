@@ -7,7 +7,7 @@ use crate::context::Context;
 
 fn slug(title: &str) -> String {
     let mut out = String::new();
-    let mut last_was_dash = true; // suppress a leading dash
+    let mut last_was_dash = true;
     for c in title.chars() {
         if c.is_alphanumeric() {
             out.extend(c.to_lowercase());
