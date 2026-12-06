@@ -78,8 +78,8 @@ pub fn parse(source: &str) -> Parsed {
         emphasis(source, &mut mask, start, end);
     }
 
-    blank_between(source, &mut mask, "[[", "]]");
-    blank_between(source, &mut mask, "/*", "*/");
+    blank_between(source, &mut mask, "[[", "]]", true);
+    blank_between(source, &mut mask, "/*", "*/", false);
     dialogue.sort();
     Parsed { prose: mask.finish(), headings, breaks: Vec::new(), dialogue: Some(dialogue), block_quotes: Vec::new() }
 }
@@ -129,12 +129,54 @@ fn emphasis(source: &str, mask: &mut Mask, start: usize, end: usize) {
     }
 }
 
-fn blank_between(source: &str, mask: &mut Mask, open: &str, close: &str) {
+/// Blanks `open..close` spans. An unclosed note ends at the next blank line, so a stray `[[`
+/// cannot hide the rest of the script; an unclosed boneyard runs to the end, as the format specifies.
+fn blank_between(source: &str, mask: &mut Mask, open: &str, close: &str, ends_at_blank_line: bool) {
     let mut from = 0;
     while let Some(i) = source[from..].find(open) {
         let s = from + i;
-        let e = source[s..].find(close).map_or(source.len(), |j| s + j + close.len());
+        let closed = source[s..].find(close).map(|j| s + j + close.len());
+        let blank = if ends_at_blank_line { first_blank_line(&source[s..]).map(|j| s + j) } else { None };
+        let e = match (closed, blank) {
+            (Some(c), Some(b)) => c.min(b),
+            (Some(e), None) | (None, Some(e)) => e,
+            (None, None) => source.len(),
+        };
         mask.blank(s, e);
         from = e;
+    }
+}
+
+/// Offset of the newline that ends the first paragraph of `text`.
+fn first_blank_line(text: &str) -> Option<usize> {
+    text.match_indices('\n').map(|(i, _)| i).find(|&i| {
+        let rest = &text[i + 1..];
+        rest.starts_with('\n') || rest.starts_with("\r\n")
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse;
+
+    #[test]
+    fn unclosed_note_ends_at_the_blank_line() {
+        for source in ["He waits [[unclosed\n\nShe leaves.\n", "He waits [[unclosed\r\n\r\nShe leaves.\r\n"] {
+            let prose = parse(source).prose;
+            assert!(prose.contains("She leaves."), "{source:?}");
+            assert!(!prose.contains("unclosed"), "{source:?}");
+        }
+    }
+
+    #[test]
+    fn closed_note_and_boneyard_are_blanked() {
+        let prose = parse("He waits [[a note]] here.\n\n/* cut\n\nstill cut */\n\nAfter.\n").prose;
+        assert!(prose.contains("He waits") && prose.contains("here.") && prose.contains("After."));
+        assert!(!prose.contains("note") && !prose.contains("still cut"));
+    }
+
+    #[test]
+    fn unclosed_boneyard_runs_to_the_end() {
+        assert!(!parse("Before.\n\n/* never closed\n\nGone.\n").prose.contains("Gone."));
     }
 }
