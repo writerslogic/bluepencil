@@ -1,24 +1,7 @@
-use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::atomic::{AtomicU64, Ordering};
 
-fn unique_dir() -> PathBuf {
-    // An atomic counter keeps names unique across parallel tests.
-    static COUNTER: AtomicU64 = AtomicU64::new(0);
-    let n = COUNTER.fetch_add(1, Ordering::Relaxed);
-    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
-    std::env::temp_dir().join(format!("bluepencil-progress-test-{nanos}-{}-{n}", std::process::id()))
-}
-
-fn git(dir: &Path, args: &[&str]) {
-    let status = Command::new("git")
-        .current_dir(dir)
-        .args(["-c", "commit.gpgsign=false"])
-        .args(args)
-        .status()
-        .expect("running git");
-    assert!(status.success(), "git {args:?} failed in {}", dir.display());
-}
+mod common;
+use common::{git, unique_dir};
 
 #[test]
 fn reports_word_count_change_since_a_commit() {
@@ -215,6 +198,50 @@ fn resolves_a_relative_path_containing_dot_dot() {
     let json: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(json["total_before"], 3);
     assert_eq!(json["total_after"], 5);
+
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
+fn scopes_to_changed_lines_when_run_from_an_unrelated_subdirectory() {
+    let dir = unique_dir();
+    let chapters = dir.join("chapters");
+    let other = dir.join("other");
+    std::fs::create_dir_all(&chapters).unwrap();
+    std::fs::create_dir_all(&other).unwrap();
+    git(&dir, &["init", "-q"]);
+    git(&dir, &["config", "user.email", "test@example.com"]);
+    git(&dir, &["config", "user.name", "Test"]);
+
+    // Running from `other/` makes `doc.name` absolute; it must still resolve against the repo root.
+    std::fs::write(dir.join("bluepencil.toml"), "project.files = [\"chapters/*.md\"]\n\n[check]\nmax_cliches = 0\n")
+        .unwrap();
+    std::fs::write(chapters.join("one.md"), "One two three.\n").unwrap();
+    git(&dir, &["add", "-A"]);
+    git(&dir, &["commit", "-q", "-m", "first"]);
+
+    std::fs::write(chapters.join("one.md"), "One two three. At the end of the day, four.\n").unwrap();
+    git(&dir, &["add", "-A"]);
+    git(&dir, &["commit", "-q", "-m", "second"]);
+
+    let output = Command::new(env!("CARGO_BIN_EXE_bluepencil"))
+        .current_dir(&other)
+        .args(["--json", "check", "--since", "HEAD~1"])
+        .output()
+        .expect("running bluepencil");
+
+    let json: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(json["passed"], false, "expected the new cliche on the changed line to fail the check: {json}");
+    assert!(!output.status.success());
+
+    let root_output = Command::new(env!("CARGO_BIN_EXE_bluepencil"))
+        .current_dir(&dir)
+        .args(["--json", "check", "--since", "HEAD~1"])
+        .output()
+        .expect("running bluepencil");
+    let root_json: serde_json::Value = serde_json::from_slice(&root_output.stdout).unwrap();
+    assert_eq!(root_json["passed"], false, "root run must also flag the cliche: {root_json}");
+    assert_eq!(root_json["violations"][0]["rule"], json["violations"][0]["rule"]);
 
     std::fs::remove_dir_all(&dir).ok();
 }
