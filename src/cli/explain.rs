@@ -248,9 +248,9 @@ mod tests {
         assert_eq!(notes[2].as_ref().unwrap().note, "c");
     }
 
+    #[cfg(feature = "explain")]
     #[test]
     fn reply_schema_satisfies_structured_output_rules() {
-        #[cfg(feature = "explain")]
         llm::assert_schema_is_strict(&reply_schema());
     }
 }

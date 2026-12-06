@@ -1,7 +1,9 @@
-use std::io::{Read, Write};
+use std::io::Write;
 use std::net::TcpListener;
 use std::process::Command;
 use std::sync::mpsc;
+
+mod common;
 
 fn server() -> (String, mpsc::Receiver<String>) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -9,29 +11,7 @@ fn server() -> (String, mpsc::Receiver<String>) {
     let (tx, rx) = mpsc::channel();
     std::thread::spawn(move || {
         let (mut stream, _) = listener.accept().unwrap();
-        let mut bytes = Vec::new();
-        let mut chunk = [0u8; 4096];
-        let header_end = loop {
-            let n = stream.read(&mut chunk).unwrap();
-            assert!(n > 0);
-            bytes.extend_from_slice(&chunk[..n]);
-            if let Some(index) = bytes.windows(4).position(|window| window == b"\r\n\r\n") {
-                break index + 4;
-            }
-        };
-        let header = String::from_utf8_lossy(&bytes[..header_end]);
-        let len: usize = header
-            .lines()
-            .find_map(|line| {
-                line.to_ascii_lowercase().strip_prefix("content-length:").map(|value| value.trim().parse().unwrap())
-            })
-            .unwrap();
-        while bytes.len() < header_end + len {
-            let n = stream.read(&mut chunk).unwrap();
-            assert!(n > 0);
-            bytes.extend_from_slice(&chunk[..n]);
-        }
-        tx.send(String::from_utf8_lossy(&bytes[..header_end + len]).into_owned()).unwrap();
+        tx.send(common::read_request(&mut stream)).unwrap();
         let note = r#"{"notes":[{"index":0,"verdict":"keep","note":"The hesitation suits the scene."}]}"#;
         let reply = serde_json::json!({"choices":[{"finish_reason":"stop","message":{"content":note}}]}).to_string();
         write!(

@@ -1,9 +1,11 @@
 //! `--explain` against a local stand-in for the Claude API. No network, no key.
 
-use std::io::{Read, Write};
+use std::io::Write;
 use std::net::TcpListener;
 use std::process::Command;
 use std::sync::mpsc;
+
+mod common;
 
 /// Serves one HTTP request with a canned streamed Messages API reply whose text is
 /// `reply_text`, and hands back the raw request (headers and body).
@@ -27,27 +29,7 @@ fn one_shot_server(reply_text: &str) -> (String, mpsc::Receiver<String>) {
     );
     std::thread::spawn(move || {
         let (mut stream, _) = listener.accept().unwrap();
-        let mut buf = Vec::new();
-        let mut chunk = [0u8; 4096];
-        let body_start;
-        loop {
-            let n = stream.read(&mut chunk).unwrap();
-            buf.extend_from_slice(&chunk[..n]);
-            if let Some(i) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
-                body_start = i + 4;
-                break;
-            }
-        }
-        let head = String::from_utf8_lossy(&buf[..body_start]).to_string();
-        let len: usize = head
-            .lines()
-            .find_map(|l| l.to_ascii_lowercase().strip_prefix("content-length:").map(|v| v.trim().parse().unwrap()))
-            .unwrap();
-        while buf.len() < body_start + len {
-            let n = stream.read(&mut chunk).unwrap();
-            buf.extend_from_slice(&chunk[..n]);
-        }
-        tx.send(head + &String::from_utf8_lossy(&buf[body_start..body_start + len])).unwrap();
+        tx.send(common::read_request(&mut stream)).unwrap();
         let _ = write!(
             stream,
             "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{}",
@@ -58,15 +40,15 @@ fn one_shot_server(reply_text: &str) -> (String, mpsc::Receiver<String>) {
     (format!("http://{addr}"), rx)
 }
 
-fn workspace(base_url: &str) -> tempdir::Dir {
-    let dir = tempdir::Dir::new();
+fn workspace(base_url: &str) -> tempfile::TempDir {
+    let dir = tempfile::tempdir().unwrap();
     std::fs::write(
-        dir.path.join("bluepencil.toml"),
+        dir.path().join("bluepencil.toml"),
         format!("[model]\nbase_url = \"{base_url}\"\napi_key_env = \"BLUEPENCIL_TEST_KEY\"\nmax_findings = 1\n"),
     )
     .unwrap();
     std::fs::write(
-        dir.path.join("ch.md"),
+        dir.path().join("ch.md"),
         "He was very tired. She was really quite done with it.\n\nHer grey eyes shone.\n\nMara's brown eyes caught the light.\n",
     )
     .unwrap();
@@ -85,7 +67,7 @@ fn explain_sends_findings_with_context_and_prints_the_note() {
     let (url, rx) = one_shot_server(reply);
     let dir = workspace(&url);
     let out =
-        bluepencil(&dir.path).args(["hedges", "ch.md", "--explain"]).env("BLUEPENCIL_TEST_KEY", "k").output().unwrap();
+        bluepencil(dir.path()).args(["hedges", "ch.md", "--explain"]).env("BLUEPENCIL_TEST_KEY", "k").output().unwrap();
     assert!(out.status.success(), "stderr: {}", String::from_utf8_lossy(&out.stderr));
 
     let request = rx.recv().unwrap();
@@ -109,7 +91,7 @@ fn explain_json_attaches_notes_to_findings() {
     let reply = r#"{"notes": [{"index": 0, "verdict": "keep", "note": "Idiomatic here."}]}"#;
     let (url, _rx) = one_shot_server(reply);
     let dir = workspace(&url);
-    let out = bluepencil(&dir.path)
+    let out = bluepencil(dir.path())
         .args(["hedges", "ch.md", "--explain", "--json"])
         .env("BLUEPENCIL_TEST_KEY", "k")
         .output()
@@ -126,37 +108,7 @@ fn explain_json_attaches_notes_to_findings() {
 fn explain_is_rejected_on_commands_that_do_not_support_it() {
     let dir = workspace("http://127.0.0.1:9");
     let out =
-        bluepencil(&dir.path).args(["count", "ch.md", "--explain"]).env("BLUEPENCIL_TEST_KEY", "k").output().unwrap();
+        bluepencil(dir.path()).args(["count", "ch.md", "--explain"]).env("BLUEPENCIL_TEST_KEY", "k").output().unwrap();
     assert!(!out.status.success());
     assert!(String::from_utf8_lossy(&out.stderr).contains("not supported"));
-}
-
-mod tempdir {
-    use std::path::PathBuf;
-    use std::sync::atomic::{AtomicU64, Ordering};
-
-    static NEXT: AtomicU64 = AtomicU64::new(0);
-
-    pub struct Dir {
-        pub path: PathBuf,
-    }
-
-    impl Dir {
-        pub fn new() -> Self {
-            let path = std::env::temp_dir().join(format!(
-                "bluepencil-explain-{}-{}-{}",
-                std::process::id(),
-                std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos(),
-                NEXT.fetch_add(1, Ordering::Relaxed)
-            ));
-            std::fs::create_dir_all(&path).unwrap();
-            Self { path }
-        }
-    }
-
-    impl Drop for Dir {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.path);
-        }
-    }
 }
