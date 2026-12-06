@@ -83,12 +83,12 @@ jobs:
           done
           test "$(find . -maxdepth 1 -name '*.node' | wc -l)" -eq 5
           npm pack --ignore-scripts
-          sha256sum bluepencil-*.tgz > SHA256SUMS
+          sha256sum bluepencil-node-*.tgz > SHA256SUMS
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: npm-tarball
           path: |
-            crates/bluepencil-node/bluepencil-*.tgz
+            crates/bluepencil-node/bluepencil-node-*.tgz
             crates/bluepencil-node/SHA256SUMS
   install:
     needs: pack
@@ -126,13 +126,13 @@ jobs:
         run: |
           cd packed
           sha256sum -c SHA256SUMS
-          mkdir -p node_modules/bluepencil
-          tar -xzf bluepencil-*.tgz -C node_modules/bluepencil --strip-components=1
-          export BLUEPENCIL_PACKAGE="$PWD/node_modules/bluepencil"
+          mkdir -p node_modules/bluepencil-node
+          tar -xzf bluepencil-node-*.tgz -C node_modules/bluepencil-node --strip-components=1
+          export BLUEPENCIL_PACKAGE="$PWD/node_modules/bluepencil-node"
           node --test ../crates/bluepencil-node/tests/api.test.cjs
           node --test ../crates/bluepencil-node/tests/browser.test.mjs
-          node --input-type=module -e 'import("bluepencil").then(m => { if (!m.report("A cold river.")) process.exit(1); })'
-          node --input-type=module -e 'import("bluepencil/browser").then(m => { if (typeof m.AnalysisSession !== "function") process.exit(1); })'
+          node --input-type=module -e 'import("bluepencil-node").then(m => { if (!m.report("A cold river.")) process.exit(1); })'
+          node --input-type=module -e 'import("bluepencil-node/browser").then(m => { if (typeof m.AnalysisSession !== "function") process.exit(1); })'
           cp ../crates/bluepencil-node/tests/types.test.mts .
           node ../crates/bluepencil-node/node_modules/typescript/bin/tsc --noEmit --strict --target es2022 --module nodenext --moduleResolution nodenext --typeRoots ../crates/bluepencil-node/node_modules/@types --types node types.test.mts
   publish:
@@ -153,4 +153,4 @@ jobs:
       - run: sha256sum -c SHA256SUMS
       - env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-        run: npm publish ./bluepencil-*.tgz --provenance --access public --ignore-scripts
+        run: npm publish ./bluepencil-node-*.tgz --provenance --access public --ignore-scripts
