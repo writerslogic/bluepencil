@@ -138,8 +138,7 @@ fn format_paragraph(p: Paragraph) -> String {
     if p.is_list_item {
         return format!("- {text}");
     }
-    // A body paragraph that happens to start with `#` would otherwise be mistaken for an
-    // ATX heading once this synthetic text is re-parsed as Markdown.
+    // A body paragraph starting with `#` would be re-parsed as an ATX heading.
     if let Some(rest) = text.strip_prefix('#') {
         return format!("\\#{rest}");
     }

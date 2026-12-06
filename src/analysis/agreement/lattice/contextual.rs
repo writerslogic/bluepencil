@@ -85,7 +85,6 @@ pub(super) fn score(site: &Site<'_>, doc: &Document, lattice: &Lattice<'_>) -> [
         };
     }
     if lattice.paths().iter().all(|path| path.replacement.is_none()) {
-        // The always-contextual comparison measures the full context prior at sites with no viable repair.
         std::hint::black_box((prior, context.attachment.weighted_sum(ATTACHMENT)));
     }
     scores

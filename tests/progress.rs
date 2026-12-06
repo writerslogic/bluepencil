@@ -3,8 +3,7 @@ use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 fn unique_dir() -> PathBuf {
-    // Tests run in parallel threads of one process; SystemTime alone can collide when clock
-    // resolution is coarser than thread scheduling, so an atomic counter guarantees uniqueness.
+    // An atomic counter keeps names unique across parallel tests.
     static COUNTER: AtomicU64 = AtomicU64::new(0);
     let n = COUNTER.fetch_add(1, Ordering::Relaxed);
     let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
@@ -38,9 +37,7 @@ fn reports_word_count_change_since_a_commit() {
     git(&dir, &["add", "chapters/one.md"]);
     git(&dir, &["commit", "-q", "-m", "second"]);
 
-    // A glob pattern rather than a literal filename: on Windows, `glob::glob` returns
-    // native-separator (`\`) PathBufs, which is what actually exercised the bug where
-    // progress compared a filesystem path against a git-relative one.
+    // Glob on Windows yields native-separator paths, which once mismatched git-relative ones.
     let output = Command::new(env!("CARGO_BIN_EXE_bluepencil"))
         .current_dir(&dir)
         .args(["--json", "progress", "--since", "HEAD~1", "chapters/*.md"])
@@ -97,9 +94,7 @@ fn resolves_project_files_when_run_from_an_unrelated_subdirectory() {
     git(&dir, &["config", "user.email", "test@example.com"]);
     git(&dir, &["config", "user.name", "Test"]);
 
-    // `project.files` is expanded relative to the config's directory (the repo root here),
-    // not the current one, so running from `other/` (which isn't an ancestor of `chapters/`)
-    // is what surfaces an absolute `doc.name` and exercises the parent-prefix fallback.
+    // Running from `other/` makes `doc.name` absolute and exercises the parent-prefix fallback.
     std::fs::write(dir.join("bluepencil.toml"), "project.files = [\"chapters/*.md\"]\n").unwrap();
     std::fs::write(chapters.join("one.md"), "One two three.\n").unwrap();
     git(&dir, &["add", "-A"]);
@@ -131,8 +126,7 @@ fn follows_a_rename_instead_of_reporting_the_file_as_brand_new() {
     git(&dir, &["config", "user.email", "test@example.com"]);
     git(&dir, &["config", "user.name", "Test"]);
 
-    // Content large and similar enough (adding one line to fifty) that git's default rename
-    // similarity heuristic actually pairs old.md with new.md; a short file wouldn't trigger it.
+    // Fifty lines plus one added keeps old.md and new.md above git's rename similarity.
     let body: String = (1..=50).map(|n| format!("word{n} ")).collect();
     std::fs::write(dir.join("old.md"), &body).unwrap();
     git(&dir, &["add", "old.md"]);
@@ -178,8 +172,7 @@ fn compares_two_historical_points_for_a_file_since_deleted() {
     git(&dir, &["add", "-A"]);
     git(&dir, &["commit", "-q", "-m", "delete"]);
 
-    // Neither commit has the file on disk today, so `ctx.documents` (which reads the file
-    // set off disk) can't see it at all; --until must resolve both endpoints from git alone.
+    // The file is absent on disk, so `--until` must resolve both endpoints from git.
     let output = Command::new(env!("CARGO_BIN_EXE_bluepencil"))
         .current_dir(&dir)
         .args(["--json", "progress", "--since", "HEAD~2", "--until", "HEAD~1", "chapter.md"])
@@ -211,9 +204,7 @@ fn resolves_a_relative_path_containing_dot_dot() {
     git(&dir, &["add", "chapter.md"]);
     git(&dir, &["commit", "-q", "-m", "second"]);
 
-    // `git show <rev>:<path>` does not normalize a `..` the way a shell would, so this must
-    // resolve through the parent directory's own git-reported prefix rather than string
-    // concatenation, or it silently reports the file as brand new (before == 0).
+    // `git show` does not normalize `..`; the path must resolve via the parent's git prefix or the file reads as new.
     let output = Command::new(env!("CARGO_BIN_EXE_bluepencil"))
         .current_dir(&chapters)
         .args(["--json", "progress", "--since", "HEAD~1", "../chapter.md"])

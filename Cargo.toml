@@ -98,18 +98,9 @@ path = "tests/check_since.rs"
 required-features = ["cli"]
 
 [[test]]
-name = "cli"
-path = "tests/cli.rs"
-required-features = ["cli"]
-
-[[test]]
 name = "continuity"
 path = "tests/continuity.rs"
 required-features = ["cli"]
-
-[[test]]
-name = "diff"
-path = "tests/diff.rs"
 
 [[test]]
 name = "docx"
@@ -136,17 +127,9 @@ name = "overuse"
 path = "tests/overuse.rs"
 
 [[test]]
-name = "passive"
-path = "tests/passive.rs"
-
-[[test]]
 name = "progress"
 path = "tests/progress.rs"
 required-features = ["cli"]
-
-[[test]]
-name = "repeats"
-path = "tests/repeats.rs"
 
 [[test]]
 name = "report_cache"
@@ -169,12 +152,8 @@ path = "tests/schema.rs"
 required-features = ["cli"]
 
 [[test]]
-name = "sentence"
-path = "tests/sentence.rs"
-
-[[test]]
-name = "tokenize"
-path = "tests/tokenize.rs"
+name = "text_analysis"
+path = "tests/text_analysis.rs"
 
 [[test]]
 name = "version_sync"

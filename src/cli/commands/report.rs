@@ -143,11 +143,7 @@ pub fn measure(ctx: &Context, docs: &[Document], name: &str) -> Metrics {
 }
 
 fn measure_cached(ctx: &Context, cache: Option<&Cache>, doc: &Document, name: &str) -> Metrics {
-    // The cache key is content + config only, not `name`, so the same file cached under one
-    // name (e.g. a single-file report's "all files") and then looked up under another (its own
-    // path, in a later multi-file report) still hits -- but the retrieved value must be
-    // relabeled to the name this call actually asked for, or the wrong filename leaks into
-    // the "by file" breakdown.
+    // The cache key excludes `name`, so relabel a cache hit to the name requested.
     if let Some(mut m) = cache.and_then(|cache| cache.get(doc, true)) {
         m.name = name.to_string();
         return m;
@@ -219,7 +215,7 @@ fn revisions(ctx: &Context, docs: &[Document]) -> Vec<RevisionItem> {
         add(75, tics::find(doc, lex));
         add(70, passive::find(doc, lex));
         add(65, nominalization::find(doc, lex));
-        add(60, filter_words::find(doc, lex));
+        add(60, filter_words::find_contextual(doc, lex));
         add(55, hedges::find(doc, lex));
         add(40, adverbs::find(doc, lex));
     }
@@ -252,9 +248,7 @@ pub fn run(ctx: &Context, args: &ReportArgs) -> Result<()> {
 
     let docs = ctx.documents(&args.input)?;
     let cache = (!args.no_cache).then(|| ctx.cache());
-    // `overused`, `top_words`, and `diversity` look across all documents together, so only a
-    // single-document `total` (docs.len() == 1) is safe to serve from the per-file cache; with
-    // more than one document the total must see every document's raw words at once.
+    // Cross-document rules need every document's words, so only a single-document `total` may come from the per-file cache.
     let total = if docs.len() == 1 {
         measure_cached(ctx, cache.as_ref(), &docs[0], "all files")
     } else {

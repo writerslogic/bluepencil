@@ -7,8 +7,6 @@ fn lexicons_with_baseline(baseline: &[(&str, f64)]) -> Lexicons {
 
 #[test]
 fn word_far_above_baseline_is_flagged() {
-    // "crimson" appears 4 times in ~10 words (400,000 per million); a baseline of 5
-    // per million makes that an 80,000x ratio, comfortably above any min_ratio.
     let lex = lexicons_with_baseline(&[("crimson", 5.0), ("sky", 500.0)]);
     let doc = Document::parse(
         "t",
@@ -32,7 +30,6 @@ fn word_absent_from_baseline_is_skipped() {
 fn below_min_count_is_skipped_even_with_huge_ratio() {
     let lex = lexicons_with_baseline(&[("crimson", 0.001)]);
     let doc = Document::parse("t", "The crimson sky over the crimson hills.", Format::Plain);
-    // "crimson" occurs twice, below the default min_count of 3.
     assert!(overused(&[doc], &lex, 3.0, 3).is_empty());
 }
 

@@ -277,8 +277,7 @@ impl Document {
         }
         self.lines.replace(&self.source, span, replacement);
         self.source.replace_range(span.start..span.end, replacement);
-        // Fences, comments and Fountain cues carry nonlocal state. Reparse the mask,
-        // then reuse tokenized paragraphs only after exact byte comparison.
+        // Fences, comments and Fountain cues carry nonlocal state: reparse the mask, then reuse paragraphs only on exact byte equality.
         let parsed = parse::parse(&self.source, self.format);
         self.headings = parsed.headings;
         self.heading_bytes = self.headings.iter().map(|heading| heading.title.capacity()).sum();
@@ -810,7 +809,6 @@ fn sentence_shape(paragraphs: &[Paragraph]) -> impl Iterator<Item = SentenceShap
 }
 
 fn spelling_bytes(lower: &String) -> usize {
-    // Reserve an estimate for the lazily cached stem along with the interned spelling.
     2 * (lower.capacity() + std::mem::size_of::<String>() + 2 * std::mem::size_of::<usize>())
 }
 
@@ -822,7 +820,6 @@ fn markdown_interior(prefix: &str) -> bool {
 }
 
 fn stable_fountain_line(prefix: &str) -> bool {
-    // The unchanged first word keeps the line from becoming an all-caps character cue.
     prefix.split_whitespace().next().is_some_and(|word| word.chars().any(char::is_lowercase))
 }
 

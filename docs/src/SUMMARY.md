@@ -21,3 +21,4 @@
 # Reference
 
 - [Commands](commands.md)
+- [Library and incremental sessions](library.md)

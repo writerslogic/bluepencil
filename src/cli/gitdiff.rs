@@ -10,9 +10,7 @@ use bluepencil::{Document, Format};
 /// contributes nothing, since there's nothing left in the current file to check.
 pub fn changed_lines(since: &str, name: &str) -> Result<Vec<RangeInclusive<usize>>> {
     let git_path = repo_relative_path(name)?;
-    // `git diff`'s pathspec is resolved relative to the current working directory, not the
-    // repo root, so a repo-root-relative path from `repo_relative_path` needs the `:/` magic
-    // to anchor it back to the top regardless of where this process was run from.
+    // `:/` anchors the pathspec at the repo root; git resolves pathspecs from the working directory.
     let output = std::process::Command::new("git")
         .args(["diff", "--unified=0", "--no-color", since, "--", &format!(":/{git_path}")])
         .output()?;
@@ -74,8 +72,7 @@ pub fn resolve_ref(spec: &str) -> Result<String> {
     if let Ok(sha) = git_output(&["rev-parse", "--verify", &format!("{spec}^{{commit}}")]) {
         return Ok(sha.trim().to_string());
     }
-    // `git rev-list --before` treats an unparseable date as "no limit" and silently returns
-    // the most recent commit instead of erroring, so a ref typo must be caught before it gets here.
+    // `git rev-list --before` ignores an unparseable date, so validate the ref first.
     if !looks_like_date(spec) {
         bail!("`{spec}` is not a git ref bluepencil can resolve (dates must look like YYYY-MM-DD)");
     }

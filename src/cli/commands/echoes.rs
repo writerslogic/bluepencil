@@ -36,8 +36,7 @@ pub fn run(ctx: &Context, args: &EchoesArgs) -> Result<()> {
     let names = args.names || cfg.include_names;
     let results: Vec<_> = docs.iter().map(|d| echoes(d, &ctx.lexicons, window, min_length, &ignore, names)).collect();
 
-    // Echoes are explained as the span from the first occurrence to the second, so the model
-    // sees both uses; notes line up with `results` flattened in order.
+    // Each echo is explained over both occurrences; notes align with `results` flattened in order.
     let messages: Vec<Vec<String>> = results
         .iter()
         .map(|es| es.iter().map(|e| format!("\"{}\" repeated {} words later", e.word, e.distance)).collect())

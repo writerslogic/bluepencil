@@ -30,11 +30,7 @@ fn scopes_to_changed_lines_when_run_from_an_unrelated_subdirectory() {
     git(&dir, &["config", "user.email", "test@example.com"]);
     git(&dir, &["config", "user.name", "Test"]);
 
-    // `project.files` is expanded relative to the config's directory (the repo root here),
-    // not the current one, so running from `other/` surfaces an absolute `doc.name`. That
-    // absolute filesystem path must still resolve against the repo root the same way `git
-    // diff` expects, or the changed-line lookup silently comes back empty and the violation
-    // in the new cliche never gets reported.
+    // Running from `other/` makes `doc.name` absolute; it must still resolve against the repo root.
     std::fs::write(dir.join("bluepencil.toml"), "project.files = [\"chapters/*.md\"]\n\n[check]\nmax_cliches = 0\n")
         .unwrap();
     std::fs::write(chapters.join("one.md"), "One two three.\n").unwrap();
@@ -55,7 +51,6 @@ fn scopes_to_changed_lines_when_run_from_an_unrelated_subdirectory() {
     assert_eq!(json["passed"], false, "expected the new cliche on the changed line to fail the check: {json}");
     assert!(!output.status.success());
 
-    // The `:/` top-anchor must be a no-op from the repo root itself.
     let root_output = Command::new(env!("CARGO_BIN_EXE_bluepencil"))
         .current_dir(&dir)
         .args(["--json", "check", "--since", "HEAD~1"])

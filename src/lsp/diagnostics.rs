@@ -63,9 +63,6 @@ mod tests {
         let source = "First line.\nSecond line has adverbly words.\n";
         let doc = Document::parse("test", source, Format::Plain);
 
-        // "adverbly" is on the second line (1-indexed line 2, 1-indexed
-        // column 17): "Second line has " is 16 bytes into line 2, so the
-        // word starts at column 17, giving 0-indexed LSP character 16.
         let start = source.find("adverbly").unwrap();
         let span = Span::new(start, start + "adverbly".len());
         let finding = Finding { rule: "adverb", message: "adverbly".to_string(), span };
