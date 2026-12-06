@@ -18,7 +18,7 @@ The external CLI supports native writing app files and project configuration. Th
 
 ## Install
 
-Install [bluepencil from the VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=WritersLogic.bluepencil), or run `code --install-extension WritersLogic.bluepencil`. The [0.2.0 VSIX](https://github.com/writerslogic/bluepencil/releases/download/vscode-extension-2026-10-25/bluepencil-0.2.0.vsix) is also available for manual installation.
+Install [bluepencil from the VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=WritersLogic.bluepencil), or run `code --install-extension WritersLogic.bluepencil`. The VSIX from the [latest release](https://github.com/writerslogic/bluepencil/releases/latest) is also available for manual installation.
 
 ## Build a VSIX
 
