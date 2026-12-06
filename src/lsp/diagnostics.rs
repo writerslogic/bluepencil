@@ -7,8 +7,7 @@ use tower_lsp::lsp_types::{
 
 const SOURCE: &str = "bluepencil";
 
-/// Converts a byte-offset `Span` into an LSP `Range`.
-///
+/// Converts a byte-offset `Span` into an LSP `Range`, clamping offsets past the end.
 fn range(doc: &Document, span: Span) -> Range {
     fn position(doc: &Document, offset: usize) -> Position {
         let offset = offset.min(doc.source.len());
@@ -75,6 +74,19 @@ mod tests {
         assert_eq!(diagnostic.source, Some(SOURCE.to_string()));
         assert_eq!(diagnostic.code, Some(NumberOrString::String("adverb".to_string())));
         assert_eq!(diagnostic.message, "adverbly");
+    }
+
+    #[test]
+    fn spans_past_the_end_clamp_to_the_document_end() {
+        let doc = Document::parse("test", "One.\nTwo", Format::Plain);
+        let finding = Finding { rule: "adverb", message: String::new(), span: Span::new(6, 500) };
+        let range = finding_to_diagnostic(&doc, &finding).range;
+        assert_eq!(range.start, Position { line: 1, character: 2 });
+        assert_eq!(range.end, Position { line: 1, character: 3 });
+
+        let empty = Document::parse("test", "", Format::Plain);
+        let range = finding_to_diagnostic(&empty, &finding).range;
+        assert_eq!((range.start, range.end), (Position::new(0, 0), Position::new(0, 0)));
     }
 
     #[test]
