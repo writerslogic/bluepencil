@@ -414,7 +414,7 @@ Split a manuscript into one file per heading at the given level.
 bluepencil split manuscript.md --level 1
 ```
 
-Writes numbered, slugified files (`01-chapter-one.md`, `02-chapter-two.md`, ...) into a directory named after the input file, or the path given with `--out`.
+Writes numbered, slugified files (`01-chapter-one.md`, `02-chapter-two.md`, ...) into a directory named after the input file, or the path given with `--out`. Text before the first heading is kept as `00-preamble.md`.
 
 ### Options
 

@@ -9,9 +9,10 @@ use bluepencil::{Document, Format};
 /// `git diff --unified=0`'s hunk headers. A hunk with zero added lines (a pure deletion)
 /// contributes nothing, since there's nothing left in the current file to check.
 pub fn changed_lines(since: &str, name: &str) -> Result<Vec<RangeInclusive<usize>>> {
+    reject_option(since)?;
     let git_path = repo_relative_path(name)?;
     // `:/` anchors the pathspec at the repo root; git resolves pathspecs from the working directory.
-    let output = std::process::Command::new("git")
+    let output = Command::new("git")
         .args(["diff", "--unified=0", "--no-color", since, "--", &format!(":/{git_path}")])
         .output()?;
     if !output.status.success() {
@@ -22,21 +23,13 @@ pub fn changed_lines(since: &str, name: &str) -> Result<Vec<RangeInclusive<usize
 }
 
 /// Turns a document name (relative to the current directory, or absolute when
-/// `Context::documents` expanded `project.files` against the config's directory instead) into
-/// a path relative to the repo root, in git's own `/` style.
+/// `project.files` was expanded against the config's directory) into a path relative to the
+/// repo root, in git's `/` style.
 ///
-/// This asks git itself, via the name's *parent* directory, rather than computing it with
-/// `std::env::current_dir` / `strip_prefix`: on Windows those filesystem APIs can normalize a
-/// location differently than `git rev-parse` does (verbatim `\\?\` prefixes, short vs. long
-/// names), and a name containing `..` (e.g. `../../README.md` from a subdirectory) isn't
-/// normalized the way a shell would. `git -C <parent>` resolves both `..` and the platform's
-/// own path quirks the same way `git show <rev>:<path>` expects.
-///
-/// The returned path is repo-root-relative, which is exactly what `git show` wants but NOT
-/// what `git diff`'s pathspec wants: `git diff`'s pathspec is resolved relative to the
-/// current working directory, not the repo root, so a caller passing this to `git diff` must
-/// re-anchor it to the top with `:/` (see `changed_lines`) or it silently matches nothing,
-/// and no matches, from a subdirectory other than the repo root.
+/// Git itself resolves the name's parent directory: `std::env::current_dir` and `strip_prefix`
+/// can disagree with `git rev-parse` on Windows (verbatim prefixes, short names) and do not
+/// normalize `..`. The result suits `git show`; `git diff` pathspecs are relative to the
+/// working directory, so callers must anchor it with `:/` (see `changed_lines`).
 pub fn repo_relative_path(name: &str) -> Result<String> {
     if name == "<stdin>" {
         bail!("comparing against git history needs a real file, not stdin");
@@ -51,7 +44,7 @@ pub fn repo_relative_path(name: &str) -> Result<String> {
 }
 
 fn git_output_in(dir: &Path, args: &[&str]) -> Result<String> {
-    let output = std::process::Command::new("git").arg("-C").arg(dir).args(args).output().context("running git")?;
+    let output = Command::new("git").arg("-C").arg(dir).args(args).output().context("running git")?;
     if !output.status.success() {
         bail!("git -C {} {}: {}", dir.display(), args.join(" "), String::from_utf8_lossy(&output.stderr).trim());
     }
@@ -69,6 +62,7 @@ pub fn git_output(args: &[&str]) -> Result<String> {
 /// Resolves a commit, tag, branch, or `YYYY-MM-DD` date to the sha of the commit it names
 /// (for a date, the most recent commit at or before it).
 pub fn resolve_ref(spec: &str) -> Result<String> {
+    reject_option(spec)?;
     if let Ok(sha) = git_output(&["rev-parse", "--verify", &format!("{spec}^{{commit}}")]) {
         return Ok(sha.trim().to_string());
     }
@@ -84,6 +78,14 @@ pub fn resolve_ref(spec: &str) -> Result<String> {
     Ok(sha.to_string())
 }
 
+/// A revision starting with `-` would be parsed by git as an option, such as `--output=<file>`.
+fn reject_option(spec: &str) -> Result<()> {
+    if spec.starts_with('-') {
+        bail!("`{spec}` is not a git revision");
+    }
+    Ok(())
+}
+
 fn looks_like_date(spec: &str) -> bool {
     let date = spec.split(['T', ' ']).next().unwrap_or(spec);
     let mut parts = date.split('-');
@@ -97,8 +99,9 @@ fn looks_like_date(spec: &str) -> bool {
 /// The file's text at `rev`, or `None` when it genuinely doesn't exist there; any other git
 /// failure is propagated rather than silently folded into "doesn't exist".
 pub fn git_show(rev: &str, git_path: &str) -> Result<Option<String>> {
+    reject_option(rev)?;
     let spec = format!("{rev}:{git_path}");
-    let output = Command::new("git").args(["show", &spec]).output().context("running git show")?;
+    let output = Command::new("git").env("LC_ALL", "C").args(["show", &spec]).output().context("running git show")?;
     if output.status.success() {
         return Ok(Some(String::from_utf8_lossy(&output.stdout).into_owned()));
     }
@@ -188,50 +191,39 @@ fn parse_hunk_header(line: &str) -> Option<RangeInclusive<usize>> {
 
 #[cfg(test)]
 mod tests {
-    use super::{looks_like_date, parse_hunk_header};
+    use super::{looks_like_date, parse_hunk_header, reject_option};
 
     #[test]
-    fn multi_line_hunk() {
-        assert_eq!(parse_hunk_header("@@ -10,2 +10,5 @@ fn foo() {"), Some(10..=14));
+    fn hunk_headers() {
+        let cases = [
+            ("@@ -10,2 +10,5 @@ fn foo() {", Some(10..=14)),
+            ("@@ -3 +3 @@", Some(3..=3)),
+            ("@@ -5,3 +5,0 @@", None),
+            ("@@ -1,0 +1,1 @@", Some(1..=1)),
+            ("@@ -1 +x,2 @@", None),
+            ("@@ -1 @@", None),
+            ("diff --git a/x b/x", None),
+            ("", None),
+        ];
+        for (line, expected) in cases {
+            assert_eq!(parse_hunk_header(line), expected, "{line:?}");
+        }
     }
 
     #[test]
-    fn single_line_hunk_has_no_count() {
-        assert_eq!(parse_hunk_header("@@ -3 +3 @@"), Some(3..=3));
+    fn only_iso_dates_are_dates() {
+        for date in ["2026-09-01", "2026-09-01T12:00:00", "2026-09-01 12:00"] {
+            assert!(looks_like_date(date), "{date}");
+        }
+        for other in ["HEAD~5", "not-a-real-ref", "release-2026-09", "2026-9-1", "2026-09-01-02", ""] {
+            assert!(!looks_like_date(other), "{other}");
+        }
     }
 
     #[test]
-    fn pure_deletion_is_skipped() {
-        assert_eq!(parse_hunk_header("@@ -5,3 +5,0 @@"), None);
-    }
-
-    #[test]
-    fn iso_date_is_a_date() {
-        assert!(looks_like_date("2026-09-01"));
-    }
-
-    #[test]
-    fn iso_datetime_is_a_date() {
-        assert!(looks_like_date("2026-09-01T12:00:00"));
-    }
-
-    #[test]
-    fn git_ref_is_not_a_date() {
-        assert!(!looks_like_date("HEAD~5"));
-    }
-
-    #[test]
-    fn typo_is_not_a_date() {
-        assert!(!looks_like_date("not-a-real-ref"));
-    }
-
-    #[test]
-    fn branch_name_with_dashes_is_not_a_date() {
-        assert!(!looks_like_date("release-2026-09"));
-    }
-
-    #[test]
-    fn non_hunk_line_is_ignored() {
-        assert_eq!(parse_hunk_header("diff --git a/x b/x"), None);
+    fn revisions_that_look_like_options_are_rejected() {
+        assert!(reject_option("--output=/tmp/x").is_err());
+        assert!(reject_option("-1").is_err());
+        assert!(reject_option("HEAD~1").is_ok());
     }
 }

@@ -8,6 +8,10 @@ use std::collections::BTreeMap;
 fn engine(text: &str, format: Format) -> AnalysisEngine {
     AnalysisEngine::new("test", text, format, AnalysisConfig::default(), Lexicons::default()).unwrap()
 }
+fn agreement_engine(text: &str, format: Format) -> AnalysisEngine {
+    let config = AnalysisConfig { diagnostics: vec![Diagnostic::Agreement], ..Default::default() };
+    AnalysisEngine::new("test", text, format, config, Lexicons::shared()).unwrap()
+}
 fn finish(engine: &mut AnalysisEngine) {
     while engine.pending() > 0 {
         let delta = engine.advance(16, &CancellationToken::default());
@@ -305,7 +309,7 @@ fn progressing_inside_an_oversized_sentence_preserves_exact_findings_after_super
     cancelled.cancel();
     let paused = retained.advance(usize::MAX, &cancelled);
     assert!(paused.cancelled && paused.added.is_empty());
-    retained.replace(0, Span::new(0, 4), "é").unwrap();
+    retained.replace(retained.revision(), Span::new(0, 4), "é").unwrap();
     finish(&mut retained);
     let mut fresh = make(&retained.document().source);
     finish(&mut fresh);
@@ -323,12 +327,12 @@ fn same_size_edit_preserves_unaffected_repeat_selection_and_rechecks_crossings()
     let before = ids(&e);
     assert!(!before.is_empty());
     let at = source.find("quietly").unwrap();
-    e.replace(0, Span::new(at, at + 7), "quickly").unwrap();
+    e.replace(e.revision(), Span::new(at, at + 7), "quickly").unwrap();
     finish(&mut e);
     assert_eq!(ids(&e), before);
     assert_eq!(e.counters().repetition_selections_reused, 1);
     let at = e.document().source.find("black").unwrap();
-    e.replace(1, Span::new(at, at + 5), "green").unwrap();
+    e.replace(e.revision(), Span::new(at, at + 5), "green").unwrap();
     assert_fresh(&mut e);
     assert_ne!(ids(&e), before);
 }
@@ -392,7 +396,7 @@ fn agreement_quote_context_converges_and_relocates_later_findings() {
     let initial = analyzer.findings(None);
     assert_eq!(initial.len(), 1);
     let id = initial[0].id;
-    let delta = analyzer.replace(0, Span::new(0, '“'.len_utf8()), "").unwrap();
+    let delta = analyzer.replace(analyzer.revision(), Span::new(0, '“'.len_utf8()), "").unwrap();
     assert!(!delta.removed.contains(&id));
     finish(&mut analyzer);
     let findings = analyzer.findings(None);
@@ -400,7 +404,7 @@ fn agreement_quote_context_converges_and_relocates_later_findings() {
     assert_eq!(findings[1].id, id);
     assert_eq!(analyzer.document().text(findings[1].related.unwrap()), "locks");
     let inserted = findings[0].id;
-    let delta = analyzer.replace(1, Span::new(0, 0), "“").unwrap();
+    let delta = analyzer.replace(analyzer.revision(), Span::new(0, 0), "“").unwrap();
     assert!(delta.removed.contains(&inserted));
     assert!(!delta.removed.contains(&id));
     finish(&mut analyzer);
@@ -416,13 +420,12 @@ fn agreement_editing_cue_and_quoted_markup_updates_scope() {
         (Format::Markdown, "> The keys is missing.\n\nThe locks is rusty.", "> ", ""),
         (Format::Fountain, "MARA\nThe keys is missing.\n\nThe locks is rusty.", "MARA", "= note"),
     ] {
-        let config = AnalysisConfig { diagnostics: vec![Diagnostic::Agreement], ..Default::default() };
-        let mut analyzer = AnalysisEngine::new("markup", text, format, config, Lexicons::shared()).unwrap();
+        let mut analyzer = agreement_engine(text, format);
         finish(&mut analyzer);
         let initial = analyzer.findings(None);
         assert_eq!(initial.len(), 1);
         assert_eq!(analyzer.document().text(initial[0].related.unwrap()), "locks");
-        analyzer.replace(0, Span::new(0, marker.len()), replacement).unwrap();
+        analyzer.replace(analyzer.revision(), Span::new(0, marker.len()), replacement).unwrap();
         finish(&mut analyzer);
         let findings = analyzer.findings(None);
         assert_eq!(findings.len(), 2);
@@ -448,12 +451,11 @@ fn internal_fountain_edit_preserves_speech_ranges_and_uses_the_local_path() {
 #[test]
 fn agreement_keeps_quote_delimiters_in_paragraphs_without_words() {
     let text = "Narration.\n\n“\n\nThe hinges is loose.\n\n”\n\nThe doors is open.";
-    let config = AnalysisConfig { diagnostics: vec![Diagnostic::Agreement], ..Default::default() };
-    let mut analyzer = AnalysisEngine::new("quotes", text, Format::Plain, config, Lexicons::shared()).unwrap();
+    let mut analyzer = agreement_engine(text, Format::Plain);
     finish(&mut analyzer);
     assert_eq!(analyzer.findings(None).len(), 1);
     let close = text.find('”').unwrap();
-    let delta = analyzer.replace(0, Span::new(close, close + '”'.len_utf8()), "").unwrap();
+    let delta = analyzer.replace(analyzer.revision(), Span::new(close, close + '”'.len_utf8()), "").unwrap();
     assert_eq!(delta.removed.len(), 1);
     finish(&mut analyzer);
     assert!(analyzer.findings(None).is_empty());
@@ -462,14 +464,13 @@ fn agreement_keeps_quote_delimiters_in_paragraphs_without_words() {
 
 #[test]
 fn agreement_checks_that_the_target_is_a_finite_verb() {
-    let config = AnalysisConfig { diagnostics: vec![Diagnostic::Agreement], ..Default::default() };
     let text = concat!(
         "Do not hesitate to call. A phone call in time for an ambulance can save a life. ",
         "The bus stop you should get off at is by the school. Lots of books, papers. ",
         "I prepared a report for the students who want to apply. ",
         "There are some well - known bands playing tonight. The keys to the cabinet is missing."
     );
-    let mut analyzer = AnalysisEngine::new("verb slot", text, Format::Plain, config, Lexicons::shared()).unwrap();
+    let mut analyzer = agreement_engine(text, Format::Plain);
     finish(&mut analyzer);
     let findings = analyzer.findings(None);
     assert_eq!(findings.len(), 1);
@@ -578,12 +579,11 @@ fn agreement_minimum_margin_is_inclusive_and_reconfiguration_withdraws_repairs()
 
 #[test]
 fn default_agreement_preserves_finite_readings_in_modified_and_relative_clauses() {
-    let config = AnalysisConfig { diagnostics: vec![Diagnostic::Agreement], ..Default::default() };
     let text = concat!(
         "The keys stored in the safe was rusted. The key stored in the safes was rusted. ",
         "A chef that try new tastes will learn. A chef that tries new tastes will learn."
     );
-    let mut engine = AnalysisEngine::new("finite clauses", text, Format::Plain, config, Lexicons::shared()).unwrap();
+    let mut engine = agreement_engine(text, Format::Plain);
     finish(&mut engine);
     let doc = engine.document();
     let findings = engine.findings(None);
@@ -596,15 +596,14 @@ fn default_agreement_preserves_finite_readings_in_modified_and_relative_clauses(
 
 #[test]
 fn agreement_quantity_evidence_stays_within_the_sentence() {
-    let config = AnalysisConfig { diagnostics: vec![Diagnostic::Agreement], ..Default::default() };
     let text = "The year is 2024.\n\nYears is passing.\n\n12 years is a long wait.";
-    let mut engine = AnalysisEngine::new("quantity", text, Format::Plain, config, Lexicons::shared()).unwrap();
+    let mut engine = agreement_engine(text, Format::Plain);
     finish(&mut engine);
     let findings = engine.findings(None);
     assert_eq!(findings.len(), 1);
     assert_eq!(engine.document().text(findings[0].related.unwrap()), "Years");
     let at = text.find("2024").unwrap();
-    let change = engine.replace(0, Span::new(at, at + 4), "late").unwrap();
+    let change = engine.replace(engine.revision(), Span::new(at, at + 4), "late").unwrap();
     assert!(!change.removed.contains(&findings[0].id));
     let mut fresh = AnalysisEngine::new(
         "quantity",
