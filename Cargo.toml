@@ -137,6 +137,11 @@ path = "tests/schema.rs"
 required-features = ["cli"]
 
 [[test]]
+name = "split"
+path = "tests/split.rs"
+required-features = ["cli"]
+
+[[test]]
 name = "text_analysis"
 path = "tests/text_analysis.rs"
 

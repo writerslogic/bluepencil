@@ -5,10 +5,15 @@ use anyhow::{Result, bail};
 use crate::cli::{Input, SplitArgs};
 use crate::context::Context;
 
+const MAX_SLUG_CHARS: usize = 60;
+
 fn slug(title: &str) -> String {
     let mut out = String::new();
     let mut last_was_dash = true;
     for c in title.chars() {
+        if out.chars().count() >= MAX_SLUG_CHARS {
+            break;
+        }
         if c.is_alphanumeric() {
             out.extend(c.to_lowercase());
             last_was_dash = false;
@@ -45,6 +50,12 @@ pub fn run(ctx: &Context, args: &SplitArgs) -> Result<()> {
     std::fs::create_dir_all(&out_dir)?;
 
     let width = headings.len().to_string().len();
+    let preamble = &doc.source[..headings[0].span.start];
+    if !preamble.trim().is_empty() {
+        let path = out_dir.join(format!("{:0width$}-preamble.{ext}", 0, width = width));
+        std::fs::write(&path, preamble)?;
+        println!("{}", path.display());
+    }
     for (i, heading) in headings.iter().enumerate() {
         let end = headings.get(i + 1).map_or(doc.source.len(), |h| h.span.start);
         let chunk = &doc.source[heading.span.start..end];
@@ -58,25 +69,27 @@ pub fn run(ctx: &Context, args: &SplitArgs) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::slug;
+    use super::{MAX_SLUG_CHARS, slug};
 
     #[test]
-    fn punctuation_becomes_single_dashes() {
-        assert_eq!(slug("Chapter Two: The Middle!"), "chapter-two-the-middle");
+    fn slugs() {
+        let cases = [
+            ("Chapter Two: The Middle!", "chapter-two-the-middle"),
+            ("  -- Foo --  ", "foo"),
+            ("***", "untitled"),
+            ("", "untitled"),
+            ("Caf\u{e9} \u{4f60}\u{597d}", "caf\u{e9}-\u{4f60}\u{597d}"),
+        ];
+        for (title, expected) in cases {
+            assert_eq!(slug(title), expected, "{title:?}");
+        }
     }
 
     #[test]
-    fn leading_and_trailing_punctuation_is_dropped() {
-        assert_eq!(slug("  -- Foo --  "), "foo");
-    }
-
-    #[test]
-    fn punctuation_only_title_falls_back_to_untitled() {
-        assert_eq!(slug("***"), "untitled");
-    }
-
-    #[test]
-    fn empty_title_falls_back_to_untitled() {
-        assert_eq!(slug(""), "untitled");
+    fn long_titles_are_bounded_without_a_trailing_dash() {
+        let title = "word ".repeat(40);
+        let slug = slug(&title);
+        assert!(slug.chars().count() <= MAX_SLUG_CHARS);
+        assert!(!slug.ends_with('-') && slug.starts_with("word-word"));
     }
 }
