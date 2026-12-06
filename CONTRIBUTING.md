@@ -21,6 +21,7 @@ Only a pushed version tag starts publication. Ordinary pushes run CI.
 
 - **crates.io:** publishes the root `bluepencil` package through trusted publishing after tests.
 - **npm:** `release-node.yml` builds the five supported native targets, assembles one allowlisted tarball, installs that exact artifact on every target, records its SHA-256, and publishes the same file with trusted publishing and provenance. The package is `bluepencil-node`. Configure trusted publishing for it on npmjs.com with workflow `release-node.yml`.
-- **GitHub releases, CLI installers, Homebrew, VS Code, playground:** each keeps its own workflow.
+- **GitHub release:** `release.yml` attaches the VS Code extension and generated notes. No per-platform archives or installers are built; the CLI installs with `cargo install bluepencil`.
+- **VS Code Marketplace, playground:** each keeps its own workflow.
 
 Before yanking any legacy crate, migrate the downstream consumers (Narrative Lens, StoryLogic) to `bluepencil` and rerun their integration checks.
