@@ -1,6 +1,6 @@
 # BluePencil
 
-<img align="left" width="96" src="assets/logo.png" alt="WritersLogic BluePencil logo">
+<p align="center"><img src="https://raw.githubusercontent.com/writerslogic/bluepencil/main/assets/logo.png" width="96" alt="WritersLogic BluePencil logo"></p>
 
 Mechanical prose analysis from **WritersLogic**: readability, repetition, rhythm, sentence openings, dialogue, passive voice, tense, surface POV, and configurable editorial observations. Analysis runs locally.
 
@@ -31,10 +31,10 @@ Parse once, then pass the `Document` to functions in `analysis`. Spans are UTF-8
 | `cli` (default) | Command-line interface |
 | `imports` | Document archive import |
 | `graph` | Narrative Graph entity and dialogue extraction |
-| `lsp` | Language server: `cargo install bluepencil --no-default-features --features lsp --bin bluepencil-lsp` |
+| `lsp` | Language server: `cargo install bluepencil --no-default-features --features lsp` |
 | `explain` | Provider-backed notes on mechanical findings |
 
-Use `cargo add bluepencil --no-default-features` for the engine alone. For retained sessions that follow edits, see the [library guide](https://writerslogic.github.io/bluepencil/docs/library.html).
+Use `cargo add bluepencil --no-default-features` for the engine alone. From JavaScript, install [`bluepencil-node`](https://www.npmjs.com/package/bluepencil-node) (Node and browser). For retained sessions that follow edits, see the [library guide](https://writerslogic.github.io/bluepencil/docs/library.html).
 
 ## Contributing
 
