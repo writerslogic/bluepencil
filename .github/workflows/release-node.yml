@@ -126,7 +126,8 @@ jobs:
         run: |
           cd packed
           sha256sum -c SHA256SUMS
-          npm install --ignore-scripts --no-audit --no-fund ./bluepencil-*.tgz
+          mkdir -p node_modules/bluepencil
+          tar -xzf bluepencil-*.tgz -C node_modules/bluepencil --strip-components=1
           export BLUEPENCIL_PACKAGE="$PWD/node_modules/bluepencil"
           node --test ../crates/bluepencil-node/tests/api.test.cjs
           node --test ../crates/bluepencil-node/tests/browser.test.mjs
