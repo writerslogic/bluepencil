@@ -12,7 +12,7 @@ import {
   type StyleReport,
   type Echo,
   type Report,
-} from 'bluepencil';
+} from 'bluepencil-node';
 
 const style: StyleReport = checkStyle('Example.', { format: 'plain', tics: ['example'] });
 const rule: string = style.findings[0]?.rule ?? '';
@@ -28,7 +28,7 @@ const full: Report = report('Example.');
 const grade: number = full.readability.fleschKincaidGrade;
 void [rule, line, count, variation, ratio, sections, starters, grade];
 
-import { AnalysisSession, type AnalysisDelta, type AnalysisSnapshot } from 'bluepencil';
+import { AnalysisSession, type AnalysisDelta, type AnalysisSnapshot } from 'bluepencil-node';
 async function retainedSessionContract(): Promise<AnalysisSnapshot> {
   const session = new AnalysisSession('Example.', 'plain', { diagnostics: ['adverbs'], depth: 'local' });
   session.on('delta', (delta: AnalysisDelta) => { void delta.work.retokenized_words; });
