@@ -1,11 +1,5 @@
 # Installation
 
-## Homebrew
-
-```sh
-brew install writerslogic/tap/bluepencil
-```
-
 ## Cargo
 
 ```sh
