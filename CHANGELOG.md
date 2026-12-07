@@ -4,6 +4,10 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Security
+
+- Update serde_json to 1.0.157 (RUSTSEC-2026-0649, RUSTSEC-2026-0650).
+
 ### Breaking consolidation (0.3.0)
 
 - One public Rust library/CLI package, `bluepencil`; private Node and WASM build adapters.
