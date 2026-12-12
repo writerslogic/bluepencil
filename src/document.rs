@@ -187,6 +187,9 @@ pub struct Document {
     pub(crate) names: std::collections::HashSet<String>,
     #[cfg(feature = "graph")]
     pub graph: Option<Arc<narrative_graph::DocumentAnalysis>>,
+    /// Why Narrative Graph extraction was refused for the current prose, such as text over its size limit.
+    #[cfg(feature = "graph")]
+    pub graph_error: Option<String>,
 }
 
 impl Document {
@@ -235,6 +238,8 @@ impl Document {
             readability: OnceLock::new(),
             #[cfg(feature = "graph")]
             graph: None,
+            #[cfg(feature = "graph")]
+            graph_error: None,
             #[cfg(feature = "graph")]
             names: Default::default(),
         };
@@ -288,6 +293,7 @@ impl Document {
         let retired_graph =
             if self.prose != parsed.prose || (self.format == Format::Fountain && self.dialogue != dialogue) {
                 self.names.clear();
+                self.graph_error = None;
                 self.graph.take()
             } else {
                 None
@@ -399,6 +405,7 @@ impl Document {
         #[cfg(feature = "graph")]
         {
             change.retired_graph = self.graph.take();
+            self.graph_error = None;
             self.names.clear();
         }
         change
@@ -710,15 +717,17 @@ impl Document {
             self.dialogue.sort_unstable();
         }
         self.graph = Some(graph);
+        self.graph_error = None;
         Ok(())
     }
 
     #[cfg(feature = "graph")]
     pub fn ensure_graph(&mut self) {
-        if self.graph.is_none() {
-            let graph = narrative_graph::analyze_document(&self.prose, &Default::default())
-                .expect("default Narrative Graph options are valid");
-            self.set_graph(Arc::new(graph)).expect("upstream spans are valid");
+        if self.graph.is_none() && self.graph_error.is_none() {
+            match narrative_graph::analyze_document(&self.prose, &Default::default()) {
+                Ok(graph) => self.set_graph(Arc::new(graph)).expect("upstream spans are valid"),
+                Err(err) => self.graph_error = Some(err.to_string()),
+            }
         }
     }
 
