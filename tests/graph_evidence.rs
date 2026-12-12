@@ -42,3 +42,53 @@ fn identical_masked_prose_reuses_evidence_across_source_revisions() {
     }
     assert_eq!(engine.counters().evidence_extractions, 0);
 }
+
+fn prose_of_len(len: usize) -> String {
+    const SENTENCES: [&str; 4] = [
+        "Mara walked quickly along the quiet harbor wall. ",
+        "The lantern was lit by the old keeper at dusk. ",
+        "She said nothing, and the gulls circled slowly overhead. ",
+        "Rain fell on the slate roofs of the village. ",
+    ];
+    let mut text = String::with_capacity(len + 64);
+    let mut i = 0;
+    while text.len() < len {
+        text.push_str(SENTENCES[i % SENTENCES.len()]);
+        i += 1;
+        if i % 6 == 0 {
+            text.push_str("\n\n");
+        }
+    }
+    text.truncate(len);
+    text
+}
+
+#[test]
+fn oversized_text_records_graph_error_and_analysis_still_completes() {
+    let limit = narrative_graph::error::TEXT_LIMIT;
+
+    let at_limit = Document::parse("limit", prose_of_len(limit), Format::Plain);
+    assert!(at_limit.graph.is_some() && at_limit.graph_error.is_none());
+
+    let source = prose_of_len(limit + 1);
+    assert_eq!(source.len(), limit + 1);
+    let doc = Document::parse("big", source.clone(), Format::Plain);
+    assert!(doc.graph.is_none());
+    assert!(doc.graph_error.is_some());
+
+    // A mechanical document has no recorded error, so the queue is built with
+    // Job::Evidence ahead of the evidence-needing diagnostics; they run after it is refused.
+    let config = AnalysisConfig { extract_evidence: true, ..AnalysisConfig::default() };
+    let mut engine =
+        AnalysisEngine::from_document(Document::mechanical("big", source, Format::Plain), config, Lexicons::shared())
+            .unwrap();
+    let token = CancellationToken::default();
+    while engine.pending() > 0 {
+        engine.advance(64, &token);
+    }
+    assert!(engine.document().graph.is_none());
+    assert!(engine.document().graph_error.is_some());
+    assert_eq!(engine.counters().evidence_extractions, 1);
+    let findings = engine.findings(None);
+    assert!(findings.iter().any(|f| f.finding.rule == "adverb"), "no mechanical findings");
+}
