@@ -1448,6 +1448,8 @@ impl AnalysisEngine {
         }
         #[cfg(feature = "graph")]
         let evidence_missing = self.doc.graph.is_none();
+        #[cfg(feature = "graph")]
+        let evidence_refused = self.doc.graph_error.is_some();
         if !self.retired_repeats.is_empty() {
             self.queue.push_back(Job::ReleaseRepeats);
         }
@@ -1457,12 +1459,14 @@ impl AnalysisEngine {
         }
         #[cfg(not(feature = "graph"))]
         let evidence_missing = false;
+        #[cfg(not(feature = "graph"))]
+        let evidence_refused = false;
         let needs_evidence = self
             .config
             .diagnostics
             .iter()
             .any(|d| !d.local() && d.depth() <= self.config.depth && d.needs_evidence(&self.config));
-        if evidence_missing && needs_evidence && self.config.extract_evidence {
+        if evidence_missing && !evidence_refused && needs_evidence && self.config.extract_evidence {
             self.queue.push_back(Job::Evidence);
         }
         for depth in [Depth::Contextual, Depth::Global] {
@@ -1490,7 +1494,10 @@ impl AnalysisEngine {
                 {
                     continue;
                 }
-                if evidence_missing && !self.config.extract_evidence && diagnostic.needs_evidence(&self.config) {
+                if evidence_missing
+                    && (!self.config.extract_evidence || evidence_refused)
+                    && diagnostic.needs_evidence(&self.config)
+                {
                     continue;
                 }
                 if diagnostic == Diagnostic::Echoes {

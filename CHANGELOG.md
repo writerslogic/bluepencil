@@ -4,6 +4,16 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.4.0]
+
+### Changed
+
+- Require Narrative Graph 0.5 (`narrative-graph = "0.5"`). `Document::graph` and `Document::with_graph` take its `DocumentAnalysis`, which gains locks, transfers, attributes, propositions and proposition links; callers that build one by struct literal must supply the new fields.
+- Narrative Graph 0.5 changes its heuristic output, so entities, dialogue attribution and proposition keys can differ from 0.3.1 on the same text, and findings that depend on graph evidence may change.
+- Narrative Graph 0.5 rejects text over 1 MiB. `Document::parse` and the analysis engine no longer panic on it: `Document::graph_error` holds the reason, and the rules that need graph evidence are skipped for that document while the mechanical rules still run.
+
+## [0.3.1]
+
 ### Security
 
 - Update serde_json to 1.0.157 (RUSTSEC-2026-0649, RUSTSEC-2026-0650).
