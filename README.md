@@ -1,10 +1,25 @@
-# BluePencil
+<img src="https://raw.githubusercontent.com/writerslogic/bluepencil/main/assets/logo.png" alt="BluePencil logo" width="100" align="left" />
 
-<p align="center"><img src="https://raw.githubusercontent.com/writerslogic/bluepencil/main/assets/logo.png" width="96" alt="WritersLogic BluePencil logo"></p>
+### BluePencil
+Mechanical prose analysis that runs locally.
 
-Mechanical prose analysis from **WritersLogic**: readability, repetition, rhythm, sentence openings, dialogue, passive voice, tense, surface POV, and configurable editorial observations. Analysis runs locally.
+<br clear="left"/>
 
-[Browser playground](https://writerslogic.github.io/bluepencil/) · [Guide](https://writerslogic.github.io/bluepencil/docs/introduction.html)
+<div align="center">
+
+[![CI](https://img.shields.io/github/actions/workflow/status/writerslogic/bluepencil/ci.yml?branch=main&label=CI)](https://github.com/writerslogic/bluepencil/actions/workflows/ci.yml)
+[![OpenSSF Scorecard](https://img.shields.io/ossf-scorecard/github.com/writerslogic/bluepencil)](https://securityscorecards.dev/viewer/?uri=github.com/writerslogic/bluepencil)
+[![crates.io](https://img.shields.io/crates/v/bluepencil.svg)](https://crates.io/crates/bluepencil)
+[![npm](https://img.shields.io/npm/v/bluepencil-node.svg)](https://www.npmjs.com/package/bluepencil-node)
+[![License](https://img.shields.io/badge/license-MIT_OR_Apache--2.0-blue)](#license)
+
+[CLI](#cli) • [Library](#library) • [Playground](https://writerslogic.github.io/bluepencil/) • [Guide](https://writerslogic.github.io/bluepencil/docs/introduction.html) • [Contributing](#contributing)
+
+</div>
+
+---
+
+BluePencil, from **WritersLogic**, reports readability, repetition, rhythm, sentence openings, dialogue, passive voice, tense, surface POV, and configurable editorial observations.
 
 ## CLI
 
