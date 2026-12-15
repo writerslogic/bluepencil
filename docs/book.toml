@@ -8,6 +8,11 @@ src = "src"
 git-repository-url = "https://github.com/writerslogic/bluepencil"
 
 [output.html.redirect]
+"installation.html" = "getting-started.html"
+"quickstart.html" = "getting-started.html"
+"demo.html" = "getting-started.html"
+"faq.html" = "introduction.html"
+"ci.html" = "thresholds.html"
 "commands/adverbs.html" = "commands.html#adverbs"
 "commands/arc.html" = "commands.html#arc"
 "commands/cast.html" = "commands.html#cast"

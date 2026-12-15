@@ -24,12 +24,7 @@ Everything is prose. Blank lines separate paragraphs.
 
 ## Word (`.docx`)
 
-A `.docx` file is converted to synthetic Markdown before analysis: each paragraph's text is
-extracted, and a paragraph styled `Heading1`..`Heading6` or `Title` becomes a `#`..`######`
-heading. It is then analyzed exactly like a Markdown document. Tables, images, headers and
-footers, comments, and tracked changes are not read. Because the text is reconstructed rather
-than read byte-for-byte, locations are approximate and do not map back to positions in the
-original file the way they do for the other formats.
+Paragraphs are read as Markdown, with `Heading1`–`Heading6` and `Title` styles as headings. Tables, images, headers and footers, comments, and tracked changes are skipped. Locations refer to the reconstructed text, not the original file.
 
 ## EPUB (`.epub`)
 
@@ -51,8 +46,8 @@ bluepencil also opens these native files directly:
 | Tinderbox | `.tbx` | Text of each note, with nested note names preserved in the report path. |
 | Pages | `.pages` file or package on macOS | Pages opens the file and exports a temporary Word document for analysis. Pages must be installed. |
 
-These files are read without changing the originals. The Pages importer opens the file in the Pages app and may trigger a macOS permission prompt. Native package locations refer to reconstructed text; they do not map directly to the app's own editor positions. Import size is limited to 64 MiB per source file or extracted sheet. The browser playground handles Markdown, Fountain, HTML, LaTeX, and plain text only; use the CLI for the rest.
+Originals are never changed. Pages may trigger a macOS permission prompt. Locations refer to the reconstructed text. Each source file or sheet is limited to 64 MiB.
 
-The importers have also been checked against public [Scrivener 3](https://github.com/jiayun/scrivener-rs/tree/main/tests/fixtures/sample.scriv), [Final Draft](https://github.com/rsdoiel/fdx/blob/main/testdata/sample-01.fdx), and [Tinderbox](https://github.com/natematias/Collaboration-With-Tinderbox/blob/master/Tinderbox-Collaboration-Template.tbx) samples. A `.pages` document created in Pages was imported locally with its two paragraphs intact and the source file unchanged; Pages is not exercised in CI. Ulysses is covered by constructed package and archive fixtures but has not been checked with a file from the app.
+The Scrivener, Final Draft, and Tinderbox importers are tested against public sample files; Ulysses only against constructed fixtures, and Pages only by hand.
 
 Locations for plain text, Markdown, Fountain, HTML, and LaTeX refer to the original file, so line and column numbers match your editor.
