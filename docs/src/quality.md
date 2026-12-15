@@ -40,18 +40,23 @@ Edited novels have almost no agreement errors or misspelled names, so most findi
 
 `review`, the language server, and the editors list a finding when its kind scores at least 20: about how many in a hundred of that kind an editor would be likely to mark. `--all`, or `confidence = 0` under `[review]`, lists everything. The other commands, `check`, and `report` count everything.
 
-The scores come from 1,940 findings in the 16 development novels, labeled useful, right but not useful, or wrong. `node benchmarks/quality/precision/precision.mjs measure development` prints what each score rests on:
+The scores come from 1,940 findings in the 16 development novels, labeled useful, right but not useful, or wrong. With the rules and scores fixed, 1,113 findings in the other eight novels were then labeled and measured once; nothing was changed afterwards:
 
 | | Per 1,000 words | Useful | Right | Harmful edit |
 | --- | ---: | ---: | ---: | ---: |
-| Shown by default | 3.9 | 40% | 95% | 2% |
-| Hidden by default | 59.5 | 9% | 90% | 3% |
+| Shown, the 16 novels behind the scores | 3.9 | 40% | 95% | 2% |
+| Shown, the other 8 | 3.8 | 30% | 90% | 5% |
+| Hidden, the 16 novels behind the scores | 59.5 | 9% | 90% | 3% |
+| Hidden, the other 8 | 60.1 | 6% | 89% | 4% |
 
-- **Claude, an AI model, gave the labels**, and also chose what the scores depend on. No editor has checked them. The [README](https://github.com/writerslogic/bluepencil/blob/main/benchmarks/quality/precision/README.md) has the instructions it followed.
+`node benchmarks/quality/precision/precision.mjs measure development` (or `measure confirmation`) prints each kind.
+
+- **Expect about three in ten of the findings shown to be useful**, not the four in ten the scores were set on. That is still five times the share among those hidden. Long sentences, a quarter of what is shown, fell most among the common kinds, from 60% to 35%. Intensifiers measured 19, just under the line.
+- **Claude, an AI model, gave all the labels**, and also chose what the scores depend on, so the second set is new text but not an independent judge. No editor has checked either. The [README](https://github.com/writerslogic/bluepencil/blob/main/benchmarks/quality/precision/README.md) has the instructions it followed.
 - **About three in four useful findings are hidden**, because they sit among many more that are not. Echoes, adverbs, filter words, hedges, passives, monotony, and repeated phrases are hidden whole or almost whole: use `--all`, or their own commands, when you revise for one of them.
 - Findings in dialogue are marked down, partly because the labeling instructions say that what a character says is theirs to say badly.
 - The novels were edited and date from 1813 to 1926. A draft has more worth marking.
-- Agreement is scored on learners' writing instead ([below](#agreement)), since published novels have almost no such errors.
+- Agreement is scored on learners' writing instead ([below](#agreement)), since published novels have almost no such errors. In the eight novels it made 59 reports: 35 were false alarms, 20 marked dialect or older usage, and 4 marked errors in the narration.
 - Shifts of person are hidden because the rule misfires where a book changes narrator, as in a collection of stories or a preface, and not because such shifts do not matter.
 
 ## Stylometry
