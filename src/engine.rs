@@ -606,7 +606,7 @@ pub struct AnalysisEngine {
     echo_scan: Option<EchoScan>,
     echo_finalized: bool,
     #[cfg(feature = "graph")]
-    echo_names: Option<std::collections::HashSet<String>>,
+    echo_names: Option<foldhash::HashSet<String>>,
     #[cfg(feature = "graph")]
     retired_graph: Option<Arc<crate::narrative_graph::DocumentAnalysis>>,
     #[cfg(feature = "graph")]

@@ -2,7 +2,7 @@
 use crate::{Document, Span};
 use foldhash::{HashMap, HashSet};
 use narrative_graph::MentionKind;
-use std::hash::{DefaultHasher, Hash, Hasher};
+use std::hash::BuildHasher;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 
@@ -158,9 +158,7 @@ fn read_all(chapters: &[(u64, &str)]) -> Vec<Result<Evidence, String>> {
 
 /// Identifies a chapter by its text, so moving one or editing another leaves it cached.
 fn key(text: &str) -> u64 {
-    let mut hasher = DefaultHasher::new();
-    text.hash(&mut hasher);
-    hasher.finish()
+    foldhash::quality::FixedState::default().hash_one(text)
 }
 
 /// Boundaries depend only on nearby text, so they fall in the same places after a distant edit.

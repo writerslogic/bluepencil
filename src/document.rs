@@ -5,6 +5,8 @@ use std::path::Path;
 use std::sync::{Arc, OnceLock};
 
 use foldhash::{HashMap, HashMapExt};
+#[cfg(feature = "graph")]
+use foldhash::{HashSet, HashSetExt};
 use serde::Serialize;
 
 use crate::location::{LineIndex, Position};
@@ -216,7 +218,7 @@ pub struct Document {
     metrics: OnceLock<ParagraphMetrics>,
     readability: OnceLock<crate::stats::readability::ReadabilityTotals>,
     #[cfg(feature = "graph")]
-    pub(crate) names: std::collections::HashSet<String>,
+    pub(crate) names: HashSet<String>,
     #[cfg(feature = "graph")]
     pub graph: Option<Arc<narrative_graph::DocumentAnalysis>>,
     /// Why Narrative Graph extraction was refused for the current prose, such as text over its size limit.
@@ -775,7 +777,7 @@ impl Document {
     /// Name mentions can span articles ("The Times") and capitalized sentence openers ("Know Tom?").
     /// Only words usually capitalized inside a sentence, or never seen there, remain names.
     #[cfg(feature = "graph")]
-    fn retain_capitalized(&self, names: &mut std::collections::HashSet<String>) {
+    fn retain_capitalized(&self, names: &mut HashSet<String>) {
         names.retain(|name| {
             !matches!(name.split(['\'', '’']).next(), Some("i"))
                 && self.vocabulary.get(name).is_none_or(|e| e.inside == 0 || 2 * e.capitalized_inside > e.inside)
@@ -798,7 +800,7 @@ impl Document {
                 return Err("Narrative Graph evidence must reference the current masked prose bytes");
             }
         }
-        let mut names = std::collections::HashSet::new();
+        let mut names = HashSet::new();
         self.mentioned_names(name_mentions(&graph, 0), &mut names);
         self.retain_capitalized(&mut names);
         self.names = names;
@@ -826,7 +828,7 @@ impl Document {
         &mut self,
         chapters: impl IntoIterator<Item = (&'a crate::evidence::Evidence, usize)>,
     ) {
-        let mut names = std::collections::HashSet::new();
+        let mut names = HashSet::new();
         let mut dialogue = Vec::new();
         for (evidence, offset) in chapters {
             let absolute = |&[a, b]: &[u32; 2]| Span::new(a as usize + offset, b as usize + offset);
@@ -844,7 +846,7 @@ impl Document {
 
     /// Collects the words of every name mentioned in `graph`, which read the prose from `offset` on.
     #[cfg(feature = "graph")]
-    fn mentioned_names(&self, mentions: impl Iterator<Item = Span>, names: &mut std::collections::HashSet<String>) {
+    fn mentioned_names(&self, mentions: impl Iterator<Item = Span>, names: &mut HashSet<String>) {
         for Span { start, end } in mentions {
             let first = self.paragraphs.partition_point(|p| p.span.end <= start);
             for p in self.paragraphs[first..].iter().take_while(|p| p.span.start < end) {
@@ -865,7 +867,7 @@ impl Document {
     /// between sections where possible and between paragraphs otherwise.
     #[cfg(feature = "graph")]
     fn read_parts(&mut self, limit: usize) {
-        let mut names = std::collections::HashSet::new();
+        let mut names = HashSet::new();
         let mut speakers = Vec::new();
         for part in part_spans(&self.paragraphs, limit) {
             let Ok(graph) = narrative_graph::analyze_document(part.slice(&self.prose), &Default::default()) else {
