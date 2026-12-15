@@ -52,6 +52,30 @@ impl Mask {
     }
 }
 
+/// Finds the next `pattern` at or after a point that never moves back, so that text full of
+/// unclosed markup is scanned once and not once per opening.
+struct Ahead<'a> {
+    text: &'a str,
+    pattern: &'a str,
+    /// The last match, or the end of the text when there is none. `None` before the first search.
+    next: Option<usize>,
+}
+
+impl<'a> Ahead<'a> {
+    fn new(text: &'a str, pattern: &'a str) -> Self {
+        Self { text, pattern, next: None }
+    }
+
+    fn find(&mut self, from: usize) -> Option<usize> {
+        let next = match self.next {
+            Some(next) if next >= from => next,
+            _ => self.text[from..].find(self.pattern).map_or(self.text.len(), |i| from + i),
+        };
+        self.next = Some(next);
+        (next < self.text.len()).then_some(next)
+    }
+}
+
 /// Iterates lines as (start offset, content without line ending).
 fn lines(source: &str) -> impl Iterator<Item = (usize, &str)> {
     let mut offset = 0;

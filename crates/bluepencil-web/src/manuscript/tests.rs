@@ -230,6 +230,15 @@ fn viewport_queries_include_overlapping_patterns_and_only_enabled_word_findings(
 }
 
 #[test]
+fn every_listed_rule_can_be_requested_and_explained() {
+    let manuscript = analyzed("The keys to the cabinet is missing.", Format::Plain);
+    let names: Vec<_> = rule_names().collect();
+    let visible = manuscript.visible(0, 35, &serde_json::to_string(&names).unwrap()).unwrap();
+    assert!(visible.findings.iter().any(|finding| finding.rule == "subject-verb-agreement"));
+    assert!(names.iter().all(|name| bluepencil::rules::describe(name).is_some()));
+}
+
+#[test]
 fn sparse_source_positions_round_trip_at_unicode_checkpoint_boundaries() {
     let source = format!("{}🌊\n{}é\n{}", "a".repeat(1022), "b".repeat(1021), "石".repeat(400));
     let index = SourceIndex::new(&source);

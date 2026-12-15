@@ -4,7 +4,7 @@ use anyhow::{Context as _, Result, bail};
 use quick_xml::Reader;
 use quick_xml::events::{BytesStart, Event};
 
-use super::{MAX_XML_BYTES, attr, escape_markdown, xml_reference, xml_text};
+use super::{MAX_XML_BYTES, attr, escape_markdown, push_text};
 
 /// Elements inside the body that are not its running text.
 const SKIPPED: [&str; 8] =
@@ -65,10 +65,11 @@ fn render(xml: &str) -> Result<String> {
                 }
             }
             _ if skipped > 0 => {}
-            Event::Text(t) => push(&mut paragraph, &xml_text(&t)?),
-            Event::GeneralRef(reference) => push(&mut paragraph, &xml_reference(&reference)?),
-            Event::CData(text) => push(&mut paragraph, text.as_ref()),
-            _ => {}
+            other => {
+                if let Some((_, text)) = &mut paragraph {
+                    push_text(&other, text)?;
+                }
+            }
         }
     }
     if !in_body {
@@ -77,15 +78,11 @@ fn render(xml: &str) -> Result<String> {
     Ok(out.join("\n\n"))
 }
 
-fn push(paragraph: &mut Option<(String, String)>, text: &str) {
-    if let Some((_, body)) = paragraph {
-        body.push_str(text);
-    }
-}
-
 /// Spaces, tabs, and line breaks are elements of their own.
 fn blank(e: &BytesStart<'_>, paragraph: &mut Option<(String, String)>) {
-    if matches!(e.local_name().as_ref(), "s" | "tab" | "line-break") {
-        push(paragraph, " ");
+    if matches!(e.local_name().as_ref(), "s" | "tab" | "line-break")
+        && let Some((_, text)) = paragraph
+    {
+        text.push(' ');
     }
 }

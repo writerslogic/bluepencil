@@ -22,6 +22,18 @@ pub enum Format {
 }
 
 impl Format {
+    /// The format the Node and browser packages call `name`.
+    pub fn from_name(name: &str) -> Option<Self> {
+        Some(match name {
+            "plain" => Self::Plain,
+            "markdown" => Self::Markdown,
+            "fountain" => Self::Fountain,
+            "html" => Self::Html,
+            "latex" => Self::Latex,
+            _ => return None,
+        })
+    }
+
     pub fn from_path(path: &Path) -> Self {
         match path.extension().and_then(|e| e.to_str()).unwrap_or_default().to_ascii_lowercase().as_str() {
             "md" | "markdown" | "mdown" | "mkd" | "mdx" => Self::Markdown,

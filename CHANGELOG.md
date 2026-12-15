@@ -33,10 +33,16 @@ All notable changes to this project are documented here. The format follows [Kee
 - `--explain` sends the surrounding passage and facts about the manuscript with each finding, and samples a long list evenly instead of stopping at the beginning.
 - Language server and VS Code diagnostics name the kind of finding and say why it matters.
 - `report` measures each file once and runs about three times faster, so it no longer writes `.bluepencil-cache/` or touches `.gitignore`. `--no-cache` is still accepted and does nothing. `repeats` runs about five times faster and `continuity` twice as fast on two dozen novels.
+- Files from writing apps are parsed several at once, and commands that do not need names or dialogue skip that work for them too.
+- The Node package keeps the built-in word lists between calls instead of rebuilding them each time.
+- Rust: `Format::from_name` reads a format name such as `markdown`.
 - Rust: `analysis::style::diagnostic` names the rule family of a finding and `analysis::ranked` adds up and orders counts. `PhraseSet::find`, `NominalizationSet::find`, and `PhraseMatch` are gone; use `analysis::style::find`.
 
 ### Fixed
 
+- The VS Code extension's bundled engine shows subject–verb agreement findings, as the language server and playground do. With `bluepencil.cli.enable` set, scrolling no longer replaces the CLI's findings with the bundled engine's.
+- Word imports keep text stored in CDATA sections.
+- Markdown lines with more than one HTML comment no longer count the later comments as prose, and long runs of unclosed brackets, or of notes in Fountain, are read in milliseconds instead of seconds.
 - Word imports keep characters written as XML entities, such as `&`, `<`, and `>`, and treat `*`, `_`, and `<` in the text as prose instead of markup. Documents over 64 MiB are rejected instead of cut off.
 - Commands that do not use character names or dialogue, such as `count`, `readability`, `profile`, `rhythm`, and the word lists, run about ten times faster on long manuscripts. Other commands read several files at once, and `report` also measures them at once.
 - The editor engine no longer leaves echoes marked incomplete forever after an edit discards evidence that was supplied while extraction is off. When Narrative Graph refuses a text for a reason other than its length, the rules that need its evidence are now withdrawn, as they are when the refusal is already known.

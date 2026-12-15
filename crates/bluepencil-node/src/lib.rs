@@ -6,9 +6,11 @@
 
 mod session;
 
+use std::sync::Arc;
+
 use bluepencil::analysis::dialogue_tags::{self, TagKind};
 use bluepencil::analysis::{
-    arc, counts, dialogue, diversity, echoes, frequency, overuse, readability, repetition, rhythm, starters,
+    arc, counts, dialogue, diversity, echoes, frequency, overuse, readability, repetition, rhythm, starters, style,
 };
 use bluepencil::lexicon::WordSet;
 use bluepencil::stats::{Summary, per_thousand};
@@ -22,16 +24,12 @@ const EXCERPT_CHARS: usize = 80;
 /// `"html"`, or `"latex"`. Markup is blanked out of the prose so headings and screenplay
 /// elements never count as sentences.
 fn format_of(f: Option<String>) -> napi::Result<Format> {
-    match f.as_deref() {
-        None | Some("markdown") => Ok(Format::Markdown),
-        Some("plain") => Ok(Format::Plain),
-        Some("fountain") => Ok(Format::Fountain),
-        Some("html") => Ok(Format::Html),
-        Some("latex") => Ok(Format::Latex),
-        Some(other) => Err(napi::Error::from_reason(format!(
-            "unknown format {other:?}: expected \"markdown\", \"plain\", \"fountain\", \"html\", or \"latex\""
-        ))),
-    }
+    let Some(name) = f else { return Ok(Format::Markdown) };
+    Format::from_name(&name).ok_or_else(|| {
+        napi::Error::from_reason(format!(
+            "unknown format {name:?}: expected \"markdown\", \"plain\", \"fountain\", \"html\", or \"latex\""
+        ))
+    })
 }
 
 /// Where something was found. `offset`/`length` are byte positions in the
@@ -225,12 +223,39 @@ pub struct StyleReport {
     pub findings: Vec<StyleFinding>,
 }
 
-fn lexicons(tics: Option<Vec<String>>) -> napi::Result<Lexicons> {
-    let mut lex = Lexicons::default();
-    if let Some(words) = tics {
-        lex.tics.extend(words.iter().map(String::as_str)).map_err(|e| napi::Error::from_reason(e.to_string()))?;
-    }
-    Ok(lex)
+fn lexicons(tics: Option<Vec<String>>) -> napi::Result<Arc<Lexicons>> {
+    let shared = Lexicons::shared();
+    let Some(words) = tics else { return Ok(shared) };
+    let mut lex = Lexicons::clone(&shared);
+    lex.tics.extend(words.iter().map(String::as_str)).map_err(|e| napi::Error::from_reason(e.to_string()))?;
+    Ok(Arc::new(lex))
+}
+
+/// Totals of style findings, and the same per 1,000 words.
+fn style_totals(findings: &[Finding], words: usize) -> (StyleCounts, StyleRates) {
+    let counts = style::counts(findings);
+    let n = |i: usize| u(counts[i]);
+    let rate = |i: usize| per_thousand(counts[i], words);
+    (
+        StyleCounts {
+            adverbs: n(0),
+            filter_words: n(1),
+            hedges: n(2),
+            cliches: n(3),
+            tics: n(4),
+            passive: n(5),
+            nominalizations: n(6),
+        },
+        StyleRates {
+            adverbs: rate(0),
+            filter_words: rate(1),
+            hedges: rate(2),
+            cliches: rate(3),
+            tics: rate(4),
+            passive: rate(5),
+            nominalizations: rate(6),
+        },
+    )
 }
 
 /// Flag adverbs, filter words, hedges and intensifiers, clichés, personal
@@ -240,29 +265,9 @@ pub fn check_style(text: String, options: Option<StyleOptions>) -> napi::Result<
     let options = options.unwrap_or(StyleOptions { format: None, tics: None });
     let doc = parse(text, options.format)?;
     let lex = lexicons(options.tics)?;
-    let mut all = bluepencil::analysis::style::find(&doc, &lex, &bluepencil::analysis::style::LOCAL_DIAGNOSTICS);
-    let style_counts = bluepencil::analysis::style::counts(&all);
+    let mut all = style::find(&doc, &lex, &style::LOCAL_DIAGNOSTICS);
     let words = doc.word_count();
-    let n = |i: usize| u(style_counts[i]);
-    let rate = |i: usize| per_thousand(style_counts[i], words);
-    let counts = StyleCounts {
-        adverbs: n(0),
-        filter_words: n(1),
-        hedges: n(2),
-        cliches: n(3),
-        tics: n(4),
-        passive: n(5),
-        nominalizations: n(6),
-    };
-    let per_thousand = StyleRates {
-        adverbs: rate(0),
-        filter_words: rate(1),
-        hedges: rate(2),
-        cliches: rate(3),
-        tics: rate(4),
-        passive: rate(5),
-        nominalizations: rate(6),
-    };
+    let (counts, per_thousand) = style_totals(&all, words);
     all.sort_by_key(|f| (f.span.start, f.span.end));
     let findings = all.iter().map(|f| finding(&doc, f)).collect();
     Ok(StyleReport { words: u(words), counts, per_thousand, findings })
@@ -302,7 +307,7 @@ pub fn find_echoes(text: String, options: Option<EchoOptions>) -> napi::Result<V
         ignore: None,
     });
     let doc = parse(text, o.format)?;
-    let lex = Lexicons::default();
+    let lex = Lexicons::shared();
     let ignore = WordSet::from_list(o.ignore.as_deref().unwrap_or_default().iter().map(String::as_str));
     Ok(echoes::echoes(
         &doc,
@@ -347,7 +352,7 @@ pub struct Repeat {
 pub fn find_repeats(text: String, options: Option<RepeatOptions>) -> napi::Result<Vec<Repeat>> {
     let o = options.unwrap_or(RepeatOptions { format: None, min_words: None, max_words: None, min_count: None });
     let doc = parse(text, o.format)?;
-    let lex = Lexicons::default();
+    let lex = Lexicons::shared();
     Ok(repetition::repeats(
         &doc,
         &lex,
@@ -478,7 +483,7 @@ pub struct SectionDialogue {
 #[napi]
 pub fn analyze_dialogue(text: String, options: Option<FormatOptions>) -> napi::Result<DialogueReport> {
     let doc = parse(text, options.and_then(|o| o.format))?;
-    let lex = Lexicons::default();
+    let lex = Lexicons::shared();
     let attributions: Vec<Attribution> = dialogue_tags::attributions(&doc, &lex)
         .into_iter()
         .map(|a| Attribution {
@@ -529,7 +534,7 @@ pub struct SectionArc {
 #[napi]
 pub fn section_arc(text: String, options: Option<FormatOptions>) -> napi::Result<Vec<SectionArc>> {
     let doc = parse(text, options.and_then(|o| o.format))?;
-    let lex = Lexicons::default();
+    let lex = Lexicons::shared();
     Ok(arc::arc(&doc, &lex)
         .into_iter()
         .map(|s| SectionArc {
@@ -596,29 +601,7 @@ pub fn report(text: String, options: Option<ReportOptions>) -> napi::Result<Repo
     let words = doc.word_count();
     let rate = |n: usize| per_thousand(n, words);
 
-    let style_counts = bluepencil::analysis::style::counts(&bluepencil::analysis::style::find(
-        &doc,
-        &lex,
-        &bluepencil::analysis::style::LOCAL_DIAGNOSTICS,
-    ));
-    let style = StyleCounts {
-        adverbs: u(style_counts[0]),
-        filter_words: u(style_counts[1]),
-        hedges: u(style_counts[2]),
-        cliches: u(style_counts[3]),
-        tics: u(style_counts[4]),
-        passive: u(style_counts[5]),
-        nominalizations: u(style_counts[6]),
-    };
-    let style_per_thousand = StyleRates {
-        adverbs: rate(style_counts[0]),
-        filter_words: rate(style_counts[1]),
-        hedges: rate(style_counts[2]),
-        cliches: rate(style_counts[3]),
-        tics: rate(style_counts[4]),
-        passive: rate(style_counts[5]),
-        nominalizations: rate(style_counts[6]),
-    };
+    let (style, style_per_thousand) = style_totals(&style::find(&doc, &lex, &style::LOCAL_DIAGNOSTICS), words);
 
     let echo_count = echoes::echoes(&doc, &lex, 50, 4, &WordSet::from_list([]), false).len();
     let st = starters::starters(&doc, 3);

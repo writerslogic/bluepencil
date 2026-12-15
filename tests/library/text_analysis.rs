@@ -102,6 +102,29 @@ fn markdown_markup_is_ignored_but_offsets_survive() {
 }
 
 #[test]
+fn markdown_lines_may_hold_several_comments() {
+    let cases = [
+        ("She ran. <!-- one --> He hid. <!-- two --> They won.", "She ran. He hid. They won."),
+        ("She ran. <!-- one\nstill --> He hid. <!-- two\nstill --> They won.", "She ran. He hid. They won."),
+    ];
+    for (source, expected) in cases {
+        let doc = Document::parse("t.md", source, Format::Markdown);
+        assert_eq!(doc.prose.split_whitespace().collect::<Vec<_>>().join(" "), expected, "{source:?}");
+    }
+}
+
+#[test]
+fn repeated_markup_does_not_slow_parsing() {
+    // Searching the rest of the text from every opening would take minutes here.
+    let markdown = ["[", "[^", "![", "[a](", "[a][", "<a "].map(|markup| (markup, Format::Markdown));
+    let fountain = ["[[a\n\n", "[[a]] "].map(|markup| (markup, Format::Fountain));
+    for (markup, format) in markdown.into_iter().chain(fountain) {
+        let source = markup.repeat(2_000_000 / markup.len());
+        assert_eq!(Document::mechanical("t", source.as_str(), format).source.len(), source.len());
+    }
+}
+
+#[test]
 fn passive_detection() {
     let cases: &[(&str, &[&str])] = &[
         ("The ball was thrown by John.", &["was thrown by"]),

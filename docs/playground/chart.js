@@ -8,7 +8,7 @@ export const series = [
 
 const namespace = "http://www.w3.org/2000/svg";
 const number = (value) => value.toLocaleString("en", { maximumFractionDigits: 1 });
-function element(name, attributes) {
+export function element(name, attributes = {}) {
   const node = document.createElementNS(namespace, name);
   for (const [key, value] of Object.entries(attributes)) node.setAttribute(key, String(value));
   return node;

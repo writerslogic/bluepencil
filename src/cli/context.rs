@@ -84,31 +84,28 @@ impl Context {
             let mut text = String::new();
             std::io::stdin().read_to_string(&mut text).context("reading stdin")?;
             let format = self.format.and_then(to_format).unwrap_or(Format::Markdown);
-            inputs.push(Loaded::Text("<stdin>".into(), text, format));
+            inputs.push(("<stdin>".into(), text, format));
         }
         for path in glob::expand(&paths, &base)? {
             if self.format.is_none()
                 && let Some(native_docs) = crate::native::load(&path)?
             {
-                inputs.extend(native_docs.into_iter().map(|doc| Loaded::Parsed(Box::new(doc))));
+                inputs.extend(native_docs);
                 continue;
             }
             let kind = self.format.or_else(|| crate::native::converted_format(&path));
             if let Some(kind) = kind.filter(|kind| to_format(*kind).is_none()) {
                 let (text, format) = crate::native::convert(&path, kind)?;
-                inputs.push(Loaded::Text(glob::display(&path), text, format));
+                inputs.push((glob::display(&path), text, format));
                 continue;
             }
             let bytes = std::fs::read(&path).with_context(|| format!("reading {}", path.display()))?;
             let text = String::from_utf8(bytes).with_context(|| format!("{} is not UTF-8 text", path.display()))?;
             let format = self.format.and_then(to_format).unwrap_or_else(|| Format::from_path(&path));
-            inputs.push(Loaded::Text(glob::display(&path), text, format));
+            inputs.push((glob::display(&path), text, format));
         }
         // Entity extraction dominates the time of most commands.
-        Ok(parallel(inputs, |input| match input {
-            Loaded::Text(name, text, format) => parse(name, text, format),
-            Loaded::Parsed(doc) => *doc,
-        }))
+        Ok(parallel(inputs, |(name, text, format)| parse(name, text, format)))
     }
 
     pub fn config_path(&self) -> Option<&std::path::Path> {
@@ -200,11 +197,6 @@ fn build_lexicons(config: &Config, base: &std::path::Path) -> Result<Lexicons> {
     lex.tics.remove_all(ignore.iter().copied());
     lex.not_adverbs.extend(ignore.iter().copied());
     Ok(lex)
-}
-
-enum Loaded {
-    Text(String, String, Format),
-    Parsed(Box<Document>),
 }
 
 /// Applies `f` to every item on every core and keeps the results in order.

@@ -1,4 +1,4 @@
-use super::{Mask, Parsed, frontmatter, lines};
+use super::{Ahead, Mask, Parsed, frontmatter, lines};
 use crate::document::Heading;
 use crate::span::Span;
 
@@ -22,8 +22,7 @@ pub fn parse(source: &str) -> Parsed {
             match line.find("-->") {
                 Some(i) => {
                     mask.blank(start, start + i + 3);
-                    in_comment = false;
-                    inline(source, &mut mask, start + i + 3, end);
+                    in_comment = commented(source, &mut mask, start + i + 3, end);
                 }
                 None => mask.blank(start, end),
             }
@@ -103,23 +102,7 @@ pub fn parse(source: &str) -> Parsed {
             break;
         }
 
-        if let Some(i) = source[content..end].find("<!--") {
-            let open = content + i;
-            match source[open..end].find("-->") {
-                Some(j) => {
-                    mask.blank(open, open + j + 3);
-                    inline(source, &mut mask, content, open);
-                    inline(source, &mut mask, open + j + 3, end);
-                }
-                None => {
-                    mask.blank(open, end);
-                    in_comment = true;
-                    inline(source, &mut mask, content, open);
-                }
-            }
-        } else {
-            inline(source, &mut mask, content, end);
-        }
+        in_comment = commented(source, &mut mask, content, end);
         prev_text = Some((start, line));
     }
 
@@ -175,16 +158,35 @@ fn list_marker(rest: &str) -> Option<usize> {
     None
 }
 
+/// Masks comments and inline markup, and tells whether a comment stays open after `end`.
+fn commented(source: &str, mask: &mut Mask, mut start: usize, end: usize) -> bool {
+    while let Some(i) = source[start..end].find("<!--") {
+        let open = start + i;
+        inline(source, mask, start, open);
+        let Some(j) = source[open..end].find("-->") else {
+            mask.blank(open, end);
+            return true;
+        };
+        start = open + j + 3;
+        mask.blank(open, start);
+    }
+    inline(source, mask, start, end);
+    false
+}
+
 fn inline(source: &str, mask: &mut Mask, start: usize, end: usize) {
+    let source = &source[..end];
     let b = source.as_bytes();
-    let find = |from: usize, pat: &str| source[from..end].find(pat).map(|i| from + i);
+    let [mut image, mut image_end] = ["](", ")"].map(|pattern| Ahead::new(source, pattern));
+    let [mut label, mut target, mut reference] = ["]", ")", "]"].map(|pattern| Ahead::new(source, pattern));
+    let mut tag = Ahead::new(source, ">");
     let mut i = start;
     while i < end {
         match b[i] {
             b'`' => {
                 let run = b[i..end].iter().take_while(|&&c| c == b'`').count();
                 let ticks = &source[i..i + run];
-                match find(i + run, ticks) {
+                match source[i + run..].find(ticks).map(|at| i + run + at) {
                     Some(close) => {
                         mask.blank(i, close + run);
                         i = close + run;
@@ -197,24 +199,22 @@ fn inline(source: &str, mask: &mut Mask, start: usize, end: usize) {
                 continue;
             }
             b'!' if b.get(i + 1) == Some(&b'[') => {
-                if let Some(close) = find(i, "](").and_then(|m| find(m, ")")) {
+                if let Some(close) = image.find(i).and_then(|at| image_end.find(at)) {
                     mask.blank(i, close + 1);
                     i = close + 1;
                     continue;
                 }
             }
             b'[' => {
-                if b.get(i + 1) == Some(&b'^')
-                    && let Some(close) = find(i, "]")
-                {
-                    mask.blank(i, close + 1);
-                    i = close + 1;
-                    continue;
-                }
-                if let Some(close) = find(i + 1, "]") {
+                if let Some(close) = label.find(i + 1) {
+                    if b[i + 1] == b'^' {
+                        mask.blank(i, close + 1);
+                        i = close + 1;
+                        continue;
+                    }
                     match b.get(close + 1) {
                         Some(b'(') => {
-                            if let Some(paren) = find(close, ")") {
+                            if let Some(paren) = target.find(close) {
                                 mask.blank(i, i + 1);
                                 mask.blank(close, paren + 1);
                                 i = paren + 1;
@@ -222,7 +222,7 @@ fn inline(source: &str, mask: &mut Mask, start: usize, end: usize) {
                             }
                         }
                         Some(b'[') => {
-                            if let Some(r) = find(close + 1, "]") {
+                            if let Some(r) = reference.find(close + 1) {
                                 mask.blank(i, i + 1);
                                 mask.blank(close, r + 1);
                                 i = r + 1;
@@ -234,7 +234,7 @@ fn inline(source: &str, mask: &mut Mask, start: usize, end: usize) {
                 }
             }
             b'<' if b.get(i + 1).is_some_and(|c| c.is_ascii_alphabetic() || *c == b'/') => {
-                if let Some(close) = find(i, ">") {
+                if let Some(close) = tag.find(i) {
                     mask.blank(i, close + 1);
                     i = close + 1;
                     continue;

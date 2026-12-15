@@ -1,4 +1,5 @@
-const NS = "http://www.w3.org/2000/svg";
+import { element as svgElement } from "./chart.js";
+
 const WIDTH = 460;
 const HEIGHT = 320;
 const MARGIN = { left: 50, right: 10, top: 10, bottom: 40 };
@@ -13,12 +14,6 @@ const MEASURES = {
   "/mtld": ["Vocabulary range (MTLD)", fixed(0)],
 };
 const describe = (axis) => MEASURES[axis.measure] || [axis.measure, fixed(2)];
-
-function svgElement(name, attributes = {}) {
-  const node = document.createElementNS(NS, name);
-  for (const [key, value] of Object.entries(attributes)) node.setAttribute(key, String(value));
-  return node;
-}
 
 function paragraph(text, className) {
   const node = document.createElement("p");
