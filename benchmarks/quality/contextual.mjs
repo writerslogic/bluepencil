@@ -20,8 +20,11 @@ const cases = [
   ['rhythm', 'monotony', true, 'The lamp went dark. A mouse ran out. The cat looked up. She held her breath.'],
   ['rhythm', 'monotony', false, 'We remember winter. We remember exile. We remember home. We remember joy.'],
   ['rhythm', 'monotony', false, 'She stopped. Across a wide courtyard, someone in a blue coat waved a brass key over his head. Nobody moved. Then a crow called.'],
-  ['cliches', 'cliche', true, 'Solving it would be a piece of cake.'],
-  ['cliches', 'cliche', false, 'She cut a piece of cake.'],
+  ['cliches', 'cliche-idiom', true, 'Solving it would be a piece of cake.'],
+  ['cliches', 'cliche-idiom', false, 'She cut a piece of cake.'],
+  ['cliches', 'cliche-idiom', false, '“It’s a piece of cake,” she said.'],
+  ['cliches', 'cliche-fiction', true, 'Her heart was hammering wildly against her ribs.'],
+  ['cliches', 'cliche-fiction', false, 'The carpenter hammered at the ribs of the hull.'],
   ['repetition', 'repeated-phrase', true, 'Open the long black gate. She opened the long black gate. He opened the long black gate.'],
   ['repetition', 'repeated-phrase', false, 'Open the long black gate. She opened the long green gate. He opened the short red gate.'],
 ];

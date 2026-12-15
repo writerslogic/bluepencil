@@ -34,7 +34,10 @@ pub fn run(ctx: &Context, args: &RepeatsArgs) -> Result<()> {
         let out: Vec<_> = docs
             .iter()
             .map(|d| {
-                let reps: Vec<_> = repeats(d, &ctx.lexicons, min, max, count)
+                let reps: Vec<_> = ctx
+                    .dismissals
+                    .within(d)
+                    .repeats(repeats(d, &ctx.lexicons, min, max, count), count)
                     .into_iter()
                     .map(|r| {
                         let locations: Vec<_> = r.spans.iter().map(|s| location(d, *s)).collect();
@@ -49,7 +52,7 @@ pub fn run(ctx: &Context, args: &RepeatsArgs) -> Result<()> {
 
     for doc in &docs {
         file_banner(&docs, doc);
-        let reps = repeats(doc, &ctx.lexicons, min, max, count);
+        let reps = ctx.dismissals.within(doc).repeats(repeats(doc, &ctx.lexicons, min, max, count), count);
         if reps.is_empty() {
             println!("No repeated phrases of {min} to {max} words.");
             continue;

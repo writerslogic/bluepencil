@@ -1,6 +1,6 @@
 # The browser writing desk
 
-[Open the writing desk](../) to edit and analyze English prose locally. Paste a manuscript or open a UTF-8 Markdown, Fountain, or plain text file up to 16 MiB. The engine parses the whole document and scans groups of rules in a background worker, with progress and cancellation. Chapter boundaries, Markdown fences, and dialogue retain their context.
+[Open the writing desk](../) to edit and analyze English prose locally. Paste a manuscript or open a UTF-8 Markdown, Fountain, HTML, LaTeX, or plain text file up to 16 MiB. The engine parses the whole document and scans groups of rules in a background worker, with progress and cancellation. Chapter boundaries, Markdown fences, and dialogue retain their context.
 
 ## Observations in the text
 
@@ -9,7 +9,7 @@ Colored backgrounds and underlines mark observations near the visible passage, w
 | Toolbar group | Observations |
 | --- | --- |
 | Repetition | Nearby word echoes, repeated phrases, repeated sentence openings |
-| Style | Wordy constructions, familiar phrases, possible passive constructions, perception and thought words, hedges, adverbs |
+| Style | Wordy constructions, idioms, fiction and essay clichés, redundancies, generic phrasing, possible passive constructions, perception and thought words, hedges, filler, intensifiers, adverbs |
 | Rhythm | Long sentences and runs of similar sentence lengths |
 | Dialogue | Expressive and adverb-modified dialogue tags |
 | Narrative | Possible tense and grammatical-person shifts |
@@ -35,6 +35,8 @@ At most 1,000 enabled observations are drawn in one buffered view, with a notice
 **Visible passage + buffer** follows the editor as you scroll, with a node for every sentence by default. Switch to **Every paragraph** to see full paragraph samples. Values include the full sentences or paragraphs touching the selected passage. Detail choices are remembered separately for the two views. Explicit choices are honored; a view exceeding 8,192 samples asks for a coarser setting or a smaller passage.
 
 Shading marks the visible passage and its surrounding buffer. Hover over a node or use the point slider to read its values, sentence and paragraph positions, and word range. Click the chart or select **Go to passage** to move the editor there. Closely spaced markers may be thinned on screen, while every sample remains in the line and accessible through the slider. These are measurable pacing signals, not a score for narrative pace. Finding density includes all rule types, independently of which highlights are enabled. Sentence variation resets at chapter boundaries.
+
+**Human or AI style** replaces the tracks with a chart of two habits: the share of words over six letters, and how much sentence length varies. Shaded areas show where stories written by people and by ChatGPT lie, darker where half of each kind falls. Each point is a passage of about 500 words from your text; hover over it for its lines and values. **Across** and **Up** switch either axis to another of six measures: long words, sentence variation, words per sentence, contractions, commas, and vocabulary range (MTLD). Each pair has areas of its own. The legend counts the passages nearer each area and states how well the areas separate their own stories, and how often published novels land near the ChatGPT area, which on some pairs is most of the time. The areas come from the Ghostbuster WritingPrompts data (Verma et al., 2024, CC BY 3.0); the [chart section of `stylometry`](commands.md#chart) explains their limits. The chart describes style; it cannot show who or what wrote a text.
 
 Panels resize the editor instead of covering it. On small screens, opening one panel closes the other to preserve room for reading. The reading area expands on wide displays, up to an 1,800-pixel content column.
 

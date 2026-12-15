@@ -77,7 +77,6 @@ fn oversized_text_records_graph_error_and_analysis_still_completes() {
     assert!(doc.graph_error.is_some());
 
     // A mechanical document has no recorded error, so the queue is built with
-    // Job::Evidence ahead of the evidence-needing diagnostics; they run after it is refused.
     let config = AnalysisConfig { extract_evidence: true, ..AnalysisConfig::default() };
     let mut engine =
         AnalysisEngine::from_document(Document::mechanical("big", source, Format::Plain), config, Lexicons::shared())
@@ -91,4 +90,29 @@ fn oversized_text_records_graph_error_and_analysis_still_completes() {
     assert_eq!(engine.counters().evidence_extractions, 1);
     let findings = engine.findings(None);
     assert!(findings.iter().any(|f| f.finding.rule == "adverb"), "no mechanical findings");
+}
+
+#[test]
+fn oversized_text_is_read_in_parts_for_dialogue_and_names() {
+    let chapter = "“I saw the lamp, Dorothea,” said Celia.\n\nDorothea walked past Celia to the window.\n\n";
+    let chapters = narrative_graph::error::TEXT_LIMIT / chapter.len() + 10;
+    let source = chapter.repeat(chapters);
+    let doc = Document::parse("long.txt", source.clone(), Format::Plain);
+    assert!(doc.graph.is_none() && doc.graph_error.is_some());
+    assert_eq!(doc.dialogue.len(), chapters);
+    assert!(doc.dialogue.iter().all(|span| span.slice(&source).contains("I saw the lamp")));
+    let attributions = analysis::dialogue_tags::attributions(&doc, &Lexicons::shared());
+    assert_eq!(attributions.len(), chapters);
+    assert!(attributions.iter().all(|a| a.speaker.is_some() && a.speaker == attributions[0].speaker));
+}
+
+#[test]
+fn a_markup_edit_keeps_dialogue_read_in_parts() {
+    let chapter = "“I saw the lamp,” said Celia.\n\n";
+    let source = format!("<!-- a -->\n\n{}", chapter.repeat(narrative_graph::error::TEXT_LIMIT / chapter.len() + 1));
+    let mut doc = Document::parse("long.md", source, Format::Markdown);
+    let before = doc.dialogue.clone();
+    assert!(!before.is_empty());
+    doc.replace(Span::new(5, 6), "b").unwrap();
+    assert_eq!(doc.dialogue, before);
 }

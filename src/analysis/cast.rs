@@ -5,6 +5,7 @@ use serde::Serialize;
 
 use super::echoes::proper_nouns;
 use crate::document::Document;
+use crate::lexicon::Lexicons;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
 pub struct NameVariant {
@@ -28,6 +29,13 @@ pub struct SectionMentions {
 /// `continuity` uses for spelling-drift false positives.
 pub fn mentions_by_section(doc: &Document, ignore: &std::collections::HashSet<String>) -> Vec<SectionMentions> {
     let names = proper_nouns(doc);
+    // "Li" and "Xi" are people; "LI" and "XI" are chapters unless the name is also written out.
+    let written: std::collections::HashSet<&str> = doc
+        .words()
+        .filter(|w| roman_numeral(base(&w.lower)) && doc.text(w.span).chars().nth(1).is_some_and(char::is_lowercase))
+        .map(|w| base(&w.lower))
+        .collect();
+    let numeral = |name: &str| roman_numeral(name) && !written.contains(name);
     let mut out: Vec<(Option<usize>, HashMap<String, usize>)> = Vec::new();
     for p in &doc.paragraphs {
         let counts = match out.last_mut() {
@@ -38,8 +46,9 @@ pub fn mentions_by_section(doc: &Document, ignore: &std::collections::HashSet<St
             }
         };
         for w in p.sentences.iter().flat_map(|s| &s.words) {
-            if names.contains(w.lower.as_str()) && !ignore.contains(w.lower.as_str()) {
-                *counts.entry(w.lower.as_str().to_owned()).or_default() += 1;
+            let name = base(&w.lower);
+            if (names.contains(name) || names.contains(w.lower.as_str())) && !numeral(name) && !ignore.contains(name) {
+                *counts.entry(name.to_owned()).or_default() += 1;
             }
         }
     }
@@ -62,13 +71,22 @@ pub fn mentions_by_section(doc: &Document, ignore: &std::collections::HashSet<St
 ///
 /// `ignore` names are dropped before clustering, for a pair of genuinely distinct characters
 /// this happens to flag.
-pub fn name_variants(docs: &[Document], ignore: &std::collections::HashSet<String>) -> Vec<NameCluster> {
+///
+/// Two spellings that English uses as separate names ("Jane"/"June") are two people unless they
+/// sound alike ("Sara"/"Sarah"), and a name with its own plural or adjective ("Burtons",
+/// "Indian") is one name spelled correctly.
+pub fn name_variants(
+    docs: &[Document],
+    lex: &Lexicons,
+    ignore: &std::collections::HashSet<String>,
+) -> Vec<NameCluster> {
     let mut counts: HashMap<String, usize> = HashMap::new();
     for doc in docs {
         let names = proper_nouns(doc);
         for (word, count) in doc.frequencies() {
-            if names.contains(word) && !ignore.contains(word) {
-                *counts.entry(word.to_owned()).or_default() += count;
+            let name = base(word);
+            if (names.contains(name) || names.contains(word)) && !roman_numeral(name) && !ignore.contains(name) {
+                *counts.entry(name.to_owned()).or_default() += count;
             }
         }
     }
@@ -76,6 +94,10 @@ pub fn name_variants(docs: &[Document], ignore: &std::collections::HashSet<Strin
     let mut names: Vec<String> = counts.keys().cloned().collect();
     names.sort();
 
+    let known = |name: &str| lex.english_frequency.per_million(name).is_some();
+    let drifted = |a: &str, b: &str, threshold: usize| {
+        edit_distance(a, b) <= threshold && !inflected(a, b) && (!known(a) || !known(b) || sound(a) == sound(b))
+    };
     let mut clusters: Vec<Vec<String>> = Vec::new();
     for name in names {
         if name.chars().count() <= 3 {
@@ -84,9 +106,10 @@ pub fn name_variants(docs: &[Document], ignore: &std::collections::HashSet<Strin
         }
         let threshold = if name.chars().count() > 7 { 2 } else { 1 };
         // `all`, not `any`: matching one close member would chain "lana"/"lano"/"lena" into one cluster.
-        match clusters.iter_mut().find(|c| {
-            c.iter().all(|existing| existing.chars().count() > 3 && edit_distance(existing, &name) <= threshold)
-        }) {
+        match clusters
+            .iter_mut()
+            .find(|c| c.iter().all(|existing| existing.chars().count() > 3 && drifted(existing, &name, threshold)))
+        {
             Some(cluster) => cluster.push(name),
             None => clusters.push(vec![name]),
         }
@@ -106,6 +129,63 @@ pub fn name_variants(docs: &[Document], ignore: &std::collections::HashSet<Strin
         let total = |c: &NameCluster| c.variants.iter().map(|v| v.count).sum::<usize>();
         total(b).cmp(&total(a)).then_with(|| a.variants[0].spelling.cmp(&b.variants[0].spelling))
     });
+    out
+}
+
+/// A name without its possessive ending.
+fn base(word: &str) -> &str {
+    ["'s", "’s", "'", "’"].iter().find_map(|ending| word.strip_suffix(ending)).unwrap_or(word)
+}
+
+fn roman_numeral(word: &str) -> bool {
+    let mut rest = word;
+    for (one, five, ten) in [("c", "d", "m"), ("x", "l", "c"), ("i", "v", "x")] {
+        if one == "c" {
+            rest = rest.trim_start_matches('m');
+        }
+        let four_or_nine = [ten, five].iter().find_map(|high| rest.strip_prefix(one)?.strip_prefix(high));
+        rest = four_or_nine.unwrap_or_else(|| {
+            let tail = rest.strip_prefix(five).unwrap_or(rest);
+            (0..3).fold(tail, |tail, _| tail.strip_prefix(one).unwrap_or(tail))
+        });
+    }
+    rest.is_empty() && word.len() > 1
+}
+
+/// Whether two names are regular forms of one stem: "burton"/"burtons", "india"/"indian",
+/// "asiatic"/"asiatics", "englishman"/"englishmen".
+fn inflected(a: &str, b: &str) -> bool {
+    const ENDINGS: [&str; 27] = [
+        "", "s", "es", "n", "ns", "an", "ans", "ian", "ians", "er", "ers", "ess", "ish", "ism", "ist", "ists", "ic",
+        "ics", "ical", "al", "als", "ly", "man", "men", "e", "ty", "ties",
+    ];
+    let shared: usize = a.chars().zip(b.chars()).take_while(|(x, y)| x == y).map(|(x, _)| x.len_utf8()).sum();
+    // The endings may begin with the same letters, as in "-man" and "-men".
+    (3..=shared).filter(|&at| a.is_char_boundary(at)).any(|at| {
+        let (x, y) = (&a[at..], &b[at..]);
+        ENDINGS.contains(&x) && ENDINGS.contains(&y) && !matches!((x, y), ("", "e") | ("e", ""))
+    })
+}
+
+/// A spelling reduced to what is heard, so that "Catherine" and "Katherine" compare equal.
+fn sound(name: &str) -> String {
+    let spelled = name.replace("ph", "f").replace("ck", "k").replace("ey", "y").replace("ie", "y");
+    let mut out = String::new();
+    for (at, c) in spelled.chars().enumerate() {
+        let heard = match c {
+            'h' if at > 0 => continue,
+            'c' => 'k',
+            'z' => 's',
+            'i' => 'y',
+            other => other,
+        };
+        if !out.ends_with(heard) {
+            out.push(heard);
+        }
+    }
+    if out.ends_with('e') {
+        out.pop();
+    }
     out
 }
 
@@ -134,6 +214,14 @@ mod tests {
     }
 
     #[test]
+    fn ordinary_words_inside_name_mentions_are_not_names() {
+        let d = doc("Tom saw The Times on the table, and the dog barked. Know Tom? I know him. You know Tom.");
+        let sections = mentions_by_section(&d, &std::collections::HashSet::new());
+        let names: Vec<_> = sections[0].names.iter().map(|n| (n.spelling.as_str(), n.count)).collect();
+        assert_eq!(names, [("tom", 3), ("times", 1)]);
+    }
+
+    #[test]
     fn tallies_mentions_per_section() {
         let d = doc("# One\n\nI saw Mara today. I saw Mara again.\n\n# Two\n\nI saw Elaine once.");
         let sections = mentions_by_section(&d, &std::collections::HashSet::new());
@@ -145,6 +233,14 @@ mod tests {
     }
 
     #[test]
+    fn short_names_spelled_like_numerals_are_still_people() {
+        let d = doc("We read chapter XIV to Li. I saw Liv with Li’s coat. They said XIV was long. I met Xi.");
+        let sections = mentions_by_section(&d, &std::collections::HashSet::new());
+        let names: Vec<_> = sections[0].names.iter().map(|n| (n.spelling.as_str(), n.count)).collect();
+        assert_eq!(names, [("li", 2), ("liv", 1), ("xi", 1)]);
+    }
+
+    #[test]
     fn ignore_list_drops_a_name_from_section_tallies() {
         let d = doc("# One\n\nI saw Mara today. I saw Mara again.");
         let ignore: std::collections::HashSet<String> = ["mara".to_string()].into_iter().collect();
@@ -152,10 +248,11 @@ mod tests {
     }
 
     fn names(docs: &[Document]) -> Vec<Vec<String>> {
-        let mut clusters: Vec<Vec<String>> = name_variants(docs, &std::collections::HashSet::new())
-            .into_iter()
-            .map(|c| c.variants.into_iter().map(|v| v.spelling).collect())
-            .collect();
+        let mut clusters: Vec<Vec<String>> =
+            name_variants(docs, &Lexicons::default(), &std::collections::HashSet::new())
+                .into_iter()
+                .map(|c| c.variants.into_iter().map(|v| v.spelling).collect())
+                .collect();
         clusters.sort();
         clusters
     }
@@ -164,6 +261,15 @@ mod tests {
     fn flags_a_one_letter_spelling_drift() {
         let docs = [doc("I saw Sara today. I saw Sara again. I met Sarah once. I met Sarah twice.")];
         assert_eq!(names(&docs), vec![vec!["sara".to_string(), "sarah".to_string()]]);
+    }
+
+    #[test]
+    fn regular_forms_and_separate_names_are_not_drift() {
+        let docs = [doc("# XXVI\n\nI met Burton and the Burtons in India. I saw an Indian friend, Jane, and June. \
+             Burton's coat was with Jane's. I saw _Burton_ again.\n\n# XXVII\n\nI saw June and Jane in India.")];
+        assert!(names(&docs).is_empty(), "{:?}", names(&docs));
+        let docs = [doc("I saw Catherine today. I met Katherine once. I saw Lanyon and then Lanyan.")];
+        assert_eq!(names(&docs), [["catherine", "katherine"], ["lanyan", "lanyon"]]);
     }
 
     #[test]
@@ -182,7 +288,7 @@ mod tests {
     fn ignore_list_suppresses_a_cluster() {
         let docs = [doc("I saw Sara today. I saw Sara again. I met Sarah once. I met Sarah twice.")];
         let ignore: std::collections::HashSet<String> = ["sara".to_string()].into_iter().collect();
-        assert!(name_variants(&docs, &ignore).is_empty());
+        assert!(name_variants(&docs, &Lexicons::default(), &ignore).is_empty());
     }
 
     #[test]
@@ -193,9 +299,6 @@ mod tests {
 
     #[test]
     fn does_not_chain_through_a_bridge_name() {
-        // "lana"/"lano" and "lano"/"lena" are each 1 edit apart, but "lana"/"lena" is 2: without
-        // requiring a new name to match every existing cluster member (not just the one it's
-        // closest to), "lano" would bridge "lana" and "lena" into one incorrect cluster.
         let docs = [doc("I saw Lana and Lano and Lena today. I saw Lana again. I saw Lano again. I saw Lena again.")];
         assert_eq!(names(&docs), vec![vec!["lana".to_string(), "lano".to_string()]]);
     }
@@ -206,9 +309,9 @@ mod tests {
         for _ in 0..20 {
             text.push_str("I saw Marcus today. ");
         }
-        text.push_str("I saw Marcos once. I saw Elana today. I saw Elena once.");
+        text.push_str("I saw Markus once. I saw Sara today. I saw Sarah once.");
         let docs = [doc(&text)];
-        let clusters = name_variants(&docs, &std::collections::HashSet::new());
+        let clusters = name_variants(&docs, &Lexicons::default(), &std::collections::HashSet::new());
         assert_eq!(clusters.len(), 2);
         let total: usize = clusters[0].variants.iter().map(|v| v.count).sum();
         assert!(clusters[0].variants.iter().any(|v| v.spelling == "marcus"), "expected marcus cluster first");

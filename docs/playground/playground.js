@@ -1,5 +1,6 @@
 import { createEditor } from "./editor.js";
 import { createChart } from "./chart.js";
+import { createStyleChart } from "./style-chart.js";
 import { MAX_INPUT_BYTES, groupFor, groups, rules } from "./review.js";
 
 const source = document.getElementById("source");
@@ -89,11 +90,12 @@ let lastViewportKey = "";
 let lastChartKey = "";
 let lastDrawer;
 const enabled = new Set(Object.keys(rules));
-const channels = { visible: { pending: false }, chart: { pending: false } };
+const channels = { visible: { pending: false }, chart: { pending: false }, style: { pending: false } };
 const toggleElements = [];
 
 const chart = createChart({
   request: () => { lastChartKey = ""; requestChart(); },
+  style: createStyleChart(document.getElementById("style-view")),
   jump: (position) => editor.jump(position),
 });
 const editor = createEditor(source, samples.fiction.text, {
@@ -294,6 +296,14 @@ function scheduleViewport() {
 
 function requestChart() {
   if (!summary || summary.complete === false || !worker || chartPanel.dataset.open !== "true") return;
+  if (chart.layout() === "style") {
+    const key = `${revision}:style`;
+    if (key === lastChartKey) return;
+    lastChartKey = key;
+    chart.style.loading();
+    queueRequest("style", {});
+    return;
+  }
   if (!viewport) { scheduleViewport(); return; }
   const from = chart.scope() === "whole" ? 0 : viewport.from;
   const to = chart.scope() === "whole" ? summary.length : viewport.to;
@@ -406,8 +416,10 @@ function run() {
         finishRequest("visible", data, () => applyVisible(data.result));
       } else if (data.type === "chart") {
         finishRequest("chart", data, () => chart.update(data.result));
+      } else if (data.type === "style") {
+        finishRequest("style", data, () => chart.style.update(data.result));
       } else if (data.type === "error") {
-        if (data.request) finishRequest(data.request, data, () => data.request === "chart" ? chart.error(data.message) : showError(data.message));
+        if (data.request) finishRequest(data.request, data, () => data.request === "chart" ? chart.error(data.message) : data.request === "style" ? chart.style.error(data.message) : showError(data.message));
         else {
           stopWorker();
           clearAnalysis("Your text is still in the editor.");
@@ -463,11 +475,20 @@ function replaceDocument(text, nextFormat) {
   editor.jump(0);
 }
 
+function formatOf(name) {
+  const extension = /\.([a-z]+)$/i.exec(name)?.[1].toLowerCase();
+  return {
+    md: "markdown", markdown: "markdown", mdx: "markdown", txt: "plain", fountain: "fountain", spmd: "fountain",
+    html: "html", htm: "html", xhtml: "html", tex: "latex", latex: "latex", ltx: "latex",
+  }[extension];
+}
+
 async function openFile(file) {
   if (!file) return;
   const reading = ++fileRead;
-  if (!/\.(md|markdown|mdx|txt|fountain|spmd)$/i.test(file.name)) {
-    showError("Open a Markdown, Fountain, or plain text file here. Use the CLI for other writing app formats.");
+  const kind = formatOf(file.name);
+  if (!kind) {
+    showError("Open a Markdown, Fountain, HTML, LaTeX, or plain text file here. Use the CLI for other writing app formats.");
     return;
   }
   if (file.size > MAX_INPUT_BYTES) {
@@ -482,7 +503,7 @@ async function openFile(file) {
     if (text.includes("\0")) throw new Error("This file does not appear to be plain text.");
     filename = file.name;
     clearSampleSelection();
-    replaceDocument(text, /\.(fountain|spmd)$/i.test(file.name) ? "fountain" : /\.txt$/i.test(file.name) ? "plain" : "markdown");
+    replaceDocument(text, kind);
   } catch (error) {
     if (reading !== fileRead || originalRevision !== revision) return;
     showError(error instanceof TypeError ? "This file is not UTF-8 text." : String(error));

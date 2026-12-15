@@ -22,6 +22,7 @@ mod outline;
 mod overused;
 mod passive;
 mod pov;
+mod profile;
 mod progress;
 mod readability;
 mod repeats;
@@ -31,6 +32,7 @@ mod schema;
 mod speakers;
 mod split;
 mod starters;
+mod stylometry;
 mod tags;
 mod tense;
 mod tics;
@@ -68,6 +70,8 @@ pub fn run(cli: Cli) -> Result<Status> {
         Command::Rhythm(a) => rhythm::run(&ctx, &a),
         Command::Freq(a) => freq::run(&ctx, &a),
         Command::Unique(a) => unique::run(&ctx, &a),
+        Command::Stylometry(a) => stylometry::run(&ctx, &a),
+        Command::Profile(a) => profile::run(&ctx, &a),
         Command::Hapax(a) => hapax::run(&ctx, &a),
         Command::Repeats(a) => repeats::run(&ctx, &a),
         Command::Echoes(a) => echoes::run(&ctx, &a),
@@ -129,7 +133,8 @@ pub struct ListOutput {
 /// Shared driver for commands that locate words or phrases from a list.
 pub(crate) fn list_command(ctx: &Context, args: &ListArgs, find: Finder, label: &str) -> Result<()> {
     let docs = ctx.documents(&args.input)?;
-    let per_doc: Vec<Vec<Finding>> = docs.iter().map(|d| find(d, &ctx.lexicons)).collect();
+    let per_doc: Vec<Vec<Finding>> =
+        docs.iter().map(|d| ctx.dismissals.within(d).kept(find(d, &ctx.lexicons))).collect();
     let total_words: usize = docs.iter().map(Document::word_count).sum();
     let all: Vec<Finding> = per_doc.iter().flatten().cloned().collect();
     let items: Vec<(&Document, &Finding)> =

@@ -81,11 +81,11 @@ test("a complete manuscript stays responsive and scrolls to findings beyond the 
   assert.ok(Buffer.byteLength(text) > 1_000_000);
   await open(text, 187_015);
   assert.equal(await page.locator('.cm-finding[data-rule="nominal"]').count(), 0);
-  await page.locator('.cm-finding[data-rule="cliche"]').first().click();
+  await page.locator('.cm-finding[data-rule="cliche-idiom"]').first().click();
   const pinned = await page.locator("#finding-heading").textContent();
   await page.locator(".cm-scroller").evaluate((element) => { element.scrollTop = element.scrollHeight; });
   await page.waitForFunction(() => document.querySelector('.cm-finding[data-rule="nominal"]'));
-  assert.equal(await page.locator('.cm-finding[data-rule="cliche"]').count(), 0);
+  assert.equal(await page.locator('.cm-finding[data-rule="cliche-idiom"]').count(), 0);
   assert.equal(await page.locator("#finding-heading").textContent(), pinned);
   await page.locator('.cm-finding[data-rule="nominal"]').click();
   assert.match(await page.locator("#finding-heading").textContent(), /make a decision/);
@@ -199,7 +199,7 @@ test("viewport coordinates follow centered text as the drawers resize it", async
   for (const paragraphs of [100, 8]) {
     const text = Array.from({ length: paragraphs }, (_, index) => `Paragraph ${index + 1}. She moved very slowly.`).join("\n\n");
     await open(text, paragraphs * 5);
-    await page.locator('.cm-finding[data-rule="hedge"]').first().click();
+    await page.locator('.cm-finding[data-rule="intensifier"]').first().click();
     if (await page.locator("#chart-panel").getAttribute("data-open") !== "true") await page.locator("#toggle-chart").click();
     await page.waitForFunction(() => document.querySelector(".chart-line"));
     for (const ratio of [0, .45]) {
@@ -310,4 +310,35 @@ test("versioned assets avoid mixed builds and the legacy entry preserves an exis
   assert.equal(await legacy.locator("#source").inputValue(), "UNSAVED MANUSCRIPT");
   assert.equal(new URL(legacy.url()).pathname, "/legacy.html");
   await legacy.close();
+});
+
+test("the style layout places passages among the reference stories", async () => {
+  const content = page.locator(".cm-content");
+  await content.focus();
+  await page.keyboard.press("ControlOrMeta+A");
+  const sentences = ["Mara crossed the lobby with the letter.", "The clerk looked up, then down again, as if the paper weighed something.", "Rain hit the windows.", "She waited."];
+  await page.keyboard.insertText(Array.from({ length: 24 }, (_, i) => `${sentences.join(" ")} Hour ${i + 1} passed.`).join("\n\n"));
+  await page.waitForFunction(() => !document.getElementById("stats").textContent.startsWith("124 words"));
+  await ready();
+  await page.locator("#toggle-chart").click();
+  await page.locator('#chart-layout button[data-layout="style"]').click();
+  await page.waitForFunction(() => document.querySelectorAll("#style-view circle.point").length > 0);
+  const view = page.locator("#style-view");
+  assert.ok(await view.isVisible());
+  assert.equal(await page.locator("#chart-plot").isVisible(), false);
+  assert.ok(await page.locator("#style-view g.human rect").count() > 20);
+  assert.ok(await page.locator("#style-view g.ai rect").count() > 20);
+  assert.match(await view.textContent(), /passages of about 500 words: \d+ nearer the human stories/);
+  assert.match(await view.textContent(), /CC BY 3\.0/);
+  const across = page.getByLabel("Measure across");
+  const up = page.getByLabel("Measure up");
+  const before = await up.inputValue();
+  await across.selectOption({ label: "Commas per 1,000 words" });
+  assert.match(await page.locator("#style-view svg title").first().textContent(), /^Commas per 1,000 words against /);
+  assert.ok(await page.locator("#style-view circle.point").count() > 0);
+  await up.selectOption(await across.inputValue());
+  assert.notEqual(await across.inputValue(), await up.inputValue());
+  assert.equal(await across.inputValue(), before);
+  await page.locator('#chart-layout button[data-layout="tracks"]').click();
+  assert.ok(await page.locator("#chart-plot").isVisible());
 });

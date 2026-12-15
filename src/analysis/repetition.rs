@@ -68,8 +68,7 @@ impl Coverage {
     }
 
     fn add(&mut self, span: Span) {
-        // Spans arrive longest-first by word count. A shorter span cannot
-        // enclose a longer one in the same token stream.
+        // Spans arrive longest-first, so a later one cannot enclose an earlier one.
         if !self.includes(span) {
             self.0.insert(span.start, span.end);
         }

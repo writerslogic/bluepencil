@@ -19,7 +19,10 @@ pub struct TenseOutput {
 
 pub fn run(ctx: &Context, args: &TenseArgs) -> Result<()> {
     let docs = ctx.documents(&args.input)?;
-    let results: Vec<_> = docs.iter().map(|d| tense(d, args.run)).collect();
+    let mut results: Vec<_> = docs.iter().map(|d| tense(d, args.run)).collect();
+    for (doc, result) in docs.iter().zip(&mut results) {
+        ctx.dismissals.within(doc).strike(&mut result.findings);
+    }
 
     if ctx.json {
         let out: Vec<_> = docs

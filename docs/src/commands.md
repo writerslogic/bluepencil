@@ -66,7 +66,7 @@ bluepencil check --since HEAD~1
 
 ## cliches
 
-Stock phrases from the bundled list plus any you add under `[lexicon] cliches`.
+Stock phrases: idioms, fiction clichés and physical tells, essay and business phrases, redundancies, and machine-prose phrasing, plus any you add under `[lexicon] cliches`. Idioms inside quotation marks are left alone, since characters speak in them. [Each list can be turned off](lexicons.md#turning-lists-on-and-off).
 
 ```sh
 bluepencil cliches
@@ -117,7 +117,9 @@ bluepencil continuity chapters/*.md
 
 Clusters two proper nouns when they're a single-letter edit apart (`Sara`/`Sarah`), or two
 edits apart for names over 7 letters. Names of 3 letters or fewer never cluster, since at that
-length an edit usually produces a different real name (`Jon`/`Ron`) rather than a typo.
+length an edit usually produces a different real name (`Jon`/`Ron`) rather than a typo. Two names
+that are both common in English (`Jane`/`June`) cluster only when they sound alike. Possessives,
+plurals, adjectives (`India`/`Indian`), and Roman numerals are not variants.
 
 If a flagged pair is genuinely two different characters, add the name to `[continuity].ignore`
 in `bluepencil.toml` so it stops clustering:
@@ -167,7 +169,7 @@ bluepencil echoes --window 30 --summary
 
 ## filter
 
-Filter words such as felt, saw, noticed, and realized, which place a character between the reader and the experience.
+Filter words such as felt, saw, noticed, and realized, which place a character between the reader and the experience. Dialogue, nouns ("a quick look"), descriptions ("the hall smelled of wool"), and speech tags ("observed Holmes") are left alone. [Sensory, cognitive, and distancing words can be turned off separately](lexicons.md#turning-lists-on-and-off).
 
 ```sh
 bluepencil filter
@@ -200,7 +202,7 @@ bluepencil hapax
 
 ## hedges
 
-Hedges and intensifiers such as just, really, very, and sort of.
+Hedges (sort of, perhaps), filler (just, of course), intensifiers (really, very), and pacing crutches (suddenly), each under its own rule name. [Each can be turned off](lexicons.md#turning-lists-on-and-off).
 
 ```sh
 bluepencil hedges --summary
@@ -271,7 +273,7 @@ bluepencil outline manuscript.md
 
 ## overused
 
-Words used far more often than in general English usage, compared against a bundled frequency baseline.
+Words used far more often than in general English usage, compared against [a bundled frequency baseline](https://github.com/writerslogic/bluepencil/blob/main/data/english-frequency.md) blended from subtitles, books, news, and web text.
 
 ```sh
 bluepencil overused --min-ratio 3 --min-count 3
@@ -284,7 +286,7 @@ bluepencil overused --min-ratio 3 --min-count 3
 
 ## passive
 
-Passive voice constructions (a form of "be" plus a past participle), such as "the door was opened" rather than "she opened the door".
+Passive voice constructions (a form of "be" plus a past participle), such as "the door was opened" rather than "she opened the door". States ("she was tired", "the room was filled with smoke") and intransitive verbs ("he was gone") are left out unless "by" follows.
 
 ```sh
 bluepencil passive
@@ -302,11 +304,35 @@ Passages that drift from the document's dominant point of view (first, second, o
 bluepencil pov --run 3
 ```
 
-Classified by which set of personal pronouns (`I`/`we`, `you`, `he`/`she`/`they`) appears most in a sentence's narration; a sentence with none, or a tie, is left unclassified.
+Classified by which set of personal pronouns (`I`/`we`, `you`, `he`/`she`/`they`) appears most in a sentence's narration; a sentence with none, or a tie, is left unclassified. When first-person sentences recur in at least three separate stretches and make up a tenth of those classified, the narrator is first person, and passages about other people are not drift.
 
 ### Options
 
 - `--run N` flag runs of at least this many consecutive sentences in a non-dominant point of view (default `3`)
+
+## profile
+
+Values for a chart of the text, one point per sentence, paragraph, section, or file, in order.
+
+```sh
+bluepencil profile novel.md
+bluepencil profile chapter.md --by sentence --json
+```
+
+| Value | Meaning |
+| --- | --- |
+| `lexical_diversity` | MATTR: the mean share of different words in each 50-word window that ends in the unit. A window reaches back into earlier sentences and paragraphs, so a short unit is measured in context. Absent before the 50th word. |
+| `sentence_length` | Words per sentence. |
+| `reading_ease`, `grade` | Flesch reading ease, and the Flesch-Kincaid grade. |
+| `modifiers`, `adjectives`, `adverbs` | Shares of words that are adjectives or adverbs: those the English Web Treebank tags so most often, and otherwise `-ly` adverbs and adjective endings such as *-ous* and *-able*. |
+| `pauses` | Commas, semicolons, colons, and dashes per 100 words. |
+| `valence` | The mean VADER sentiment of the sentences, from -1 (negative) to 1 (positive). |
+
+Each JSON point also gives its `span` (byte range), `lines`, the index of its first `paragraph`, and its `totals`: the counts behind the values. Totals add up, so a program can merge the points of several files into chapters or a whole book and compute the same values. The Rust library offers the same through `analysis::profile`, and `ProfileValues::normalized` places each value between 0 and 1 on a fixed range: the middle nine tenths of the sentences or paragraphs of 24 published novels.
+
+### Options
+
+- `--by sentence|paragraph|section|file`: the unit of each point, `paragraph` by default.
 
 ## progress
 
@@ -394,9 +420,9 @@ bluepencil schema count
 
 Available schemas cover `adverbs`, `arc`, `cast`, `check`,
 `cliches`, `config`, `continuity`, `count`, `dialogue`, `echoes`, `filter`, `freq`,
-`hedges`, `histogram`, `nominal`, `outline`, `overused`, `passive`, `pov`, `progress`,
+`hedges`, `histogram`, `nominal`, `outline`, `overused`, `passive`, `pov`, `profile`, `progress`,
 `readability`, `repeats`, `report`, `rhythm`, `speakers`, `starters`, `tags`,
-`tense`, `tics`, `unique`, and `wdiff`.
+`stylometry`, `tense`, `tics`, `unique`, and `wdiff`.
 
 ## speakers
 
@@ -434,19 +460,71 @@ bluepencil starters --run 2
 
 - `--run N`
 
+## stylometry
+
+Habits of style, per file and overall. These describe a manner of writing. None of them is a score, and there is no value to aim for.
+
+- Lengths of words, sentences, and paragraphs, and how much sentence length varies.
+- The share of function words, and contractions and punctuation per 1,000 words.
+- Vocabulary richness, from measures that hold steady across lengths (MTLD, HD-D, Yule's K, MATTR) to classic ones that fall as a text grows (type-token ratio and its root, corrected, and log forms, Simpson's D, Honoré's R, Sichel's S, Brunet's W, and the shares of words used once and twice).
+- How often words of each length from 1 to 15 letters occur, Mendenhall's characteristic curve.
+- The shares of letters, capitals, digits, and punctuation, and the entropy of the letters.
+- Typography: curly quotes, dash and ellipsis characters, double spaces, and characters outside ASCII.
+- Modal verbs and connectives per 1,000 words.
+- How much of the text is in quotation marks, with sentence length, word length, and contractions measured separately for narration and dialogue.
+- How sentences open: with a pronoun, an article, a conjunction, a fronted phrase or clause, an -ing word, or an -ly adverb.
+
+```sh
+bluepencil stylometry chapters/*.md
+bluepencil stylometry novel.md --min-words 2000
+bluepencil stylometry novel.txt --window 5000
+bluepencil stylometry novel.md --chart --json
+```
+
+It also compares files, or the sections of a single file, and lists them furthest from the others first, with the words behind each difference. A file with fewer than three sections long enough is read in windows of about 3,000 words, which end at paragraph breaks and are named by their lines.
+
+The distance is Cosine Delta (Smith and Aldridge, 2011), averaged over each other part. It compares the 100 most frequent words, leaving character names out, and the 300 most frequent three-character sequences, punctuation and spacing included. A part is marked as standing out when its distance lies further above the others' than chance would put any of them one time in fifty, if distances were normally distributed. That bound falls as parts are added: about 5.7 standard deviations among 6 parts, 4.0 among 12, and 3.7 among 20. With three parts it is so high that a mark is rare.
+
+A part that stands out may have another narrator, may have been written at another time, or may be in a different mode, such as a letter or a dream. Without a mark, the order says little. The benchmark below shows how often the mark is right.
+
+| Measure | Meaning |
+| --- | --- |
+| `mtld` | Words before the vocabulary starts to repeat: the mean length of a stretch whose type-token ratio stays at 0.72 or above (McCarthy and Jarvis, 2010). Comparable across lengths. |
+| `yule_k` | Yule's characteristic constant. Higher means more repetition. Nearly independent of length. |
+| `hdd` | HD-D: the expected share of different words in a random sample of 42 (McCarthy and Jarvis, 2007). Comparable across lengths. |
+| `dialogue` | Share of words inside quotation marks. A sentence counts as dialogue when most of its words are quoted. |
+
+### Options
+
+- `--top N`: the number of most frequent words to compare, 100 by default. Three times as many character sequences are compared.
+- `--features words|characters|both`: what to compare, `both` by default.
+- `--window N`: compare runs of about N words instead of sections.
+- `--min-words N`: leave out files, sections, or windows shorter than this, 1,000 by default.
+- `--chart`: place each passage of about 500 words beside human and AI-written stories, as described below.
+
+### Chart
+
+With `--chart`, each passage of about 500 words is placed on two habits: by default the share of words over six letters, and how much sentence length varies. The text output counts the passages nearer the human stories, nearer the ChatGPT stories, and outside both. The JSON output adds `chart.reference` and `chart.points`. The reference lists six `measures` (also commas and contractions per 1,000 words, words per sentence, and MTLD) and, in `pairs`, the two areas of every pair of them as density grids, with each pair's accuracy; `default` names the pair shown first. Each point gives its `lines`, its `values` on the six measures, and where it lies on each pair in `nearer` (`human`, `ai`, or `neither`). The browser playground draws the same chart and switches between the pairs.
+
+The areas come from about 900 stories posted to r/WritingPrompts and 900 that ChatGPT wrote to the same prompts in 2023, from the Ghostbuster data (Verma et al., 2024, CC BY 3.0). On held-out stories, the default pair separates those kinds with an AUC of 0.99. On stories Claude wrote in 2023, which were never used to draw the areas, the AUC falls to 0.84, so other models and later ones may land among the human stories. Published fiction lies outside this data: 5% of the 500-word passages of 24 public-domain novels land nearer the ChatGPT stories on the default pair, and 22% of *Frankenstein*'s. Other pairs do worse: with contractions on one axis, up to 63% of the novels' passages land there, because their narration seldom contracts.
+
+A passage near the ChatGPT stories writes with shorter words and more even sentences than most of the human stories. That is a habit of style, and plenty of people share it. The chart cannot show who or what wrote a text.
+
 ## tags
 
-Dialogue tags, the attribution verb next to a line of dialogue ("she said", "Mara snapped"), separated into three buckets:
+Dialogue tags, the attribution verb next to a line of dialogue ("she said", "Mara snapped"), separated by kind:
 
-- **plain** -- `said`/`asked` and their inflections
+- **plain** -- `said`, `asked`, `whispered`, and other speech verbs
 - **adverb** -- a plain tag qualified by an adverb ("she said softly")
-- **showy** -- a more expressive verb standing in for `said` ("exclaimed", "snapped")
+- **showy** -- a said-bookism ("exclaimed", "snapped"), or a verb from a register listed in `[tags] flag`
+- **thought** -- the line is thought, inside or outside quotation marks ("What now, she wondered.")
+- **beat** -- an action punctuated as speech ("“Fine,” she shrugged"), reported only after a comma inside the closing quotation mark
 
 ```sh
 bluepencil tags
 ```
 
-No parser: a tag is whichever word from the bundled tag lists sits within a few words of the quote, in the same paragraph, so a verb further away or across a paragraph break isn't found.
+No parser: a tag is a listed verb beside the quotation, in the same paragraph. Verbs such as snapped, barked, and returned count only when they directly follow or introduce the quoted words without an object of their own, so "He snapped the lid shut" and "The dog barked" are narration.
 
 ### Options
 

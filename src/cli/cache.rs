@@ -54,6 +54,8 @@ impl Cache {
 
     fn key_for(&self, doc: &Document) -> u64 {
         let mut hasher = DefaultHasher::new();
+        // Another version may count the same text differently.
+        env!("CARGO_PKG_VERSION").hash(&mut hasher);
         doc.source.hash(&mut hasher);
         self.config_hash.hash(&mut hasher);
         hasher.finish()
@@ -71,8 +73,18 @@ fn path_for(dir: &Path, name: &str) -> PathBuf {
 fn config_hash(base: &Path, config: &Config) -> u64 {
     let mut hasher = DefaultHasher::new();
     format!(
-        "{:?}|{:?}|{:?}|{:?}|{:?}|{:?}",
-        config.echoes, config.repeats, config.rhythm, config.starters, config.tics, config.lexicon
+        "{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}",
+        config.echoes,
+        config.repeats,
+        config.rhythm,
+        config.starters,
+        config.tics,
+        config.filter,
+        config.hedges,
+        config.cliches,
+        config.tags,
+        config.lexicon,
+        config.dismiss
     )
     .hash(&mut hasher);
     for paths in config.lexicon.files.values() {

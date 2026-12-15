@@ -102,13 +102,16 @@ pub fn measure(ctx: &Context, docs: &[Document], name: &str) -> Metrics {
         m.dialogue = m.dialogue.merge(dialogue::ratio(d));
         words.extend(d.words().map(|w| w.lower.as_str()));
         lengths.extend(d.sentences().map(|s| s.words.len()));
-        m.echoes +=
-            echoes::echoes(d, lex, cfg.echoes.window, cfg.echoes.min_length, &ignore, cfg.echoes.include_names).len();
-        let style = bluepencil::analysis::style::counts(&bluepencil::analysis::style::find(
+        let dismissed = ctx.dismissals.within(d);
+        m.echoes += echoes::echoes(d, lex, cfg.echoes.window, cfg.echoes.min_length, &ignore, cfg.echoes.include_names)
+            .iter()
+            .filter(|echo| !dismissed.covers("echo", echo.second))
+            .count();
+        let style = bluepencil::analysis::style::counts(&dismissed.kept(bluepencil::analysis::style::find(
             d,
             lex,
             &bluepencil::analysis::style::LOCAL_DIAGNOSTICS,
-        ));
+        )));
         m.adverbs += style[0];
         m.filter += style[1];
         m.hedges += style[2];
@@ -117,15 +120,20 @@ pub fn measure(ctx: &Context, docs: &[Document], name: &str) -> Metrics {
         m.passive += style[5];
         m.nominal += style[6];
         let st = starters::starters(d, cfg.starters.run);
-        m.repeated_starter_runs += st.findings.len();
+        m.repeated_starter_runs += dismissed.kept(st.findings).len();
         for (w, n) in st.sentence {
             *openers.entry(w).or_default() += n;
         }
         let rh = rhythm::rhythm(d, cfg.rhythm.run, cfg.rhythm.tolerance, cfg.rhythm.long);
-        m.monotonous_runs += rh.findings.iter().filter(|f| f.rule == "monotony").count();
-        m.long_sentences += rh.findings.iter().filter(|f| f.rule == "long-sentence").count();
+        let rhythm = dismissed.kept(rh.findings);
+        m.monotonous_runs += rhythm.iter().filter(|f| f.rule == "monotony").count();
+        m.long_sentences += rhythm.iter().filter(|f| f.rule == "long-sentence").count();
         m.top_repeats.extend(
-            repetition::repeats(d, lex, cfg.repeats.min, cfg.repeats.max, cfg.repeats.count)
+            dismissed
+                .repeats(
+                    repetition::repeats(d, lex, cfg.repeats.min, cfg.repeats.max, cfg.repeats.count),
+                    cfg.repeats.count,
+                )
                 .into_iter()
                 .map(|r| (r.phrase, r.count)),
         );
@@ -143,7 +151,7 @@ pub fn measure(ctx: &Context, docs: &[Document], name: &str) -> Metrics {
 }
 
 fn measure_cached(ctx: &Context, cache: Option<&Cache>, doc: &Document, name: &str) -> Metrics {
-    // The cache key excludes `name`, so relabel a cache hit to the name requested.
+    // The cache key excludes `name`.
     if let Some(mut m) = cache.and_then(|cache| cache.get(doc, true)) {
         m.name = name.to_string();
         return m;
@@ -174,6 +182,10 @@ fn combined_readability(docs: &[Document]) -> Readability {
     }
 }
 
+pub(super) fn words_later(distance: usize) -> String {
+    format!("{distance} word{} later", if distance == 1 { "" } else { "s" })
+}
+
 fn revision_item(doc: &Document, finding: &Finding) -> RevisionItem {
     let pos = doc.position(finding.span.start);
     let sentence = doc
@@ -186,59 +198,93 @@ fn revision_item(doc: &Document, finding: &Finding) -> RevisionItem {
         column: pos.column,
         rule: finding.rule.to_string(),
         message: finding.message.clone(),
-        excerpt: crate::output::excerpt(doc, sentence, 160),
+        excerpt: crate::output::excerpt_around(doc, sentence, finding.span, 220),
     }
 }
 
+/// At most this many suggestions come from one rule.
+const PER_RULE: usize = 3;
+/// Findings within this many bytes of each other read as one crowded passage.
+const PASSAGE: usize = 600;
+
+struct Candidate<'a> {
+    doc: &'a Document,
+    finding: Finding,
+    priority: u8,
+    /// Other findings in the same passage.
+    crowd: usize,
+}
+
+/// The places most worth a writer's attention: the best example of each kind first, taken from
+/// the passages with the most findings and from different parts of the manuscript.
 fn revisions(ctx: &Context, docs: &[Document]) -> Vec<RevisionItem> {
-    let mut ranked = Vec::new();
+    let mut candidates = Vec::new();
+    for doc in docs {
+        let findings = prioritized(ctx, doc);
+        let mut starts: Vec<usize> = findings.iter().map(|(_, f)| f.span.start).collect();
+        starts.sort_unstable();
+        candidates.extend(findings.into_iter().map(|(priority, finding)| {
+            let at = finding.span.start;
+            let from = starts.partition_point(|&start| start + PASSAGE / 2 < at);
+            let to = starts.partition_point(|&start| start <= at + PASSAGE / 2);
+            Candidate { doc, finding, priority, crowd: to - from - 1 }
+        }));
+    }
+    candidates.sort_by(|a, b| {
+        b.priority
+            .cmp(&a.priority)
+            .then_with(|| b.crowd.cmp(&a.crowd))
+            .then_with(|| a.doc.name.cmp(&b.doc.name))
+            .then_with(|| a.finding.span.start.cmp(&b.finding.span.start))
+    });
+
+    let mut chosen: Vec<(usize, Candidate)> = Vec::new();
+    for candidate in candidates {
+        let same_rule = || chosen.iter().map(|(_, c)| c).filter(|c| c.finding.rule == candidate.finding.rule);
+        let apart = candidate.doc.source.len() / 20;
+        let repeats = same_rule().any(|c| {
+            c.finding.message == candidate.finding.message
+                || c.doc.name == candidate.doc.name
+                    && c.finding.span.start.abs_diff(candidate.finding.span.start) < apart
+        });
+        let round = same_rule().count();
+        if round < PER_RULE && !repeats {
+            chosen.push((round, candidate));
+        }
+    }
+    chosen.sort_by_key(|(round, candidate)| (*round, std::cmp::Reverse(candidate.priority)));
+    chosen.into_iter().take(ctx.limit.min(50)).map(|(_, c)| revision_item(c.doc, &c.finding)).collect()
+}
+
+fn prioritized(ctx: &Context, doc: &Document) -> Vec<(u8, Finding)> {
     let lex = &ctx.lexicons;
     let cfg = &ctx.config;
+    let mut out = Vec::new();
     let ignore = ctx.echo_ignore();
-    for doc in docs {
-        let echoes =
-            echoes::echoes(doc, lex, cfg.echoes.window, cfg.echoes.min_length, &ignore, cfg.echoes.include_names);
-        for echo in echoes {
-            let finding = Finding {
-                rule: "echo",
-                message: format!("\"{}\" repeats {} words later", echo.word, echo.distance),
-                span: echo.second,
-            };
-            ranked.push((100u8.saturating_sub(echo.distance.min(50) as u8), revision_item(doc, &finding)));
-        }
-        let mut add = |rank: u8, findings: Vec<Finding>| {
-            ranked.extend(findings.iter().map(|f| (rank, revision_item(doc, f))));
+    for echo in echoes::echoes(doc, lex, cfg.echoes.window, cfg.echoes.min_length, &ignore, cfg.echoes.include_names) {
+        let finding = Finding {
+            rule: "echo",
+            message: format!("\"{}\" repeats {}", echo.word, words_later(echo.distance)),
+            span: echo.second,
         };
-        add(90, cliches::find(doc, lex));
-        add(85, starters::starters(doc, cfg.starters.run).findings);
-        add(80, rhythm::rhythm(doc, cfg.rhythm.run, cfg.rhythm.tolerance, cfg.rhythm.long).findings);
-        add(75, tics::find(doc, lex));
-        add(70, passive::find(doc, lex));
-        add(65, nominalization::find(doc, lex));
-        add(60, filter_words::find_contextual(doc, lex));
-        add(55, hedges::find(doc, lex));
-        add(40, adverbs::find(doc, lex));
+        out.push((100u8.saturating_sub(echo.distance.min(50) as u8), finding));
     }
-    ranked.sort_by(|(a_rank, a), (b_rank, b)| {
-        b_rank
-            .cmp(a_rank)
-            .then_with(|| a.file.cmp(&b.file))
-            .then_with(|| a.line.cmp(&b.line))
-            .then_with(|| a.column.cmp(&b.column))
-    });
-    let mut per_rule = std::collections::HashMap::<String, usize>::new();
-    ranked
-        .into_iter()
-        .filter_map(|(_, item)| {
-            let count = per_rule.entry(item.rule.clone()).or_default();
-            if *count >= 3 {
-                return None;
-            }
-            *count += 1;
-            Some(item)
-        })
-        .take(ctx.limit.min(50))
-        .collect()
+    for (priority, findings) in [
+        (90, cliches::find(doc, lex)),
+        (85, starters::starters(doc, cfg.starters.run).findings),
+        (80, rhythm::rhythm(doc, cfg.rhythm.run, cfg.rhythm.tolerance, cfg.rhythm.long).findings),
+        (75, tics::find(doc, lex)),
+        (70, passive::find(doc, lex)),
+        (65, nominalization::find(doc, lex)),
+        (60, filter_words::find(doc, lex)),
+        (55, hedges::find(doc, lex)),
+        (40, adverbs::find(doc, lex)),
+    ] {
+        out.extend(findings.into_iter().map(|finding| (priority, finding)));
+    }
+    let dismissed = ctx.dismissals.within(doc);
+    out.retain(|(_, finding)| !dismissed.covers(finding.rule, finding.span));
+    out
 }
 
 pub fn run(ctx: &Context, args: &ReportArgs) -> Result<()> {
@@ -248,7 +294,7 @@ pub fn run(ctx: &Context, args: &ReportArgs) -> Result<()> {
 
     let docs = ctx.documents(&args.input)?;
     let cache = (!args.no_cache).then(|| ctx.cache());
-    // Cross-document rules need every document's words, so only a single-document `total` may come from the per-file cache.
+    // Cross-document rules need every document's words, so `total` is cached only for a single document.
     let total = if docs.len() == 1 {
         measure_cached(ctx, cache.as_ref(), &docs[0], "all files")
     } else {

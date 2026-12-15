@@ -39,7 +39,12 @@ pub enum InputFormat {
     Plain,
     Markdown,
     Fountain,
+    Html,
+    Latex,
     Docx,
+    Epub,
+    Odt,
+    Rtf,
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -69,6 +74,10 @@ pub enum Command {
     Freq(FreqArgs),
     /// Lexical diversity (TTR and MATTR)
     Unique(UniqueArgs),
+    /// Habits of style: word and sentence length, punctuation, vocabulary, and which chapter differs
+    Stylometry(StylometryArgs),
+    /// Chart values per sentence, paragraph, or section: lexical diversity, sentence length, reading ease, modifiers, and pauses
+    Profile(ProfileArgs),
     /// Words used exactly once
     Hapax(Input),
     /// Repeated phrases
@@ -284,6 +293,72 @@ pub struct OverusedArgs {
     /// Ignore words seen fewer than this many times
     #[arg(long, default_value_t = 3)]
     pub min_count: usize,
+}
+
+#[derive(Args)]
+pub struct StylometryArgs {
+    #[command(flatten)]
+    pub input: Input,
+    /// Number of most frequent words to compare habits on
+    #[arg(long, default_value_t = 100)]
+    pub top: usize,
+    /// Leave files, sections, or windows shorter than this out of the comparison
+    #[arg(long, default_value_t = 1000)]
+    pub min_words: usize,
+    /// Compare runs of about this many words instead of sections
+    #[arg(long)]
+    pub window: Option<usize>,
+    /// What to compare: frequent words, character sequences, or both
+    #[arg(long, value_enum, default_value = "both")]
+    pub features: StyleFeatures,
+    /// Place each 500-word passage on a chart of human and AI-written reference stories
+    #[arg(long)]
+    pub chart: bool,
+}
+
+#[derive(Args)]
+pub struct ProfileArgs {
+    #[command(flatten)]
+    pub input: Input,
+    /// The unit of each point
+    #[arg(long, value_enum, default_value = "paragraph")]
+    pub by: ProfileGrain,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+pub enum ProfileGrain {
+    Sentence,
+    Paragraph,
+    Section,
+    File,
+}
+
+impl From<ProfileGrain> for bluepencil::analysis::profile::Grain {
+    fn from(grain: ProfileGrain) -> Self {
+        match grain {
+            ProfileGrain::Sentence => Self::Sentence,
+            ProfileGrain::Paragraph => Self::Paragraph,
+            ProfileGrain::Section => Self::Section,
+            ProfileGrain::File => Self::Document,
+        }
+    }
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+pub enum StyleFeatures {
+    Words,
+    Characters,
+    Both,
+}
+
+impl From<StyleFeatures> for bluepencil::analysis::stylometry::Features {
+    fn from(features: StyleFeatures) -> Self {
+        match features {
+            StyleFeatures::Words => Self::Words,
+            StyleFeatures::Characters => Self::Characters,
+            StyleFeatures::Both => Self::Both,
+        }
+    }
 }
 
 #[derive(Args)]

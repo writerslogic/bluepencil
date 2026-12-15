@@ -32,6 +32,8 @@ pub fn run(command: &str) -> Result<Status> {
         "starters" => schemars::schema_for!(Vec<super::starters::StartersOutput>),
         "readability" => schemars::schema_for!(Vec<super::readability::FileReadability>),
         "report" => schemars::schema_for!(super::report::ReportOutput),
+        "profile" => schemars::schema_for!(Vec<super::profile::ProfileFileOutput>),
+        "stylometry" => schemars::schema_for!(super::stylometry::StylometryOutput),
         "unique" => schemars::schema_for!(super::unique::UniqueOutput),
         "histogram" => schemars::schema_for!(bluepencil::analysis::distribution::Distribution),
         other => bail!("no schema for `{other}` yet"),

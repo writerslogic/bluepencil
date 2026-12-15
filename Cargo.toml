@@ -28,7 +28,7 @@ required-features = ["lsp"]
 
 [features]
 default = ["cli"]
-cli = ["imports", "graph", "dep:clap", "dep:clap_complete", "dep:glob", "dep:serde_json", "dep:toml", "dep:rtf-to-html", "dep:tempfile"]
+cli = ["imports", "graph", "dep:clap", "dep:clap_complete", "dep:glob", "dep:serde_json", "dep:toml", "dep:tempfile"]
 imports = ["dep:anyhow", "dep:quick-xml", "dep:zip"]
 graph = ["dep:narrative-graph"]
 graph-serde = ["graph", "narrative-graph/serde"]
@@ -44,7 +44,7 @@ exclude = ["fuzz"]
 version = "0.4.0"
 edition = "2024"
 rust-version = "1.89"
-license = "MIT OR Apache-2.0"
+license = "Apache-2.0"
 repository = "https://github.com/writerslogic/bluepencil"
 homepage = "https://github.com/writerslogic/bluepencil"
 authors = ["David Condrey"]
@@ -68,7 +68,6 @@ clap_complete = { version = "4", optional = true }
 glob = { version = "0.3", optional = true }
 serde_json = { workspace = true, optional = true }
 toml = { version = "1.1", optional = true }
-rtf-to-html = { version = "0.1", optional = true }
 tempfile = { version = "3", optional = true }
 ureq = { version = "3", features = ["json"], optional = true }
 url = { version = "2", optional = true }
@@ -111,6 +110,10 @@ required-features = ["explain"]
 name = "init"
 path = "tests/init.rs"
 required-features = ["cli"]
+
+[[test]]
+name = "markup_formats"
+path = "tests/markup_formats.rs"
 
 [[test]]
 name = "native_imports"

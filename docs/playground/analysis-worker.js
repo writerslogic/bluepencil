@@ -1,4 +1,4 @@
-import init, { Manuscript } from "./pkg/bluepencil_web.js";
+import init, { Manuscript, styleReference } from "./pkg/bluepencil_web.js";
 import { rules } from "./review.js";
 
 let manuscript;
@@ -42,8 +42,21 @@ function applyEdits(edits) {
   }
 }
 
+let reference;
+
 self.onmessage = async ({ data }) => {
   if (!Number.isSafeInteger(data?.id)) return;
+  if (data.type === "style") {
+    if (!manuscript || data.id !== analysisId || !Number.isSafeInteger(data.query)) return;
+    try {
+      reference ??= JSON.parse(styleReference());
+      const { points } = JSON.parse(manuscript.styleChart());
+      self.postMessage({ type: "style", id: data.id, query: data.query, result: { reference, points } });
+    } catch (error) {
+      self.postMessage({ type: "error", request: "style", id: data.id, query: data.query, message: String(error) });
+    }
+    return;
+  }
   if (data.type === "visible" || data.type === "chart") {
     if (!manuscript || data.id !== analysisId || !Number.isSafeInteger(data.query)) return;
     try {
@@ -70,7 +83,7 @@ self.onmessage = async ({ data }) => {
     } catch (error) { fail(error); }
     return;
   }
-  if (data.type !== "analyze" || typeof data.text !== "string" || !["plain", "markdown", "fountain"].includes(data.format)) return;
+  if (data.type !== "analyze" || typeof data.text !== "string" || !["plain", "markdown", "fountain", "html", "latex"].includes(data.format)) return;
   const initializing = ++epoch;
   analysisId = data.id;
   pendingEdits = [];

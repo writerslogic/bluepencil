@@ -34,12 +34,19 @@ pub fn run(ctx: &Context, args: &EchoesArgs) -> Result<()> {
     let min_length = args.min_length.unwrap_or(cfg.min_length);
     let ignore = ctx.echo_ignore();
     let names = args.names || cfg.include_names;
-    let results: Vec<_> = docs.iter().map(|d| echoes(d, &ctx.lexicons, window, min_length, &ignore, names)).collect();
+    let mut results: Vec<_> =
+        docs.iter().map(|d| echoes(d, &ctx.lexicons, window, min_length, &ignore, names)).collect();
+    for (doc, echoes) in docs.iter().zip(&mut results) {
+        let dismissed = ctx.dismissals.within(doc);
+        echoes.retain(|echo| !dismissed.covers("echo", echo.second));
+    }
 
-    // Each echo is explained over both occurrences; notes align with `results` flattened in order.
+    // Notes align with `results` flattened in order.
     let messages: Vec<Vec<String>> = results
         .iter()
-        .map(|es| es.iter().map(|e| format!("\"{}\" repeated {} words later", e.word, e.distance)).collect())
+        .map(|es| {
+            es.iter().map(|e| format!("\"{}\" repeated {}", e.word, super::report::words_later(e.distance))).collect()
+        })
         .collect();
     let mut notes = if ctx.explain && !args.summary {
         let targets: Vec<_> = docs

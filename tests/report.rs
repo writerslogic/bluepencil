@@ -132,7 +132,7 @@ fn report_limits_repeated_rules_to_surface_varied_observations() {
 }
 
 #[test]
-fn report_shortlists_narrated_perception_while_counting_all_filter_matches() {
+fn report_counts_and_shortlists_the_same_narrated_perception() {
     let dir = tempfile::tempdir().unwrap();
     let draft = "The foyer smelled of smoke. The syrup tasted like honey. “I think I know,” she said.\n\n\
                  She noticed the jammed lock.";
@@ -144,7 +144,7 @@ fn report_shortlists_narrated_perception_while_counting_all_filter_matches() {
         .unwrap();
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
     let result: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
-    assert_eq!(result["total"]["filter"], 5);
+    assert_eq!(result["total"]["filter"], 1);
     let filters: Vec<_> =
         result["revisions"].as_array().unwrap().iter().filter(|item| item["rule"] == "filter").collect();
     assert_eq!(filters.len(), 1);

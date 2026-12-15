@@ -2,7 +2,14 @@
 files = ["chapters/*.md"]
 
 [tics]
-words = ["suddenly", "a beat", "for a moment"]
+# "suddenly" is already covered by [hedges] pacing = true.
+words = ["a beat", "for a moment"]
+
+[hedges]
+in_quotes = false
+
+[cliches]
+essay_corporate = false
 
 [check]
 max_echoes_per_1k = 20.0

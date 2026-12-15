@@ -4,5 +4,7 @@ pub mod normalize;
 pub mod paragraph;
 pub(crate) mod quotes;
 pub mod sentence;
+mod syllable_rules;
 pub mod syllables;
+pub(crate) mod table;
 pub mod tokenize;

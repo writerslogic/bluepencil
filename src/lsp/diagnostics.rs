@@ -8,7 +8,7 @@ use tower_lsp::lsp_types::{
 const SOURCE: &str = "bluepencil";
 
 /// Converts a byte-offset `Span` into an LSP `Range`, clamping offsets past the end.
-fn range(doc: &Document, span: Span) -> Range {
+pub fn range(doc: &Document, span: Span) -> Range {
     fn position(doc: &Document, offset: usize) -> Position {
         let offset = offset.min(doc.source.len());
         let p = doc.utf16_position(offset);
@@ -29,7 +29,10 @@ pub fn finding_to_diagnostic(doc: &Document, finding: &Finding) -> Diagnostic {
         code: Some(NumberOrString::String(finding.rule.to_string())),
         code_description: None,
         source: Some(SOURCE.to_string()),
-        message: finding.message.clone(),
+        message: match bluepencil::rules::describe(finding.rule) {
+            Some((label, why)) => format!("{label}: {}\n{why}", finding.message),
+            None => finding.message.clone(),
+        },
         related_information: None,
         tags: None,
         data: None,
@@ -73,7 +76,7 @@ mod tests {
         assert_eq!(diagnostic.severity, Some(DiagnosticSeverity::INFORMATION));
         assert_eq!(diagnostic.source, Some(SOURCE.to_string()));
         assert_eq!(diagnostic.code, Some(NumberOrString::String("adverb".to_string())));
-        assert_eq!(diagnostic.message, "adverbly");
+        assert!(diagnostic.message.starts_with("Adverb: adverbly\n"));
     }
 
     #[test]

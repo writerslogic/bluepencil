@@ -14,6 +14,114 @@ Pass the [IteraTeR human document test split](https://huggingface.co/datasets/wa
 
 For author-relative lexical rates, pass `--author-reference` once per comparable reference file to `bluepencil overused`. The profile accepts at least three samples of 100 words each, weights each file equally, and compares the new prose with a conservative rate derived from the median and median absolute deviation. A word must occur in a majority of reference samples to be judged against that profile.
 
+## Published novels
+
+[`benchmarks/quality/fiction.py`](https://github.com/writerslogic/bluepencil/blob/main/benchmarks/quality/fiction.py) runs the CLI over 24 novels from Project Gutenberg, 2.7 million words in all. It downloads the texts and checks them against pinned digests.
+
+```sh
+uv run --no-project benchmarks/quality/fiction.py target/release/bluepencil target/fiction
+```
+
+Rules were tuned on 16 of the novels. The other eight were run only to report a result. The table counts findings in those eight (653,000 words) before and after the changes in this release.
+
+| Rule | Before | After |
+| --- | ---: | ---: |
+| agreement | 128 | 69 |
+| continuity | 119 | 21 |
+| tense | 140 | 133 |
+| person | 4 | 4 |
+| echoes | 17,355 | 11,219 |
+| filter words | 12,896 | 7,896 |
+| hedges | 6,723 | 3,706 |
+| passive | 4,006 | 3,062 |
+| overused | 10,562 | 7,833 |
+| adverbs | 7,565 | 7,478 |
+| clichés | 10 | 165 |
+| nominalizations | 3 | 43 |
+
+An edited novel should have almost no agreement errors or misspelled names, so most findings from those two rules are false alarms. For the style rules a lower count means less to read through. It does not show that the remaining findings are useful, because nobody has labeled them. Clichés and nominalizations rose because their lists grew.
+
+The script compares each run with `fiction-baseline.json` and exits with an error when a rule gets noisier. After an intended change, record the new counts with `--update`.
+
+## Stylometry
+
+[`benchmarks/quality/stylometry.py`](https://github.com/writerslogic/bluepencil/blob/main/benchmarks/quality/stylometry.py) builds books of twelve passages from one of the novels above. In half of them, one passage comes from a novel by another author. A good comparison ranks that passage furthest and marks it as standing out, and marks nothing in a book without one.
+
+```sh
+uv run --no-project benchmarks/quality/stylometry.py target/fiction target/release/bluepencil --split confirmation --size 3000
+```
+
+The table gives the results on the eight held-out novels. Before is this command's first version, Burrows's Delta on words alone, which marked nothing; the table applies the same four-deviation rule to its distances. Each passage size ran 56 books with an intruder and 56 without, or 49 of each at 3,000 words, where one novel was too short.
+
+| Words per passage | Ranked first, before | Ranked first, after | Marked, after | Marked without an intruder, after |
+| ---: | ---: | ---: | ---: | ---: |
+| 1,500 | 61% | 70% | 27% | 9% |
+| 3,000 | 69% | 82% | 45% | 2% |
+
+The threshold rule was chosen on the development novels before these results were read. With 3 to 20 passages per book, development books without an intruder were marked in 2% to 7% of cases, and in up to 12% for eight passages of 3,000 words.
+
+On the 16 development novels, the intruder ranked first in 66% and 85% of books, and was marked in 23% and 40%. A mark appeared in 4% and 6% of books without an intruder. Some of those marks are real changes of voice, such as the letters in an epistolary novel.
+
+Several changes did not help, and were left out:
+
+- Standardizing each part against only the others.
+- Comparing only words found in at least half the parts.
+- Dropping personal pronouns.
+- Dropping quoted words cut the share ranked first by about half, because dialogue carries the author's habits too and its removal shortens the passages.
+
+Other distances were tried on the same 100 words in a prototype on the development novels, with each one's mark set to 5% of books without an intruder. Burrows's, Eder's, and Argamon's quadratic Delta did as well as Cosine Delta, within a few points; Kilgarriff's chi-squared, Kullback-Leibler, and Jensen-Shannon divergence did worse. Labbé's intertextual distance and compression distance (LZMA) ranked the intruder first more often, 87% and 97% of books at 3,000 words against 77%, but they compare every word, so they also see that another novel has other names and subjects. With all but the 300 most common words hidden, their lead fell under three points, and compression distance marked 13% of intruders against Cosine Delta's 52%. A chapter set in another place is not a change of style, so neither was added.
+
+### Human and AI-written stories
+
+[`benchmarks/quality/style_reference.py`](https://github.com/writerslogic/bluepencil/blob/main/benchmarks/quality/style_reference.py) draws the areas of the `stylometry --chart` and browser chart from the WritingPrompts part of the [Ghostbuster data](https://github.com/vivek3141/ghostbuster-data) (Verma et al., 2024, CC BY 3.0), pinned to one commit. Stories are split by prompt: 634 human and 633 ChatGPT stories to choose the measures and draw the areas, and 277 human and 273 ChatGPT stories held out. The 295 Claude stories were never used to choose or draw anything.
+
+```sh
+uv run --no-project --with numpy --with scipy python -I benchmarks/quality/style_reference.py target/release/bluepencil target/ghostbuster --novels target/fiction --write
+```
+
+The novel figures come from the binary's own `stylometry --chart` passages. After the chart measures change, run the command, rebuild, and run it again: the first run writes the areas without novel figures, and the reference test fails until the second fills them in.
+
+Of 27 measures that do not depend on markup or typography, the pair with the best five-fold cross-validated AUC on the fitted stories was the share of words over six letters with the variation in sentence length (0.99). Paragraph and typography measures were left out because the human stories are plain text from a forum. The chart offers that pair first, and every pair of six readable measures, each with areas of its own drawn from the fitted stories alone. The grids are 32 by 32; on the held-out stories they score within 0.004 of the densities they sample.
+
+Each row gives held-out AUC against human stories for ChatGPT and for Claude, never fitted, and the share of the chart's 5,295 passages of about 500 words from the 24 published novels above that land nearer the ChatGPT stories, with the highest share in any one novel.
+
+| Pair | ChatGPT | Claude | Novels nearer ChatGPT | Most in one novel |
+| --- | ---: | ---: | ---: | ---: |
+| Long words, sentence variation (default) | 0.988 | 0.836 | 4.9% | 21.6% |
+| Long words, words per sentence | 0.970 | 0.751 | 4.8% | 18.0% |
+| Long words, contractions | 0.972 | 0.811 | 28.6% | 81.8% |
+| Long words, commas | 0.980 | 0.697 | 16.4% | 52.2% |
+| Long words, MTLD | 0.974 | 0.773 | 14.4% | 47.3% |
+| Sentence variation, words per sentence | 0.976 | 0.739 | 1.4% | 9.2% |
+| Sentence variation, contractions | 0.971 | 0.814 | 12.2% | 36.9% |
+| Sentence variation, commas | 0.980 | 0.705 | 8.2% | 24.6% |
+| Sentence variation, MTLD | 0.973 | 0.793 | 5.7% | 18.7% |
+| Words per sentence, contractions | 0.936 | 0.695 | 34.6% | 70.8% |
+| Words per sentence, commas | 0.937 | 0.507 | 31.2% | 55.4% |
+| Words per sentence, MTLD | 0.905 | 0.611 | 30.3% | 46.2% |
+| Contractions, commas | 0.963 | 0.697 | 63.5% | 97.6% |
+| Contractions, MTLD | 0.946 | 0.828 | 63.0% | 99.6% |
+| Commas, MTLD | 0.905 | 0.559 | 42.9% | 73.9% |
+
+On the default pair, none of the passages land nearer the ChatGPT stories in seven of the novels, but 21.6% do in *Frankenstein*, 15.4% in *The Time Machine*, 15.3% in *The Age of Innocence*, and 12.6% in *Middlemarch*, all written long before any language model. Pairs with contractions, commas, or words per sentence separate forum writing from formal prose more than people from ChatGPT: much published fiction lands in the ChatGPT area, and the playground warns beside any pair where 15% or more of the novels' passages do. The stories are short, and from one site and one year of models. The chart describes how a passage reads against these two groups, not who wrote it.
+
+## Chart values
+
+`profile` adds three measures that need data of their own.
+
+**Adjectives and adverbs.** [`build_modifier_lexicon.py`](https://github.com/writerslogic/bluepencil/blob/main/benchmarks/quality/build_modifier_lexicon.py) lists the words the English Web Treebank training split tags ADJ or ADV more often than anything else. Words it never saw fall back to the `-ly` adverb rule and to six adjective endings (*-ous*, *-ful*, *-less*, *-able*, *-ible*, *-ical*), each an adjective in at least 85% of the rare training words that carry it; *-ive* (80%) and *-ish* (45%) were left out because they cost precision. On the held-out splits, against the treebank's own tags:
+
+| Split | Precision | Recall | Density found | Density in the treebank |
+| --- | ---: | ---: | ---: | ---: |
+| Development | 0.922 | 0.816 | 12.9% | 14.6% |
+| Test | 0.925 | 0.843 | 13.0% | 14.2% |
+
+The endings raised recall on both splits (from 0.812 and 0.839) without lowering precision. The density runs about 1.5 points low, mostly from words such as *there*, *as*, and *out*, which are adverbs only in some uses. The treebank is web text, not fiction, so these figures are a guide.
+
+**Valence.** `analysis::valence` ports VADER (Hutto and Gilbert 2014): its lexicon and its rules for boosters, negation, "but", capitals, and punctuation. [`valence_check.py`](https://github.com/writerslogic/bluepencil/blob/main/benchmarks/quality/valence_check.py) compares it with the reference vaderSentiment 3.3.2 on 38,499 sentences from six of the novels: 98.8% of scores agree to three decimals, the correlation is 0.997, and 99.4% fall in the same class (positive, neutral, or negative at ±0.05). The rest differ because the port strips punctuation from words of two letters or fewer, so that "No," reads as *no*. VADER was built for social media posts; it reads words, not irony or context.
+
+**Ranges.** [`profile_ranges.py`](https://github.com/writerslogic/bluepencil/blob/main/benchmarks/quality/profile_ranges.py) gives the 5th and 95th percentiles of each value over 131,392 sentences of five or more words and 32,085 paragraphs of twenty or more in the 24 published novels. `ProfileValues::normalized` maps those ranges onto 0 to 1.
+
 ## Browser observations
 
 The [browser writing desk](browser.md) analyzes documents up to 16 MiB and retrieves findings near the visible text. Its display limit applies to a buffered view, rather than the manuscript's beginning. Its contextual filters suppress conversational perception words, sensory descriptions such as “smelled of rain,” and narration patterns caused by dialogue. Tense and person observations require a strong manuscript-wide baseline. These choices have regression coverage in `crates/bluepencil-web/src/manuscript/tests.rs`; they do not establish precision on real manuscripts.
@@ -25,6 +133,8 @@ A credible estimate of writer-facing precision will need a larger, consented set
 ## Finite agreement
 
 The current engine ranks competing subject and word-role readings against leaving the text unchanged. At the frozen threshold of 6, the shipping regression run recovered 148 of 543 annotated edits in Write & Improve documents, compared with 133 for the original rules. Syntax-verified harms on separate GUM controls fell from 13 to 6. The reports and runnable protocols cover all confirmation rounds, confidence thresholds, model ablations and edit replay. [Minimal repair study](../../benchmarks/quality/minimal_repair/README.md)
+
+A later pass withholds corrections in literary syntax: nouns that share a spelling with a verb ("cast a glance"), unreal conditionals, coordinated subjects, and archaic forms. It was developed on novels and checked against the learner sets below, which had been used before, so these scores are retrospective. On BLiMP confirmation, detections fell from 2,942 to 2,913 of 5,400 at 97.6% precision. FCE kept all 19 exact repairs with 32 proposals instead of 34. CoNLL-2014 kept 20 exact repairs with annotator 0 and went from 22 to 20 with annotator 1, with 38 proposals instead of 44.
 
 ### Prior agreement experiments
 

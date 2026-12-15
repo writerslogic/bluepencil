@@ -43,3 +43,78 @@ fn count_reads_native_writing_files_through_cli() {
     let result: serde_json::Value = serde_json::from_slice(&globbed.stdout).unwrap();
     assert_eq!(result["total"]["words"], 12);
 }
+
+fn archive(path: &std::path::Path, entries: &[(&str, &str)]) {
+    let mut zip = ZipWriter::new(std::fs::File::create(path).unwrap());
+    for (name, body) in entries {
+        zip.start_file(*name, SimpleFileOptions::default()).unwrap();
+        zip.write_all(body.as_bytes()).unwrap();
+    }
+    zip.finish().unwrap();
+}
+
+fn json(dir: &std::path::Path, args: &[&str]) -> serde_json::Value {
+    let output = Command::new(env!("CARGO_BIN_EXE_bluepencil")).current_dir(dir).arg("--json").args(args).output();
+    let output = output.unwrap();
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    serde_json::from_slice(&output.stdout).unwrap()
+}
+
+#[test]
+fn epub_follows_the_spine_and_skips_the_contents_page() {
+    let dir = tempfile::tempdir().unwrap();
+    let page = |title: &str, text: &str| {
+        format!(
+            "<?xml version=\"1.0\"?><html><head><title>x</title></head><body><h1>{title}</h1><p>{text}</p></body></html>"
+        )
+    };
+    archive(
+        &dir.path().join("book.epub"),
+        &[
+            ("OEBPS/b.xhtml", &page("Two", "It rained.")),
+            ("OEBPS/a%20b.xhtml", "unused"),
+            ("OEBPS/a b.xhtml", &page("One", "She didn&#8217;t walk home.")),
+            ("OEBPS/nav.xhtml", &page("Contents", "One Two")),
+            (
+                "META-INF/container.xml",
+                r#"<container><rootfiles><rootfile full-path="OEBPS/book.opf"/></rootfiles></container>"#,
+            ),
+            (
+                "OEBPS/book.opf",
+                r#"<package><manifest>
+                <item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>
+                <item id="two" href="b.xhtml" media-type="application/xhtml+xml"/>
+                <item id="one" href="a%20b.xhtml" media-type="application/xhtml+xml"/>
+                <item id="css" href="s.css" media-type="text/css"/>
+                </manifest><spine><itemref idref="nav"/><itemref idref="one"/><itemref idref="two"/><itemref idref="one"/></spine></package>"#,
+            ),
+        ],
+    );
+    let outline = json(dir.path(), &["outline", "book.epub"]).to_string();
+    assert!(outline.find("One").unwrap() < outline.find("Two").unwrap() && !outline.contains("Contents"), "{outline}");
+    assert_eq!(json(dir.path(), &["count", "book.epub"])["total"]["words"], 6);
+}
+
+#[test]
+fn odt_and_rtf_keep_headings_and_literal_punctuation() {
+    let dir = tempfile::tempdir().unwrap();
+    archive(
+        &dir.path().join("draft.odt"),
+        &[(
+            "content.xml",
+            r##"<office:document-content><office:body><office:text><text:tracked-changes><text:p>Cut words.</text:p></text:tracked-changes>
+            <text:h text:outline-level="1">One</text:h><text:p>She<text:s text:c="2"/>walked &amp; *sang*<text:note><text:note-body><text:p>A note.</text:p></text:note-body></text:note>.</text:p>
+            <text:p># not a heading</text:p></office:text></office:body></office:document-content>"##,
+        )],
+    );
+    std::fs::write(
+        dir.path().join("draft.rtf"),
+        r"{\rtf1\ansi\pard\outlinelevel0 One\par\pard She walked & *sang*{\footnote A note.}.\par # not a heading\par}",
+    )
+    .unwrap();
+    for file in ["draft.odt", "draft.rtf"] {
+        let counts = json(dir.path(), &["count", file]);
+        assert_eq!((&counts["total"]["words"], &counts["total"]["paragraphs"]), (&6.into(), &2.into()), "{file}");
+        assert!(json(dir.path(), &["outline", file]).to_string().contains("One"));
+    }
+}

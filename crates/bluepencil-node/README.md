@@ -11,9 +11,9 @@ CommonJS `require('bluepencil-node')` and TypeScript use the same API. `index.d.
 
 Build using `npm ci && npm run build`; tests must load an addon successfully. Releases test the packed artifact on all supported targets before publishing it.
 
-MIT OR Apache-2.0.
+Apache-2.0.
 
-The bundled English agreement data is available under CC BY-SA 4.0. [Data attribution and generator](https://github.com/writerslogic/bluepencil/blob/main/data/agreement-lexicon.md)
+Bundled agreement and word-frequency data are available under CC BY-SA 4.0, and syllable counts come from the CMU Pronouncing Dictionary. `THIRD-PARTY.txt` holds the notices.
 
 For editors, use the retained worker session:
 

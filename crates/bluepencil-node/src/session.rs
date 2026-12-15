@@ -41,10 +41,9 @@ impl NativeAnalysisSession {
 
     #[napi]
     pub fn replace(&mut self, start: f64, end: f64, replacement: String) -> napi::Result<Value> {
-        let delta = self
-            .engine
-            .replace(self.engine.revision(), Span::new(index(start)?, index(end)?), &replacement)
-            .map_err(error)?;
+        // The engine rejects a reversed range; `Span::new` would panic on one in debug builds.
+        let span = Span { start: index(start)?, end: index(end)? };
+        let delta = self.engine.replace(self.engine.revision(), span, &replacement).map_err(error)?;
         serde_json::to_value(delta).map_err(error)
     }
 

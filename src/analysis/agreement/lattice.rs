@@ -1,8 +1,8 @@
 use super::{
-    ADJECTIVE, ADVERB, Decision, FINITE, MAX_GAP, PARTICIPLE, PAST, PLURAL, Person, SINGULAR, THIRD_VERB, USUALLY_NOUN,
-    Verb, auxiliary, collective, competing_nominal, determiner, entry, existential, existential_tail, left_boundary,
-    lexical_slot, lower, mandative, nominal, noun_phrase, past_context, preposition, preserve_form, pronoun,
-    relativizer, tags, verb_requires_base,
+    ADJECTIVE, ADVERB, Decision, FINITE, MAX_GAP, PARTICIPLE, PAST, PLURAL, PROPER, Person, SINGULAR, THIRD_VERB,
+    USUALLY_NOUN, Verb, auxiliary, collective, competing_nominal, determiner, entry, existential, existential_tail,
+    left_boundary, lexical_slot, lower, mandative, nominal, noun_phrase, past_context, preposition, preserve_form,
+    pronoun, relativizer, tags, verb_requires_base,
 };
 use crate::{Document, Paragraph, Sentence, Span, Word};
 use serde::{Deserialize, Serialize};
@@ -314,7 +314,22 @@ impl<'a> Site<'a> {
         }
 
         let nominal_target = self.flags & (SINGULAR | PLURAL) != 0;
+        if matches!(self.verb, Verb::Lexical(_)) && at != 0 && self.not_a_verb(doc) {
+            lattice.keep(Role::Unresolved, 24);
+        }
+        if at != 0 && (self.noun_in_phrase(doc, words) || self.literary_form(doc, words)) {
+            lattice.keep(Role::Unresolved, 26);
+        }
         if let Some(start) = start {
+            if matches!(self.verb, Verb::Lexical(_)) && elided_modal(&words[start..at]) {
+                lattice.keep(Role::BareComplement, 22);
+            }
+            if start != 0 && boundary_hides_subject(doc, words, start) {
+                lattice.keep(Role::Unresolved, 22);
+            }
+            if coordinated_names(doc, prefix) {
+                lattice.keep(Role::Unresolved, 22);
+            }
             let question = inverted(doc, self.sentence, start, at, self.verb);
             if nominal_target && competing_nominal(doc, words, start, at) {
                 lattice.keep(Role::Noun, 26);
@@ -401,6 +416,9 @@ impl<'a> Site<'a> {
             if nominal && tags(lower(word)) == 0 {
                 lattice.keep(AgreementRole::Unresolved, 20);
             }
+            if self.completes_phrase(doc, words, index) {
+                lattice.keep(AgreementRole::Noun, 22);
+            }
             if nominal && self.flags & (SINGULAR | PLURAL | ADJECTIVE | ADVERB) != 0 {
                 let noun = self.flags & (SINGULAR | PLURAL) != 0;
                 let modifier = self.flags & (ADJECTIVE | ADVERB) != 0;
@@ -464,6 +482,130 @@ impl<'a> Site<'a> {
             }
         };
         self.add_finite(lattice, word.span, relation, person, number, support);
+    }
+
+    /// Words whose other roles the lexicon misses, and capitalized titles ("Miss Austen").
+    fn not_a_verb(&self, doc: &Document) -> bool {
+        matches!(lower(self.target), "till" | "further" | "absent" | "wet")
+            || super::title_case(doc.text(self.target.span))
+                && !doc.text(self.target.span).chars().all(char::is_uppercase)
+    }
+
+    /// A noun that shares its spelling with a verb, after the article, possessive or quantity its
+    /// phrase began with: "cast a glance", "a brief standing sleep", "taking little notice".
+    fn noun_in_phrase(&self, doc: &Document, words: &[Word]) -> bool {
+        if !matches!(self.verb, Verb::Lexical(_)) {
+            return false;
+        }
+        let known_noun = self.flags & (SINGULAR | PLURAL) != 0;
+        for (distance, word) in words[..self.at].iter().rev().take(4).enumerate() {
+            let raw = lower(word);
+            let next = &words[self.at - distance];
+            // Stacked adjectives may be set off by commas: "a low, long laugh".
+            if gap(doc, word, next)
+                .is_none_or(|gap| !gap.chars().all(|c| c.is_whitespace() || c == ',' && distance > 0))
+            {
+                return false;
+            }
+            if distance > 0 && matches!(raw, "this" | "that" | "some" | "another") {
+                return true;
+            }
+            if matches!(
+                raw,
+                "a" | "an" | "the" | "my" | "his" | "her" | "its" | "our" | "your" | "their" | "little" | "such"
+            ) {
+                return true;
+            }
+            let modifier = tags(raw) & (ADJECTIVE | PARTICIPLE) != 0
+                || raw.contains('-')
+                || raw == "one"
+                || tags(raw) == 0 && (raw.ends_with("ing") || raw.ends_with("less"));
+            let noun = tags(raw) & (SINGULAR | PLURAL) != 0;
+            // An unlisted word is taken for an adjective only beside the target.
+            if !(modifier && (!noun || distance == 0))
+                && !(known_noun && distance == 0 && tags(raw) == 0 && super::pronoun(raw).is_none())
+            {
+                return false;
+            }
+        }
+        false
+    }
+
+    /// Older and literary forms that agree by rules of their own.
+    fn literary_form(&self, doc: &Document, words: &[Word]) -> bool {
+        let target = lower(self.target);
+        let before = &words[..self.at];
+        let back = |distance: usize| before.len().checked_sub(distance).map_or("", |at| lower(&before[at]));
+        let previous = back(1);
+        let initial = doc.text(before[before.len() - 1].span);
+        if matches!(previous, "ye" | "thou" | "thee")
+            || initial.len() == 1 && initial != "I" && super::title_case(initial)
+        {
+            return true;
+        }
+        if matches!(self.verb, Verb::Lexical(_)) {
+            return target == "even"
+                || target == "like" && matches!(previous, "something" | "anything" | "nothing" | "everything")
+                || target == "believe" && matches!(previous, "make" | "makes" | "made" | "making")
+                || self.flags & THIRD_VERB == 0 && matches!(previous, "god" | "lord" | "heaven" | "heavens");
+        }
+        if !matches!(target, "were" | "are" | "have" | "do") {
+            return false;
+        }
+        let noun = |word: &str| tags(word) & (SINGULAR | PLURAL | PROPER) != 0 || tags(word) == 0;
+        let joined = |words: &[Word]| words.iter().any(|w| lower(w) == "and");
+        match previous {
+            // "They asked who were there"; "a certainty and a neatness that were a pleasure".
+            "who" | "which" | "that" => {
+                !noun(back(2)) && previous == "who" || joined(&before[before.len().saturating_sub(8)..])
+            }
+            "as" => target == "were",
+            "there" => {
+                let rest = &words[self.at + 1..];
+                let list = &rest[..rest.len().min(12)];
+                joined(list)
+                    || list.windows(2).take(5).any(|pair| gap(doc, &pair[0], &pair[1]).is_some_and(|g| g.contains(',')))
+            }
+            _ => {
+                let unreal = target == "were"
+                    && before
+                        .iter()
+                        .any(|w| matches!(lower(w), "unless" | "lest" | "though" | "if" | "would" | "whether"));
+                let people = back(2) == "the" && tags(previous) & (ADJECTIVE | PARTICIPLE) != 0
+                    || back(2) == "the" && matches!(previous, "living" | "dead" | "poor" | "rich" | "wounded");
+                let pair = noun(previous)
+                    && (back(2) == "and" && noun(back(3))
+                        || determiner(back(2)) != 0 && back(3) == "and" && noun(back(4)));
+                unreal || people || pair
+            }
+        }
+    }
+
+    /// The target may finish the noun phrase its supposed subject began: "a pink flush upon".
+    fn completes_phrase(&self, doc: &Document, words: &[Word], head: usize) -> bool {
+        if self.at == 0 || unambiguous_object(doc, words, self.at) {
+            return false;
+        }
+        // An unattested verb form ("array") is as likely to be a noun here.
+        let nominal = self.flags & (SINGULAR | PLURAL) != 0 || self.flags & (super::FINITE | THIRD_VERB) == 0;
+        let previous = lower(&words[self.at - 1]);
+        if nominal
+            && self.at > 1
+            && determiner(lower(&words[self.at - 2])) != 0
+            && (tags(previous) & ADJECTIVE != 0 || previous.contains('-'))
+        {
+            return true;
+        }
+        if head + 1 != self.at {
+            return false;
+        }
+        let subject = previous;
+        if words.get(self.at + 1).is_some_and(|next| lower(next) == "of")
+            && (determiner(subject) != 0 || subject.ends_with("ing"))
+        {
+            return true;
+        }
+        nominal && subject == "one"
     }
 
     fn add_finite(
@@ -730,7 +872,39 @@ fn for_subjects(doc: &Document, mut prefix: &[Word], mut add: impl FnMut(super::
     }
 }
 
+/// A modal before a conjunction can govern the next clause too: "nothing could console and nothing appease her".
+fn elided_modal(prefix: &[Word]) -> bool {
+    prefix
+        .iter()
+        .rposition(|w| matches!(lower(w), "and" | "or" | "nor" | "but"))
+        .is_some_and(|i| prefix[..i].iter().any(|w| verb_requires_base(lower(w))))
+}
+
+/// "Mr. Bingley's heart" and "their ways, their conduct" hide the real subject left of the boundary.
+fn boundary_hides_subject(doc: &Document, words: &[Word], start: usize) -> bool {
+    let before = gap(doc, &words[start - 1], &words[start]);
+    if before == Some(".") {
+        return true;
+    }
+    if before != Some(",") || determiner(lower(&words[start])) == 0 {
+        return false;
+    }
+    let left = left_boundary(&doc.prose, words, start - 1).unwrap_or(start - 1);
+    let item = &words[left..start];
+    determiner(lower(&item[0])) != 0
+        && (noun_phrase(doc, item, false).is_some() || extended_subject(doc, item).is_some())
+}
+
+fn coordinated_names(doc: &Document, prefix: &[Word]) -> bool {
+    let titled = |word: &Word| super::title_case(doc.text(word.span)) && pronoun(lower(word)).is_none();
+    matches!(prefix, [.., first, and, second] if lower(and) == "and" && titled(first) && titled(second))
+}
+
 fn participial_subject(doc: &Document, words: &[Word]) -> Option<super::Subject> {
+    // "I sat on the front" is a clause; a pronoun takes no reduced relative.
+    if words.first().is_some_and(|w| pronoun(lower(w)).is_some()) {
+        return None;
+    }
     for (i, suffix) in words.windows(2).enumerate().skip(1) {
         let object = &words[i + 2..];
         if adjunct_preposition(lower(&suffix[1]))
@@ -744,6 +918,10 @@ fn participial_subject(doc: &Document, words: &[Word]) -> Option<super::Subject>
 }
 
 fn trim_adverbs(words: &[Word]) -> &[Word] {
+    // Existential "that there were" has no demonstrative subject to uncover.
+    if matches!(words, [.., that, there] if lower(that) == "that" && lower(there) == "there") {
+        return words;
+    }
     let trimmed = words
         .iter()
         .rev()
@@ -941,7 +1119,7 @@ fn contracted_modal(word: &str) -> bool {
 
 fn object_complement(prefix: &[Word]) -> bool {
     let [left @ .., governor, object] = prefix else { return false };
-    !left.is_empty()
+    (!left.is_empty() || matches!(lower(governor), "let" | "lets" | "make" | "help"))
         && matches!(lower(object), "me" | "him" | "her" | "us" | "them" | "you" | "it")
         && matches!(
             lower(governor),
@@ -1078,7 +1256,9 @@ fn question_mark(doc: &Document, sentence: &Sentence) -> bool {
 }
 
 fn hypothetical(prefix: &[Word]) -> bool {
-    prefix.iter().any(|w| matches!(lower(w), "if" | "wish" | "wishes" | "wished" | "suppose"))
+    prefix
+        .iter()
+        .any(|w| matches!(lower(w), "if" | "whether" | "though" | "lest" | "wish" | "wishes" | "wished" | "suppose"))
 }
 
 fn imperative_object(doc: &Document, words: &[Word], first: usize, at: usize) -> bool {

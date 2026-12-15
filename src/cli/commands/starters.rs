@@ -19,7 +19,10 @@ pub struct StartersOutput {
 pub fn run(ctx: &Context, args: &StartersArgs) -> Result<()> {
     let docs = ctx.documents(&args.input)?;
     let run = args.run.unwrap_or(ctx.config.starters.run).max(2);
-    let results: Vec<_> = docs.iter().map(|d| starters(d, run)).collect();
+    let mut results: Vec<_> = docs.iter().map(|d| starters(d, run)).collect();
+    for (doc, result) in docs.iter().zip(&mut results) {
+        ctx.dismissals.within(doc).strike(&mut result.findings);
+    }
 
     if ctx.json {
         let out: Vec<_> = docs

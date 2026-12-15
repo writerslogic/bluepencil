@@ -16,7 +16,7 @@ pub struct Echo {
     pub distance: usize,
 }
 
-/// Words that are always capitalized except at the start of a sentence (names, places).
+/// Words inside name mentions that are usually capitalized within a sentence (names, places).
 pub fn proper_nouns(doc: &Document) -> HashSet<&str> {
     #[cfg(feature = "graph")]
     {
@@ -29,7 +29,8 @@ pub fn proper_nouns(doc: &Document) -> HashSet<&str> {
     }
 }
 
-/// A content word reappearing within `window` words of its previous use.
+/// A content word reappearing within `window` words of its previous use, or sooner for a word
+/// that is common in English.
 pub fn echoes(
     doc: &Document,
     lex: &Lexicons,
@@ -49,6 +50,15 @@ pub fn echoes(
         })
         .filter_map(|(p, sentence, word)| state.observe(doc, lex, ignore, p, sentence, word))
         .collect()
+}
+
+/// The share of the window over which readers notice a word return: all of it for distinctive
+/// words, less for the commonest ones ("time", "made"), which have to fall close together.
+fn salience(lex: &Lexicons, word: &str) -> f64 {
+    lex.english_frequency.per_million(word).map_or(1.0, |rate| {
+        let zipf = rate.log10() + 3.0;
+        ((6.5 - zipf) / 2.0).clamp(0.2, 1.0)
+    })
 }
 
 struct Occurrence {
@@ -125,6 +135,7 @@ impl EchoWindow {
             || (opening == Opening::Parallel && previous.opening == Opening::Parallel)
             || (opening == Opening::Quoted && previous.opening == Opening::Quoted && distance <= 8)
             || (distance == 1 && intentional_pause(doc, previous.span, word.span))
+            || distance as f64 > self.window as f64 * salience(lex, &word.lower)
         {
             return None;
         }

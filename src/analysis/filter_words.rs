@@ -1,76 +1,101 @@
-use super::{Finding, phrase_findings};
-use crate::document::Document;
+use super::Finding;
+use crate::document::{Document, Sentence};
 use crate::lexicon::Lexicons;
 
 pub fn find(doc: &Document, lex: &Lexicons) -> Vec<Finding> {
-    phrase_findings(doc, &lex.filter, "filter")
+    super::style::find(doc, lex, &[crate::Diagnostic::Filter])
 }
 
-/// Filter-word observations for revision, excluding dialogue and sensory descriptions.
-pub fn find_contextual(doc: &Document, lex: &Lexicons) -> Vec<Finding> {
-    let mut findings = find(doc, lex);
-    findings.retain(|finding| !doc.in_dialogue(finding.span) && !sensory_description(doc, finding));
-    findings
+/// Whether a filter word is a noun here ("the smell", "a quick look") or attributes a
+/// quotation ("“Quite so,” observed Holmes") rather than filtering the scene.
+pub(crate) fn other_use(prose: &str, sentence: &Sentence, i: usize, lex: &Lexicons) -> bool {
+    noun(sentence, i) || attributes(prose, sentence, i, lex) || describes(prose, sentence, i)
 }
 
-fn sensory_description(doc: &Document, finding: &Finding) -> bool {
-    if !matches!(finding.message.as_str(), "smell" | "smells" | "smelled" | "smelt" | "taste" | "tastes" | "tasted") {
+/// Emphasis marks and a space. A blanked code span between two words leaves a longer gap.
+const LONGEST_GAP: usize = 4;
+
+/// "The hall smelled of wool" describes the hall, not someone smelling it.
+fn describes(prose: &str, sentence: &Sentence, i: usize) -> bool {
+    let word = &sentence.words[i];
+    matches!(word.lower.as_str(), "smell" | "smells" | "smelled" | "smelt" | "taste" | "tastes" | "tasted")
+        && sentence.words.get(i + 1).is_some_and(|next| {
+            matches!(next.lower.as_str(), "of" | "like")
+                && next.span.start - word.span.end <= LONGEST_GAP
+                && prose[word.span.end..next.span.start].chars().all(|c| c.is_whitespace() || matches!(c, '*' | '_'))
+        })
+}
+
+fn noun(sentence: &Sentence, i: usize) -> bool {
+    let words = &sentence.words;
+    let word = words[i].lower.as_str();
+    // "this felt wrong", "the dog that smelled" keep their verbs.
+    let past = word.ends_with("ed") || matches!(word, "felt" | "heard" | "knew" | "saw");
+    let determiner = |at: usize| match words[at].lower.as_str() {
+        "a" | "an" | "the" | "my" | "his" | "her" | "its" | "their" | "our" | "your" | "no" | "some" | "any" => true,
+        "this" | "that" => !past,
+        other => !past && !word.ends_with("ing") && other.ends_with("'s"),
+    };
+    i > 0 && determiner(i - 1)
+        || i > 1 && !past && super::agreement::is_adjective(&words[i - 1].lower) && determiner(i - 2)
+}
+
+fn attributes(prose: &str, sentence: &Sentence, i: usize, lex: &Lexicons) -> bool {
+    let words = &sentence.words;
+    if lex.tags.speech_at(prose, sentence, i).is_none() && lex.tags.thought.match_at(prose, sentence, i).is_none() {
         return false;
     }
-
-    let end = finding.span.end;
-    let next = doc
-        .paragraphs
-        .get(doc.paragraphs.partition_point(|p| p.span.end < end))
-        .and_then(|p| p.sentences.get(p.sentences.partition_point(|s| s.span.end < end)))
-        .and_then(|s| s.words.get(s.words.partition_point(|w| w.span.start < end)));
-
-    next.is_some_and(|word| {
-        let gap = end..word.span.start;
-        matches!(word.lower.as_str(), "of" | "like")
-            && doc.prose[gap.clone()].chars().all(char::is_whitespace)
-            && doc.source[gap].chars().all(|c| c.is_whitespace() || matches!(c, '*' | '_'))
-    })
+    let after = prose[words[i].span.end..].trim_start_matches([',', ':']).trim_start();
+    after.starts_with(['"', '“'])
+        || (i.saturating_sub(2)..=i).any(|at| prose[..words[at].span.start].trim_end().ends_with(['"', '”']))
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{find, find_contextual};
-    use crate::{Document, Format, Lexicons};
+    use super::*;
 
-    #[test]
-    fn flags_the_british_spelling_the_same_as_the_american_one() {
-        let lex = Lexicons::default();
-        let doc = Document::parse(
-            "test.md".to_string(),
-            "She began to realize the truth. She began to realise the truth.".to_string(),
-            Format::Markdown,
-        );
-        let findings = find(&doc, &lex);
-        assert!(findings.iter().any(|f| f.message == "realize"));
-        assert!(findings.iter().any(|f| f.message == "realise"));
+    fn found(text: &str, lex: &Lexicons) -> Vec<String> {
+        let doc = Document::parse("t", text.to_owned(), crate::Format::Plain);
+        find(&doc, lex).into_iter().map(|f| f.message).collect()
     }
 
     #[test]
-    fn contextual_findings_distinguish_description_and_dialogue_from_narrated_perception() {
+    fn perception_is_kept_apart_from_sensory_description() {
+        let lex = Lexicons::default();
+        let found = |text: &str| {
+            let doc = Document::parse("test.md", text.to_owned(), crate::Format::Markdown);
+            find(&doc, &lex).iter().map(|finding| doc.text(finding.span).to_owned()).collect::<Vec<_>>()
+        };
         let text = "The lobby **smelled** of wool. The soup tasted **LIKE** smoke.\n\n\
                     “I think I know,” she said.\n\nShe noticed the open door. She smelled smoke. She tasted `smoke` of course.";
-        let doc = Document::parse("test.md", text, Format::Markdown);
-        let lex = Lexicons::default();
-        let findings = find_contextual(&doc, &lex);
-        let retained: Vec<_> = findings.iter().map(|finding| doc.text(finding.span)).collect();
-        assert_eq!(retained, ["noticed", "smelled", "tasted"]);
-        assert_eq!(find(&doc, &lex).len(), 7);
+        assert_eq!(found(text), ["noticed", "smelled", "tasted"]);
+        let text = "She smelled, like, smoke. She tasted. Of course it was bitter.\n\n\
+                    She smelled\n\nlike nothing before. She tasted “like” as a word.";
+        assert_eq!(found(text), ["smelled", "tasted", "smelled", "tasted"]);
+        assert_eq!(
+            found("She began to realise the truth. She began to realize it."),
+            ["began to", "realise", "began to", "realize"]
+        );
     }
 
     #[test]
-    fn contextual_findings_keep_perception_separated_from_of_or_like() {
-        let text = "She smelled, like, smoke. She tasted. Of course it was bitter.\n\n\
-                    She smelled\n\nlike nothing before. She tasted “like” as a word.";
-        let doc = Document::parse("test.txt", text, Format::Plain);
-        let lex = Lexicons::default();
-        let findings = find_contextual(&doc, &lex);
-        let retained: Vec<_> = findings.iter().map(|finding| doc.text(finding.span)).collect();
-        assert_eq!(retained, ["smelled", "tasted", "smelled", "tasted"]);
+    fn nouns_speech_and_attributions_are_not_filters() {
+        let mut lex = Lexicons::default();
+        for text in [
+            "The smell was strong.",
+            "He took a quick look and checked her watch.",
+            "That thought was his hearing at work.",
+            "“I think you saw it,” he said.",
+            "“Quite so,” observed Holmes.",
+        ] {
+            assert!(found(text, &lex).is_empty(), "{text}: {:?}", found(text, &lex));
+        }
+        assert_eq!(found("She saw the door open.", &lex), ["saw"]);
+        assert_eq!(found("The old man looked up. This felt wrong.", &lex), ["looked", "felt"]);
+        assert_eq!(found("She could see the sea.", &lex), ["could see"]);
+        lex.filter.in_quotes = true;
+        assert_eq!(found("“I think so,” he said.", &lex), ["think"]);
+        lex.filter.enable(crate::lexicon::FilterKind::Sensory, false);
+        assert_eq!(found("She saw it and realized why.", &lex), ["realized"]);
     }
 }

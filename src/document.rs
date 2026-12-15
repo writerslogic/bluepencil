@@ -12,10 +12,13 @@ use crate::{parse, text};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
+#[non_exhaustive]
 pub enum Format {
     Plain,
     Markdown,
     Fountain,
+    Html,
+    Latex,
 }
 
 impl Format {
@@ -23,6 +26,8 @@ impl Format {
         match path.extension().and_then(|e| e.to_str()).unwrap_or_default().to_ascii_lowercase().as_str() {
             "md" | "markdown" | "mdown" | "mkd" | "mdx" => Self::Markdown,
             "fountain" | "spmd" => Self::Fountain,
+            "html" | "htm" | "xhtml" => Self::Html,
+            "tex" | "latex" | "ltx" => Self::Latex,
             _ => Self::Plain,
         }
     }
@@ -93,6 +98,9 @@ impl Paragraph {
             let mut metrics =
                 ParagraphMetrics { words: self.word_count(), sentences: self.sentences.len(), ..Default::default() };
             for c in self.span.slice(prose).chars() {
+                if text::normalize::PADS.contains(&c) {
+                    continue;
+                }
                 metrics.characters += 1;
                 metrics.characters_no_spaces += usize::from(!c.is_whitespace());
             }
@@ -190,6 +198,11 @@ pub struct Document {
     /// Why Narrative Graph extraction was refused for the current prose, such as text over its size limit.
     #[cfg(feature = "graph")]
     pub graph_error: Option<String>,
+    /// Speakers of `dialogue` when the text was read in parts and no single graph covers it.
+    #[cfg(feature = "graph")]
+    pub(crate) part_speakers: Vec<(Span, Option<String>)>,
+    #[cfg(feature = "graph")]
+    read_in_parts: bool,
 }
 
 impl Document {
@@ -241,6 +254,10 @@ impl Document {
             #[cfg(feature = "graph")]
             graph_error: None,
             #[cfg(feature = "graph")]
+            part_speakers: Vec::new(),
+            #[cfg(feature = "graph")]
+            read_in_parts: false,
+            #[cfg(feature = "graph")]
             names: Default::default(),
         };
         let protected = if format == Format::Fountain { &doc.dialogue } else { &parsed.block_quotes };
@@ -282,7 +299,7 @@ impl Document {
         }
         self.lines.replace(&self.source, span, replacement);
         self.source.replace_range(span.start..span.end, replacement);
-        // Fences, comments and Fountain cues carry nonlocal state: reparse the mask, then reuse paragraphs only on exact byte equality.
+        // Fences, comments and Fountain cues carry nonlocal state, so the mask is reparsed in full.
         let parsed = parse::parse(&self.source, self.format);
         self.headings = parsed.headings;
         self.heading_bytes = self.headings.iter().map(|heading| heading.title.capacity()).sum();
@@ -293,13 +310,15 @@ impl Document {
         let retired_graph =
             if self.prose != parsed.prose || (self.format == Format::Fountain && self.dialogue != dialogue) {
                 self.names.clear();
+                self.part_speakers = Vec::new();
+                self.read_in_parts = false;
                 self.graph_error = None;
                 self.graph.take()
             } else {
                 None
             };
         #[cfg(feature = "graph")]
-        if self.graph.is_none() {
+        if !self.has_evidence() {
             self.dialogue = dialogue;
         }
         #[cfg(not(feature = "graph"))]
@@ -406,6 +425,8 @@ impl Document {
         {
             change.retired_graph = self.graph.take();
             self.graph_error = None;
+            self.part_speakers = Vec::new();
+            self.read_in_parts = false;
             self.names.clear();
         }
         change
@@ -658,6 +679,23 @@ impl Document {
         self.lines.shrink_to_fit();
     }
 
+    #[cfg(feature = "graph")]
+    fn part_speakers_bytes(&self) -> usize {
+        self.part_speakers.capacity() * std::mem::size_of::<(Span, Option<String>)>()
+            + self.part_speakers.iter().filter_map(|(_, speaker)| speaker.as_ref()).map(String::capacity).sum::<usize>()
+    }
+
+    #[cfg(not(feature = "graph"))]
+    fn part_speakers_bytes(&self) -> usize {
+        0
+    }
+
+    /// Whether names and dialogue were read from the current prose, as one graph or in parts.
+    #[cfg(feature = "graph")]
+    pub fn has_evidence(&self) -> bool {
+        self.graph.is_some() || self.read_in_parts
+    }
+
     /// Estimated retained Rust buffers, excluding allocator overhead and upstream evidence.
     pub fn retained_bytes(&self) -> usize {
         self.source.capacity()
@@ -667,11 +705,28 @@ impl Document {
             + self.headings.capacity() * std::mem::size_of::<Heading>()
             + self.heading_bytes
             + self.dialogue.capacity() * std::mem::size_of::<Span>()
+            + self.part_speakers_bytes()
             + self.token_bytes
             + self.paragraph_indices.capacity() * (std::mem::size_of::<(u64, usize)>() + 1)
             + self.vocabulary.capacity()
                 * (std::mem::size_of::<Arc<String>>() + std::mem::size_of::<VocabularyEntry>() + 1)
             + self.vocabulary_bytes
+    }
+
+    /// Name mentions can span articles ("The Times") and capitalized sentence openers ("Know Tom?").
+    /// Only words usually capitalized inside a sentence, or never seen there, remain names.
+    #[cfg(feature = "graph")]
+    fn retain_capitalized(&self, names: &mut std::collections::HashSet<String>) {
+        let mut balance = std::collections::HashMap::<&str, isize>::new();
+        for word in self.sentences().flat_map(|s| s.words.iter().skip(1)) {
+            if names.contains(word.lower.as_str()) {
+                let capitalized = self.prose[word.span.start..].starts_with(char::is_uppercase);
+                *balance.entry(word.lower.as_str()).or_default() += if capitalized { 1 } else { -1 };
+            }
+        }
+        names.retain(|name| {
+            !matches!(name.split(['\'', '’']).next(), Some("i")) && balance.get(name.as_str()).is_none_or(|&n| n > 0)
+        });
     }
 
     #[cfg(feature = "graph")]
@@ -691,20 +746,8 @@ impl Document {
             }
         }
         let mut names = std::collections::HashSet::new();
-        for mention in graph.mentions.iter().filter(|m| m.kind == narrative_graph::MentionKind::Name) {
-            let first = self.paragraphs.partition_point(|p| p.span.end <= mention.span[0]);
-            for p in self.paragraphs[first..].iter().take_while(|p| p.span.start < mention.span[1]) {
-                let first = p.sentences.partition_point(|s| s.span.end <= mention.span[0]);
-                for s in p.sentences[first..].iter().take_while(|s| s.span.start < mention.span[1]) {
-                    let first = s.words.partition_point(|w| w.span.start < mention.span[0]);
-                    for word in s.words[first..].iter().take_while(|w| w.span.end <= mention.span[1]) {
-                        if !names.contains(word.lower.as_str()) {
-                            names.insert(word.lower.as_str().to_owned());
-                        }
-                    }
-                }
-            }
-        }
+        self.mentioned_names(&graph, 0, &mut names);
+        self.retain_capitalized(&mut names);
         self.names = names;
         if self.format != Format::Fountain {
             self.dialogue = graph
@@ -718,7 +761,62 @@ impl Document {
         }
         self.graph = Some(graph);
         self.graph_error = None;
+        self.part_speakers = Vec::new();
+        self.read_in_parts = false;
         Ok(())
+    }
+
+    /// Collects the words of every name mentioned in `graph`, which read the prose from `offset` on.
+    #[cfg(feature = "graph")]
+    fn mentioned_names(
+        &self,
+        graph: &narrative_graph::DocumentAnalysis,
+        offset: usize,
+        names: &mut std::collections::HashSet<String>,
+    ) {
+        for mention in graph.mentions.iter().filter(|m| m.kind == narrative_graph::MentionKind::Name) {
+            let [start, end] = mention.span.map(|at| at + offset);
+            let first = self.paragraphs.partition_point(|p| p.span.end <= start);
+            for p in self.paragraphs[first..].iter().take_while(|p| p.span.start < end) {
+                let first = p.sentences.partition_point(|s| s.span.end <= start);
+                for s in p.sentences[first..].iter().take_while(|s| s.span.start < end) {
+                    let first = s.words.partition_point(|w| w.span.start < start);
+                    for word in s.words[first..].iter().take_while(|w| w.span.end <= end) {
+                        if !names.contains(word.lower.as_str()) {
+                            names.insert(word.lower.as_str().to_owned());
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// Takes names and dialogue from a text over Narrative Graph's size limit, read in parts that end
+    /// between sections where possible and between paragraphs otherwise.
+    #[cfg(feature = "graph")]
+    fn read_parts(&mut self, limit: usize) {
+        let mut names = std::collections::HashSet::new();
+        let mut speakers = Vec::new();
+        for part in part_spans(&self.paragraphs, limit) {
+            let Ok(graph) = narrative_graph::analyze_document(part.slice(&self.prose), &Default::default()) else {
+                continue;
+            };
+            self.mentioned_names(&graph, part.start, &mut names);
+            speakers.extend(graph.dialogue.lines.into_iter().flat_map(|line| {
+                let speaker = line.speaker;
+                line.spoken_spans
+                    .into_iter()
+                    .map(move |[a, b]| (Span::new(a + part.start, b + part.start), speaker.clone()))
+            }));
+        }
+        self.retain_capitalized(&mut names);
+        self.names = names;
+        speakers.sort_unstable();
+        if self.format != Format::Fountain {
+            self.dialogue = speakers.iter().map(|(span, _)| *span).collect();
+        }
+        self.part_speakers = speakers;
+        self.read_in_parts = true;
     }
 
     #[cfg(feature = "graph")]
@@ -726,7 +824,12 @@ impl Document {
         if self.graph.is_none() && self.graph_error.is_none() {
             match narrative_graph::analyze_document(&self.prose, &Default::default()) {
                 Ok(graph) => self.set_graph(Arc::new(graph)).expect("upstream spans are valid"),
-                Err(err) => self.graph_error = Some(err.to_string()),
+                Err(err) => {
+                    if let narrative_graph::NarrativeGraphError::TextTooLong { limit, .. } = err {
+                        self.read_parts(limit);
+                    }
+                    self.graph_error = Some(err.to_string());
+                }
             }
         }
     }
@@ -739,6 +842,11 @@ impl Document {
     }
     pub fn word_count(&self) -> usize {
         self.total_words
+    }
+    /// The text to show a reader, at the same offsets as the source: the source itself, or the prose
+    /// where tags and commands would bury it.
+    pub fn readable(&self) -> &str {
+        if matches!(self.format, Format::Html | Format::Latex) { &self.prose } else { &self.source }
     }
     pub fn text(&self, span: Span) -> &str {
         span.slice(&self.source)
@@ -856,4 +964,23 @@ fn markdown_literal(text: &str) -> bool {
                 | b'='
         )
     })
+}
+/// Consecutive spans of at most `limit` bytes; a paragraph longer than that is left out.
+#[cfg(feature = "graph")]
+fn part_spans(paragraphs: &[Paragraph], limit: usize) -> Vec<Span> {
+    let mut parts = Vec::new();
+    let mut first = 0;
+    while first < paragraphs.len() {
+        let start = paragraphs[first].span.start;
+        let end = first + paragraphs[first..].partition_point(|p| p.span.end - start <= limit);
+        if end == first {
+            first += 1;
+            continue;
+        }
+        let section = (first + 1..end).rev().find(|&i| paragraphs[i].section != paragraphs[i - 1].section);
+        let cut = if end == paragraphs.len() { end } else { section.unwrap_or(end) };
+        parts.push(Span::new(start, paragraphs[cut - 1].span.end));
+        first = cut;
+    }
+    parts
 }

@@ -40,7 +40,7 @@ fn browser_size_limit_accepts_the_boundary_and_rejects_one_byte_more() {
     }
     assert!(validate_size(BROWSER_INPUT_BYTES + 1, BROWSER_INPUT_BYTES).is_err());
     assert!(BrowserManuscript::new("🌊", Format::Plain, 3).is_err());
-    assert!(parse_format("html").is_err());
+    assert!(parse_format("docx").is_err());
 }
 
 #[test]
@@ -81,7 +81,7 @@ fn every_finding_remains_accessible_as_the_viewport_moves() {
         .map(|window| {
             let from = window * 100 * line.len();
             let to = ((window + 1) * 100 * line.len()).min(source.len());
-            manuscript.visible(from, to, r#"["hedge"]"#).unwrap()
+            manuscript.visible(from, to, r#"["intensifier"]"#).unwrap()
         })
         .collect();
     assert_eq!(windows.iter().map(|window| window.findings.len()).collect::<Vec<_>>(), [100, 100, 60]);
@@ -98,11 +98,11 @@ fn viewport_counts_and_unicode_locations_refer_to_the_original_source() {
     let source = "# Café 🌊\n\n🌊 She moved very slowly.\n\n# Départ\n\nÉlodie moved very carefully.";
     let manuscript = analyzed(source, Format::Markdown);
     let chapter = source[..source.find("# Départ").unwrap()].encode_utf16().count();
-    let first = manuscript.visible(0, chapter, r#"["hedge"]"#).unwrap();
-    let second = manuscript.visible(chapter, source.encode_utf16().count(), r#"["hedge"]"#).unwrap();
+    let first = manuscript.visible(0, chapter, r#"["intensifier"]"#).unwrap();
+    let second = manuscript.visible(chapter, source.encode_utf16().count(), r#"["intensifier"]"#).unwrap();
     assert_eq!(first.total, 1);
     assert_eq!(second.total, 1);
-    assert_eq!(first.rule_counts["hedge"], 1);
+    assert_eq!(first.rule_counts["intensifier"], 1);
     assert_eq!(first.findings[0].line, 3);
     assert_eq!(first.findings[0].column, 13);
     assert_eq!(second.findings[0].line, 7);
@@ -196,7 +196,7 @@ fn narrative_shifts_require_a_strong_baseline_and_ignore_dialogue() {
 fn long_sentence_excerpts_stay_bounded_and_include_the_finding() {
     let source = format!("{}🌊 very cold.", "stone ".repeat(10_000));
     let manuscript = analyzed(&source, Format::Plain);
-    let review = for_rule(&manuscript, "hedge");
+    let review = for_rule(&manuscript, "intensifier");
     let finding = &review.findings[0];
     assert!(finding.excerpt.chars().count() <= 242);
     assert!(finding.excerpt.contains("very"));
@@ -209,7 +209,7 @@ fn markdown_fences_keep_their_context_across_large_passages() {
         format!("# Sample\n\n```text\n{}\n```\n\nShe moved very slowly.", "She moved very slowly.\n".repeat(6_000));
     let manuscript = analyzed(&source, Format::Markdown);
     assert_eq!(manuscript.counts.words, 4);
-    assert_eq!(for_rule(&manuscript, "hedge").total, 1);
+    assert_eq!(for_rule(&manuscript, "intensifier").total, 1);
 }
 
 #[test]
@@ -217,9 +217,9 @@ fn viewport_queries_include_overlapping_patterns_and_only_enabled_word_findings(
     let source = "She moved very slowly.\n\n".repeat(260);
     let manuscript = analyzed(&source, Format::Plain);
     let from = source.rfind("She").unwrap();
-    let visible = manuscript.visible(from, source.len(), r#"["hedge","repeated-starter"]"#).unwrap();
-    assert_eq!(visible.rule_counts["hedge"], 1);
-    assert_eq!(visible.findings.iter().filter(|finding| finding.rule == "hedge").count(), 1);
+    let visible = manuscript.visible(from, source.len(), r#"["intensifier","repeated-starter"]"#).unwrap();
+    assert_eq!(visible.rule_counts["intensifier"], 1);
+    assert_eq!(visible.findings.iter().filter(|finding| finding.rule == "intensifier").count(), 1);
     assert!(visible.findings.iter().any(|finding| finding.rule == "repeated-starter" && finding.start < from));
     assert!(visible.findings.iter().all(|finding| finding.rule != "adverb"));
     assert!(manuscript.visible(from, source.len(), "[]").unwrap().findings.is_empty());

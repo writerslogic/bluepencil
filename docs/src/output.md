@@ -8,10 +8,10 @@ Every analysis command accepts `--json`. Ranked lists honor `-n/--limit`.
 
 ## Editor's notes with `--explain`
 
-The word-list commands (`tics`, `filter`, `hedges`, `adverbs`, `cliches`, `passive`, `nominal`) and `echoes` accept `--explain`. Each finding is sent to a language model with its surrounding sentence, and comes back with a verdict and a short note:
+The word-list commands (`tics`, `filter`, `hedges`, `adverbs`, `cliches`, `passive`, `nominal`) and `echoes` accept `--explain`. Each finding is sent to a language model with its sentence and the surrounding paragraphs, plus the narration's person and tense and how often each rule fires, and comes back with a verdict and a short note:
 
 ```text
-ch03.md:12:7  hedges  very
+ch03.md:12:7  intensifier  very
     He was very tired by the time the train came.
     → fix: "very tired" is a flat intensifier here; "exhausted" or "asleep on his feet" does the work.
 ```

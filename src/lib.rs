@@ -6,6 +6,7 @@ pub mod engine;
 pub mod lexicon;
 pub mod location;
 pub mod parse;
+pub mod rules;
 pub mod span;
 pub mod stats;
 pub mod text;

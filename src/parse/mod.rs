@@ -2,8 +2,11 @@
 pub mod docx;
 mod fountain;
 mod frontmatter;
+mod html;
+mod latex;
 mod markdown;
 mod plaintext;
+mod splice;
 
 use crate::document::{Format, Heading};
 use crate::span::Span;
@@ -23,6 +26,8 @@ pub fn parse(source: &str, format: Format) -> Parsed {
         Format::Plain => plaintext::parse(source),
         Format::Markdown => markdown::parse(source),
         Format::Fountain => fountain::parse(source),
+        Format::Html => html::parse(source),
+        Format::Latex => latex::parse(source),
     }
 }
 

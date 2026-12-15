@@ -1,7 +1,7 @@
 {
   "name": "bluepencil-node",
   "version": "0.4.0",
-  "license": "MIT OR Apache-2.0",
+  "license": "Apache-2.0",
   "author": "David Condrey",
   "description": "WritersLogic mechanical prose analysis, powered by Rust",
   "repository": {
@@ -45,8 +45,8 @@
     "session.d.ts",
     "*.node",
     "README.md",
-    "LICENSE-MIT",
-    "LICENSE-APACHE",
+    "LICENSE",
+    "THIRD-PARTY.txt",
     "browser/package.json",
     "browser/bluepencil_web.js",
     "browser/bluepencil_web.d.ts",

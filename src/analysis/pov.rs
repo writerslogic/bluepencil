@@ -85,6 +85,17 @@ mod tests {
     }
 
     #[test]
+    fn a_first_person_narrator_may_describe_other_people() {
+        let d = doc("I met Tom at the gate. He wore his coat. He kept his hat on. She waved to him. \
+             I followed along. He opened his door. She found her chair. They ate their supper. \
+             I left my seat. He lit his pipe. She closed her book.");
+        let r = pov(&d, 2);
+        assert_eq!(r.dominant, Pov::First);
+        assert!(r.third_sentences > r.first_sentences);
+        assert!(r.findings.is_empty());
+    }
+
+    #[test]
     fn ignores_dialogue_when_classifying() {
         let d = doc("She walked home. \"I am tired,\" she said. She opened the door.");
         let r = pov(&d, 2);

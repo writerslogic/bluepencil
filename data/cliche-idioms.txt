@@ -1,0 +1,564 @@
+# Tier 1: General Idioms & Dead Metaphors
+# Case, typographic apostrophes and dashes, and line breaks are folded before matching, and a
+# match always covers whole words. Slots:
+#   {poss} = my|your|his|her|its|our|their    {subj} = i|you|he|she|it|we|they
+#   {obj}  = me|you|him|her|it|us|them        {refl} = myself|yourself|himself|...
+#   {whose} = {poss}, "the", or a possessive noun ("Mara's")
+#   {send} = send|sends|sent|sending (any verb)    {a} = a|an, and at most one more word
+#   {x|y}  = either; a verb inside one is written {verb:go cold|verb:boil}
+#   shivers? = the s is optional
+#   ...2   = up to two other words    ,  = an optional comma or dash
+
+achilles' heel
+actions speak louder than words
+{add} insult to injury
+all bent out of shape
+all bets are off
+all dressed up and nowhere to go
+all hands on deck
+all hell {break} loose
+all in a day's work
+all roads lead to rome
+all talk and no action
+all that glitters is not gold
+all's fair in love and war
+all's well that ends well
+an arm and a leg
+an {axe|ax} to grind
+apple of {poss} eye
+armed to the teeth
+as luck would have it
+asleep at the wheel
+at loggerheads
+at sixes and sevens
+at the crack of dawn
+at the drop of a hat
+at the eleventh hour
+at the end of {poss} rope
+at the end of {poss} tether
+at {poss} wits' end
+{avoid} it like the plague
+back against the wall
+back in the saddle
+back to square one
+back to the drawing board
+baptism {by|of} fire
+{bark} up the wrong tree
+bated breath
+{batten} down the hatches
+{beat} a dead horse
+{beat} a hasty retreat
+{beat} around the bush
+beauty is in the eye of the beholder
+beauty is only skin deep
+bed of roses
+bee in {poss} bonnet
+been there, done that
+beggars can't be choosers
+behind the eight ball
+bells and whistles
+below the belt
+{bend} over backwards
+best thing since sliced bread
+better late than never
+better safe than sorry
+better the devil you know
+between a rock and a hard place
+beyond the pale
+big fish in a small pond
+bird in the hand
+birds of a feather flock together
+{bite} off more than {subj} {can|could} chew
+{bite} the bullet
+{bite} the dust
+black sheep of the family
+blast from the past
+blind leading the blind
+blood is thicker than water
+blood, sweat, and tears
+{blow} off steam
+{blow} the whistle on
+bolt from the blue
+bone of contention
+bone to pick
+born with a silver spoon
+born yesterday
+bottom of the barrel
+break a leg
+{break} the ice
+{bring} home the bacon
+broken record
+bull in a china shop
+{burn} {poss} bridges
+{burn} the candle at both ends
+{burn} the midnight oil
+{bury} {poss} head in the sand
+{bury} the hatchet
+busy as a bee
+by hook or by crook
+by the skin of {poss} teeth
+{call} a spade a spade
+calm before the storm
+can of worms
+can't hold a candle to
+can't judge a book by its cover
+can't teach an old dog new tricks
+cat out of the bag
+catch-22
+caught red-handed
+chink in the {armor|armour}
+chip off the old block
+chip on {poss} shoulder
+clean as a whistle
+clean bill of health
+clear as mud
+close but no cigar
+cold as ice
+cold shoulder
+cold turkey
+come hell or high water
+cool as a cucumber
+{cost} an arm and a leg
+{count} {poss} blessings
+cream of the crop
+crocodile tears
+cross that bridge when {subj} {come|comes|came} to it
+{cross} the rubicon
+{cry} over spilled milk
+{cry} wolf
+curiosity killed the cat
+{cut} corners
+cut from the same cloth
+{cut} to the chase
+damned if you do
+dark horse
+darkest before the dawn
+dead as a doornail
+dead ringer
+death by a thousand cuts
+devil is in the details
+diamond in the rough
+different kettle of fish
+dog eat dog
+don't bite the hand that feeds you
+don't count your chickens before they hatch
+don't look a gift horse in the mouth
+don't put all your eggs in one basket
+don't rock the boat
+down to the wire
+{draw} a blank
+dressed to kill
+dressed to the nines
+{drink} like a fish
+drop in the bucket
+{drop} like flies
+ducks in a row
+dyed in the wool
+eager beaver
+early bird catches the worm
+easier said than done
+easy as pie
+{eat} crow
+{eat} humble pie
+egg on {poss} face
+elephant in the room
+elvis has left the building
+every cloud has a silver lining
+every dog has its day
+everything but the kitchen sink
+{face} the music
+fall from grace
+{fall} on {poss} sword
+{fall} through the cracks
+far cry from
+fate worse than death
+feather in {poss} cap
+few and far between
+{fight} fire with fire
+{fire} on all cylinders
+fish out of water
+fit as a fiddle
+{fit} like a glove
+flash in the pan
+flat as a pancake
+{fly} by the seat of {poss} pants
+fly in the ointment
+{fly} off the handle
+fly on the wall
+food for thought
+fools rush in
+foregone conclusion
+free as a bird
+fresh as a daisy
+from the frying pan into the fire
+{get} a taste of {poss} own medicine
+{get} down to brass tacks
+{get} out of hand
+{get} {poss} act together
+{get} {poss} ducks in a row
+{gild} the lily
+{give} up the ghost
+glass ceiling
+{go} against the grain
+{go} down in flames
+{go} out on a limb
+{go} the extra mile
+{go} to the dogs
+{go} to hell in a handbasket
+good as gold
+{grasp} at straws
+green with envy
+{grin} and bear it
+grist for the mill
+{grow} like a weed
+hair of the dog
+halcyon days
+half-baked idea
+hand over fist
+{hang} by a thread
+hard pill to swallow
+haste makes waste
+{have} an axe to grind
+head over heels
+{hear} it through the grapevine
+heart of gold
+hell or high water
+high and dry
+hindsight is 20/20
+{hit} below the belt
+{hit} the nail on the head
+{hold} {poss} horses
+hook, line, and sinker
+hope springs eternal
+horse of a different {color|colour}
+hot under the collar
+icing on the cake
+ignorance is bliss
+in a nutshell
+in cahoots with
+in harm's way
+in one ear and out the other
+in one fell swoop
+in the nick of time
+in the same boat
+it takes two to tango
+it's not rocket science
+ivory tower
+jack of all trades
+{jump} on the bandwagon
+{jump} the gun
+jury is still out
+{keep} {poss} chin up
+{keep} {poss} eyes peeled
+{keep} {poss} nose to the grindstone
+{kick} the bucket
+{kill} two birds with one stone
+king's ransom
+kiss of death
+knee-jerk reaction
+knight in shining {armor|armour}
+{knock} {poss} socks off
+{know} the ropes
+{labor|labour} of love
+lamb to the slaughter
+last but not least
+last-ditch effort
+{laugh} all the way to the bank
+leaps and bounds
+{leave} no stone unturned
+left in the lurch
+lesser of two evils
+let bygones be bygones
+let sleeping dogs lie
+{let} the cat out of the bag
+level playing field
+light as a feather
+light at the end of the tunnel
+like a bat out of hell
+like a bull in a china shop
+like a moth to a flame
+like a sore thumb
+like shooting fish in a barrel
+like taking candy from a baby
+like water off a duck's back
+line in the sand
+lion's share
+lipstick on a pig
+litmus test
+lock, stock, and barrel
+long in the tooth
+look before you leap
+loose cannon
+loose lips sink ships
+{lose} {poss} marbles
+love is blind
+{make} a long story short
+{make} a mountain out of a molehill
+{make} ends meet
+{make} hay while the sun shines
+{march} to the beat of a different drummer
+method to {poss} madness
+{miss} the boat
+moment of truth
+money doesn't grow on trees
+more than meets the eye
+{move} the goalposts
+much ado about nothing
+my way or the highway
+necessary evil
+necessity is the mother of invention
+needle in a haystack
+neither here nor there
+nerves of steel
+new lease on life
+{nip} it in the bud
+no holds barred
+no love lost
+no pain, no gain
+no skin off {poss} back
+no strings attached
+no time like the present
+not my cup of tea
+nothing to write home about
+nothing ventured, nothing gained
+off the cuff
+off the hook
+old as the hills
+old habits die hard
+on cloud nine
+on pins and needles
+on thin ice
+on a wild goose chase
+on a wing and a prayer
+on the back burner
+on the ball
+on the fence
+on the same page
+on the tip of {poss} tongue
+once bitten, twice shy
+once in a blue moon
+one bad apple spoils the bunch
+one foot in the grave
+one in a million
+only time will tell
+{open} a can of worms
+{open} and shut case
+out of sight, out of mind
+out of the blue
+out of the frying pan
+out of the woods
+over the hill
+over the moon
+{paint} the town red
+pandora's box
+par for the course
+part and parcel
+{pass} the buck
+path of least resistance
+patience is a virtue
+{pay} lip service
+{pay} the piper
+{pay} through the nose
+pearls before swine
+peas in a pod
+penny for your thoughts
+penny wise and pound foolish
+perfect storm
+pie in the sky
+piece of cake
+pig in a poke
+pipe dream
+plain as day
+{play} it by ear
+{play} second fiddle
+{play} with fire
+pleased as punch
+plenty of fish in the sea
+{poison} the well
+pot calling the kettle black
+practice makes perfect
+{preach} to the choir
+{pull} a rabbit out of a hat
+{pull} out all the stops
+{pull} the wool over {poss} eyes
+{pull} {poss} leg
+pure as the driven snow
+{push} the envelope
+{put} all {poss} eggs in one basket
+{put} {poss} best foot forward
+{put} {poss} foot in {poss} mouth
+{put} {poss} money where {poss} mouth is
+{put} the cart before the horse
+pyrrhic victory
+quiet as a mouse
+rags to riches
+{rain} cats and dogs
+{raise} the bar
+{read} between the lines
+{read} the riot act
+real mccoy
+red herring
+{reign} supreme
+{rest} on {poss} laurels
+rhyme or reason
+right as rain
+{ring} a bell
+road less traveled
+road to hell is paved with good intentions
+{rob} peter to pay paul
+{roll} with the punches
+rome wasn't built in a day
+rotten to the core
+rough around the edges
+{rub} salt in the wound
+rule of thumb
+{rule} with an iron fist
+{run} amok
+{run} out of steam
+sacred cow
+safe and sound
+salt of the earth
+{save} face
+saved by the bell
+scared to death
+scot free
+{scrape} the bottom of the barrel
+second wind
+{see} eye to eye
+{separate} the wheat from the chaff
+{set} the record straight
+sharp as a tack
+{shed} light on
+{shoot} from the hip
+{shoot} {refl} in the foot
+short end of the stick
+shot in the dark
+{show} {poss} true {colors|colours}
+sick as a dog
+silver bullet
+silver lining
+sink or swim
+sitting duck
+six feet under
+{skate} on thin ice
+skeletons in the closet
+slam dunk
+{sleep} like a baby
+{sleep} like a log
+slippery slope
+slow and steady wins the race
+sly as a fox
+smoke and mirrors
+smoking gun
+snake in the grass
+snowball's chance in hell
+snug as a bug in a rug
+sold down the river
+sour grapes
+speak of the devil
+{spill} the beans
+spitting image
+{split} hairs
+squeaky wheel gets the grease
+star-crossed lovers
+{steal} {poss} thunder
+{stick} to {poss} guns
+still waters run deep
+{stand} the test of time
+stop and smell the roses
+straight from the horse's mouth
+straw that broke the camel's back
+strike while the iron is hot
+strong as an ox
+stubborn as a mule
+stuck in a rut
+swan song
+{sweep} it under the rug
+{swim} against the tide
+{take} it with a grain of salt
+{take} the bull by the horns
+{take} the wind out of {poss} sails
+tempest in a teacup
+{test} the waters
+that's the way the cookie crumbles
+thick as thieves
+{throw} caution to the wind
+{throw} in the towel
+{throw} the baby out with the bathwater
+{tie} the knot
+{tighten} {poss} belt
+till the cows come home
+{tilt} at windmills
+time flies
+time heals all wounds
+time is money
+time is of the essence
+time will tell
+tip of the iceberg
+tit for tat
+to each {poss} own
+{toe} the line
+tongue in cheek
+tongue-in-cheek
+too many cooks spoil the broth
+tooth and nail
+touch and go
+tough as nails
+tried and true
+trip down memory lane
+trojan horse
+{turn} a blind eye
+{turn} over a new leaf
+{turn} the other cheek
+{turn} the tables
+two heads are better than one
+two left feet
+two ships passing in the night
+two sides of the same coin
+two wrongs don't make a right
+under the weather
+up in arms
+up the creek without a paddle
+uphill battle
+{upset} the apple cart
+variety is the spice of life
+{wait} for the dust to settle
+{wait} for the other shoe to drop
+wake up and smell the coffee
+{walk} on eggshells
+{walk} on air
+walls have ears
+warts and all
+{wash} {poss} hands of
+waste not, want not
+water under the bridge
+{wave} the white flag
+{wear} {poss} heart on {poss} sleeve
+{weather} the storm
+wet behind the ears
+what goes around comes around
+when all is said and done
+when hell freezes over
+when in rome
+when it rains, it pours
+when pigs fly
+when push comes to shove
+where there's smoke, there's fire
+white as a sheet
+white elephant
+whole nine yards
+wild goose chase
+{win} hands down
+{wing} it
+{wipe} the slate clean
+witch hunt
+with bated breath
+without further ado
+wolf in sheep's clothing
+{work} like a dog
+{work} {poss} fingers to the bone
+world is {poss} oyster
+worth its weight in gold
+writing on the wall
+you can't have your cake and eat it too
+you reap what you sow

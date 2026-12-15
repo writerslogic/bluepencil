@@ -20,7 +20,10 @@ pub struct PovOutput {
 
 pub fn run(ctx: &Context, args: &PovArgs) -> Result<()> {
     let docs = ctx.documents(&args.input)?;
-    let results: Vec<_> = docs.iter().map(|d| pov(d, args.run)).collect();
+    let mut results: Vec<_> = docs.iter().map(|d| pov(d, args.run)).collect();
+    for (doc, result) in docs.iter().zip(&mut results) {
+        ctx.dismissals.within(doc).strike(&mut result.findings);
+    }
 
     if ctx.json {
         let out: Vec<_> = docs

@@ -31,6 +31,40 @@ run = 3
 # Your personal crutch words and phrases.
 words = []
 
+[filter]
+# Turn each part of the filter-word list on or off.
+sensory = true     # saw, heard
+cognitive = true   # thought, realized
+distancing = true  # could see, began to
+# Filter words are natural in speech, so quoted ones are left alone unless this is true.
+in_quotes = false
+
+[hedges]
+# Turn each part of the hedge list on or off.
+hedges = true        # perhaps, sort of
+filler = true        # of course, to be honest
+intensifiers = true  # very, utterly
+pacing = true        # suddenly
+# Characters naturally hedge in speech, so quoted ones are left alone unless this is true.
+in_quotes = false
+
+[cliches]
+# Turn each stock-phrase list on or off.
+idioms = true
+fiction = true
+essay_corporate = true
+redundancies = true
+ai_slop = true
+# Characters speak in idioms, so quoted ones are left alone unless this is true.
+idioms_in_quotes = false
+
+[tags]
+# Registers of speech verb to flag as showy, beyond the said-bookisms:
+# "core", "neutral", "delivery", "emotion", "phrasal".
+flag = []
+# Also flag the milder said-bookisms ("announced", "pleaded").
+mild_bookisms = true
+
 [lexicon]
 # Add entries to the built-in lists.
 filter = []
@@ -74,6 +108,12 @@ ignore = []
 # Names `continuity` should never cluster as spelling drift, for two genuinely distinct
 # characters it happens to flag as likely variants of each other.
 ignore = []
+
+# Findings you have read and decided to keep. They stay hidden while the passage reads as quoted
+# here, and return if it changes. Leave out `rules` to dismiss every finding in the passage.
+# [[dismiss]]
+# passage = "She was taken from them in the night."
+# rules = ["passive"]
 
 [model]
 # Settings for the features that use a language model: `--explain`, which adds an editor's note

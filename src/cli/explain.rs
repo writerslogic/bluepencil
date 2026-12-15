@@ -6,7 +6,11 @@
 //! note per finding, and hands the notes back aligned to the findings it was given. Nothing
 //! here changes what is found or how `check` scores it.
 
+use std::collections::BTreeMap;
+
 use anyhow::{Context as _, Result};
+use bluepencil::analysis::pov::{self, Pov};
+use bluepencil::analysis::tense::{self, Tense};
 use bluepencil::{Document, Span};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -17,8 +21,10 @@ use crate::context::Context;
 use crate::llm;
 use crate::output::{excerpt, location};
 
-/// How many characters of surrounding sentence to send with each finding.
+/// How many characters of the surrounding sentence, and of its paragraph and neighbors, to send
+/// with each finding.
 const CONTEXT_CHARS: usize = 400;
+const PASSAGE_CHARS: usize = 900;
 /// Forty short notes fit comfortably; the cap only guards against runaway replies.
 const MAX_TOKENS: u32 = 16_000;
 
@@ -60,6 +66,7 @@ struct Item<'a> {
     text: &'a str,
     in_dialogue: bool,
     context: String,
+    passage: String,
 }
 
 #[derive(Deserialize)]
@@ -85,7 +92,9 @@ pub struct Target<'a> {
 const SYSTEM: &str = "\
 You are a line editor annotating the output of a deterministic prose linter for a writer. \
 Each finding is a word or phrase the linter flagged, with the rule that matched, the sentence \
-around it, and whether it sits inside dialogue. For every finding, give one verdict and one note.
+around it, the passage that sentence belongs to, and whether it sits inside dialogue. Facts about \
+each manuscript come first: its narration and how often each rule fires. For every finding, give \
+one verdict and one note.
 
 Verdicts: `fix` when the flagged text weakens the prose and should change; `consider` when a \
 careful writer might keep or change it; `keep` when the match is a false positive, idiomatic, \
@@ -93,8 +102,8 @@ deliberate for voice, or a line of dialogue that sounds like a person talking.
 
 Notes are one or two plain sentences addressed to the writer. Name the specific problem in this \
 sentence, not the rule in general. When the verdict is `fix`, include a concrete rewrite of the \
-flagged words in context. Do not praise, hedge, or restate the rule. Judge each finding on its own \
-sentence; do not assume the writer's intent beyond what the text shows.
+flagged words in context. Do not praise, hedge, or restate the rule. Judge each finding by its \
+sentence and passage, and treat a frequent habit more strictly than a rare one; do not assume the writer's intent beyond what the text shows.
 
 Return a note for every index you were given, in any order, and no others.";
 
@@ -137,9 +146,74 @@ fn surrounding(doc: &Document, span: Span) -> String {
     excerpt(doc, Span::new(start, end), CONTEXT_CHARS)
 }
 
-fn items<'a>(targets: &'a [Target<'a>]) -> Vec<Item<'a>> {
-    targets
+/// The paragraph holding `span` and the ones on either side, clipped around the finding.
+fn passage(doc: &Document, span: Span) -> String {
+    let at = doc.paragraphs.partition_point(|p| p.span.end <= span.start).min(doc.paragraphs.len().saturating_sub(1));
+    let Some(last) = doc.paragraphs.get((at + 1).min(doc.paragraphs.len().saturating_sub(1))) else {
+        return surrounding(doc, span);
+    };
+    let half = PASSAGE_CHARS / 2;
+    let mut start = doc.paragraphs[at.saturating_sub(1)].span.start.max(span.start.saturating_sub(half));
+    let mut end = last.span.end.min(span.end + half);
+    while !doc.source.is_char_boundary(start) {
+        start -= 1;
+    }
+    while !doc.source.is_char_boundary(end) {
+        end += 1;
+    }
+    excerpt(doc, Span::new(start, end), PASSAGE_CHARS)
+}
+
+/// What the model cannot see from single passages: who narrates, in which tense, and how often
+/// each rule fires.
+#[derive(Serialize)]
+struct Manuscript<'a> {
+    file: &'a str,
+    words: usize,
+    narration_person: Option<Pov>,
+    narration_tense: Option<Tense>,
+    findings_per_1000_words: BTreeMap<&'a str, f64>,
+}
+
+fn manuscripts<'a>(targets: &'a [Target<'a>]) -> Vec<Manuscript<'a>> {
+    let mut out: Vec<Manuscript> = Vec::new();
+    for target in targets {
+        let doc = target.doc;
+        if out.iter().any(|known| known.file == doc.name) {
+            continue;
+        }
+        let mut rates = BTreeMap::new();
+        for t in targets.iter().filter(|t| t.doc.name == doc.name) {
+            *rates.entry(t.rule).or_insert(0.0) += 1.0;
+        }
+        for rate in rates.values_mut() {
+            *rate = (*rate * 10_000.0 / doc.word_count().max(1) as f64).round() / 10.0;
+        }
+        let pov = pov::pov(doc, usize::MAX);
+        let tense = tense::tense(doc, usize::MAX);
+        out.push(Manuscript {
+            file: &doc.name,
+            words: doc.word_count(),
+            narration_person: (pov.first_sentences + pov.second_sentences + pov.third_sentences > 0)
+                .then_some(pov.dominant),
+            narration_tense: (tense.past_sentences + tense.present_sentences > 0).then_some(tense.dominant),
+            findings_per_1000_words: rates,
+        });
+    }
+    out
+}
+
+/// Indexes of at most `limit` of `count` findings, spread evenly so that a long manuscript is
+/// not judged by its opening.
+fn sample(count: usize, limit: usize) -> Vec<usize> {
+    let taken = count.min(limit);
+    (0..taken).map(|i| i * count / taken).collect()
+}
+
+fn items<'a>(targets: &'a [Target<'a>], chosen: &[usize]) -> Vec<Item<'a>> {
+    chosen
         .iter()
+        .map(|&at| &targets[at])
         .enumerate()
         .map(|(index, t)| Item {
             index,
@@ -150,13 +224,15 @@ fn items<'a>(targets: &'a [Target<'a>]) -> Vec<Item<'a>> {
             text: t.doc.text(t.span),
             in_dialogue: t.doc.in_dialogue(t.span),
             context: surrounding(t.doc, t.span),
+            passage: passage(t.doc, t.span),
         })
         .collect()
 }
 
-fn user_message(items: &[Item<'_>]) -> Result<String> {
+fn user_message(manuscripts: &[Manuscript<'_>], items: &[Item<'_>]) -> Result<String> {
+    let facts = serde_json::to_string_pretty(manuscripts)?;
     let findings = serde_json::to_string_pretty(items)?;
-    Ok(format!("Annotate these {} findings.\n\n{findings}", items.len()))
+    Ok(format!("Manuscripts:\n\n{facts}\n\nAnnotate these {} findings.\n\n{findings}", items.len()))
 }
 
 /// Turns the model's reply into notes aligned with `targets`; a missing or out-of-range index
@@ -171,8 +247,8 @@ fn align(reply: Reply, count: usize) -> Vec<Option<Note>> {
     notes
 }
 
-/// Asks the model for a note on each target. Only the first `model.max_findings` targets are
-/// sent; the rest come back as `None`, and a line on stderr says so.
+/// Asks the model for a note on each target. At most `model.max_findings` targets, spread over
+/// the whole input, are sent; the rest come back as `None`, and a line on stderr says so.
 #[cfg(feature = "explain")]
 pub fn annotate(ctx: &Context, targets: &[Target<'_>]) -> Result<Vec<Option<Note>>> {
     if targets.is_empty() {
@@ -180,20 +256,27 @@ pub fn annotate(ctx: &Context, targets: &[Target<'_>]) -> Result<Vec<Option<Note
     }
     let cfg = &ctx.config.model;
     let client = llm::client(ctx)?;
-    let sent = targets.len().min(cfg.max_findings);
+    let chosen = sample(targets.len(), cfg.max_findings);
+    let sent = chosen.len();
+    if sent == 0 {
+        return Ok(vec![None; targets.len()]);
+    }
     if sent < targets.len() {
         eprintln!(
-            "bluepencil: explaining the first {sent} of {} findings (raise model.max_findings to send more)",
+            "bluepencil: explaining {sent} of {} findings, spread across the text (raise model.max_findings to send more)",
             targets.len()
         );
     } else {
         eprintln!("bluepencil: explaining {sent} findings with {}…", client.model());
     }
-    let items = items(&targets[..sent]);
-    let value = client.complete_json(SYSTEM, &user_message(&items)?, &reply_schema(), MAX_TOKENS)?;
+    let items = items(targets, &chosen);
+    let value =
+        client.complete_json(SYSTEM, &user_message(&manuscripts(targets), &items)?, &reply_schema(), MAX_TOKENS)?;
     let reply: Reply = serde_json::from_value(value).context("the model's reply did not match the expected shape")?;
-    let mut notes = align(reply, sent);
-    notes.resize(targets.len(), None);
+    let mut notes = vec![None; targets.len()];
+    for (at, note) in chosen.into_iter().zip(align(reply, sent)) {
+        notes[at] = note;
+    }
     Ok(notes)
 }
 
@@ -225,7 +308,7 @@ mod tests {
             Target { doc: &doc, span: very, rule: "hedges", message: "very" },
             Target { doc: &doc, span: just, rule: "hedges", message: "just" },
         ];
-        let items = items(&targets);
+        let items = items(&targets, &sample(targets.len(), 40));
         assert_eq!(items[0].context, "He was very tired.");
         assert!(!items[0].in_dialogue);
         assert_eq!(items[1].index, 1);
@@ -252,6 +335,26 @@ mod tests {
     #[test]
     fn reply_schema_satisfies_structured_output_rules() {
         llm::assert_schema_is_strict(&reply_schema());
+    }
+
+    #[test]
+    fn a_limited_sample_covers_the_whole_text() {
+        assert_eq!(sample(10, 5), [0, 2, 4, 6, 8]);
+        assert_eq!(sample(3, 40), [0, 1, 2]);
+        assert!(sample(0, 5).is_empty() && sample(5, 0).is_empty());
+    }
+
+    #[test]
+    fn findings_come_with_their_passage_and_the_narration() {
+        let text = "I waited — é.\n\nI was very tired. I had walked all day.\n\nThe door opened.\n\nFar away.";
+        let doc = Document::parse("ch.md", text, Format::Markdown);
+        let targets = [Target { doc: &doc, span: find(&doc, "very"), rule: "intensifier", message: "very" }];
+        let item = &items(&targets, &[0])[0];
+        assert_eq!(item.context, "I was very tired.");
+        assert!(item.passage.starts_with("I waited") && item.passage.ends_with("The door opened."), "{}", item.passage);
+        let facts = &manuscripts(&targets)[0];
+        assert_eq!((facts.narration_person, facts.narration_tense), (Some(Pov::First), Some(Tense::Past)));
+        assert!(facts.findings_per_1000_words["intensifier"] > 0.0);
     }
 }
 

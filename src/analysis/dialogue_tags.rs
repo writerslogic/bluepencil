@@ -1,8 +1,8 @@
 use schemars::JsonSchema;
 use serde::Serialize;
 
-use crate::document::{Document, Word};
-use crate::lexicon::Lexicons;
+use crate::document::{Document, Paragraph, Word};
+use crate::lexicon::{Lexicons, TagRegister};
 use crate::span::Span;
 
 /// How many words on either side of a line of dialogue count as "attached" to it.
@@ -11,10 +11,14 @@ const WINDOW: usize = 4;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum TagKind {
-    /// `said`/`asked` and their inflections.
+    /// A speech verb: `said`, `asked`, `added`, `whispered`.
     Plain,
-    /// A more expressive verb standing in for `said` ("exclaimed", "snapped").
+    /// A said-bookism, or a verb from a register the caller asked to flag.
     Showy,
+    /// The quotation is thought rather than spoken ("she wondered").
+    Thought,
+    /// An action punctuated as a tag ("“Fine,” she shrugged").
+    Beat,
 }
 
 #[derive(Debug, Clone, Serialize, JsonSchema)]
@@ -38,6 +42,7 @@ pub fn attributions(doc: &Document, lex: &Lexicons) -> Vec<Attribution> {
             .iter()
             .flat_map(|graph| &graph.dialogue.lines)
             .flat_map(|line| line.spoken_spans.iter().map(move |&[a, b]| (Span::new(a, b), &line.speaker)))
+            .chain(doc.part_speakers.iter().map(|(span, speaker)| (*span, speaker)))
             .collect();
         spoken.sort_by_key(|(span, _)| *span);
         spoken
@@ -74,42 +79,259 @@ pub(crate) fn nearby(doc: &Document, dialogue: Span, lex: &Lexicons) -> Option<A
     if !p.span.contains(dialogue) {
         return None;
     }
-    let first = p.sentences.partition_point(|s| s.span.end <= dialogue.end);
-    let last = p.sentences.partition_point(|s| s.span.start < dialogue.start);
-    let after = p.sentences[first..].iter().flat_map(|s| {
-        let start = s.words.partition_point(|w| w.span.start < dialogue.end);
-        s.words[start..].iter()
-    });
-    let before = p.sentences[..last].iter().rev().flat_map(|s| {
-        let end = s.words.partition_point(|w| w.span.end <= dialogue.start);
-        s.words[..end].iter().rev()
-    });
-    let hit = tag_near(after, lex).or_else(|| tag_near(before, lex));
+    let tag = tag_after(doc, p, dialogue, lex).or_else(|| tag_before(doc, p, dialogue, lex));
     Some(Attribution {
         dialogue,
-        tag: hit.map(|(span, _, _)| span),
-        kind: hit.map(|(_, kind, _)| kind),
-        adverb: hit.is_some_and(|(_, _, adverb)| adverb),
+        tag: tag.as_ref().map(|tag| tag.span),
+        kind: tag.as_ref().map(|tag| tag.kind),
+        adverb: tag.is_some_and(|tag| tag.adverb),
         speaker: None,
     })
 }
 
-fn tag_near<'a>(candidates: impl Iterator<Item = &'a Word>, lex: &Lexicons) -> Option<(Span, TagKind, bool)> {
-    let mut candidates = candidates.peekable();
-    for _ in 0..WINDOW {
-        let w = candidates.next()?;
-        let kind = if lex.dialogue_tags.contains(&w.lower) {
-            TagKind::Plain
-        } else if lex.said_bookisms.contains(&w.lower) {
-            TagKind::Showy
-        } else {
-            continue;
+struct Tag {
+    span: Span,
+    kind: TagKind,
+    adverb: bool,
+}
+
+fn quote_mark(c: char) -> bool {
+    matches!(c, '"' | '\'' | '“' | '”' | '‘' | '’' | '«' | '»')
+}
+
+fn adverb(word: &Word, lex: &Lexicons) -> bool {
+    word.lower.ends_with("ly") && !lex.not_adverbs.contains(&word.lower)
+}
+
+/// `the`, `her`, and other words that make the next one a noun or begin a verb's object.
+fn determiner(word: &Word) -> bool {
+    matches!(
+        word.lower.as_str(),
+        "a" | "an"
+            | "the"
+            | "this"
+            | "that"
+            | "these"
+            | "those"
+            | "my"
+            | "your"
+            | "his"
+            | "her"
+            | "its"
+            | "our"
+            | "their"
+    ) || word.lower.ends_with("'s")
+}
+
+fn subject_pronoun(word: &Word) -> bool {
+    matches!(word.lower.as_str(), "he" | "she" | "it" | "we" | "they" | "you")
+}
+
+/// "“…,” and he frowned" and "“…,” with a grin" start something other than a tag.
+fn joins(word: &Word) -> bool {
+    matches!(
+        word.lower.as_str(),
+        "and"
+            | "but"
+            | "or"
+            | "then"
+            | "with"
+            | "in"
+            | "at"
+            | "to"
+            | "of"
+            | "for"
+            | "from"
+            | "by"
+            | "on"
+            | "as"
+            | "till"
+            | "until"
+            | "when"
+            | "while"
+            | "after"
+            | "before"
+            | "which"
+            | "that"
+    )
+}
+
+/// Speech verbs double as ordinary ones ("snapped the lid", "returned the book"), so beyond
+/// `said` and `asked` a tag must sit directly beside the quotation: at most a short subject apart,
+/// in the same sentence, and without an object of its own.
+fn tag_after(doc: &Document, p: &Paragraph, dialogue: Span, lex: &Lexicons) -> Option<Tag> {
+    let first = p.sentences.partition_point(|s| s.span.end <= dialogue.end);
+    let mut words = p.sentences[first..].iter().flat_map(|s| {
+        let start = s.words.partition_point(|w| w.span.start < dialogue.end);
+        (start..s.words.len()).map(move |i| (s, i))
+    });
+    let spoken = doc.prose[..dialogue.end].trim_end_matches(quote_mark);
+    let comma = spoken.ends_with(',');
+    let stopped = spoken.ends_with('.') && !spoken.ends_with("...");
+    let mut previous: Option<&Word> = None;
+    let mut adjacent = !stopped;
+    let mut at = dialogue.end;
+    for used in 0..WINDOW {
+        let (sentence, i) = words.next()?;
+        let word = &sentence.words[i];
+        let gap = doc.prose[at..word.span.start].trim_start_matches(quote_mark);
+        adjacent &= gap.chars().all(char::is_whitespace);
+        // "“Why?” He snapped the lid." starts a sentence of its own.
+        if used == 0 && !comma && doc.text(word.span).starts_with(char::is_uppercase) {
+            adjacent &= !(subject_pronoun(word) || determiner(word));
+        }
+        let nominal = previous.is_some_and(determiner);
+        let takes_object = |end: usize| {
+            used > 0
+                && sentence.words[i..].iter().find(|w| w.span.start >= end).is_some_and(|object| {
+                    (determiner(object) || matches!(object.lower.as_str(), "it" | "him" | "them" | "me" | "us"))
+                        && doc.prose[end..object.span.start].chars().all(char::is_whitespace)
+                })
         };
-        let adverb =
-            candidates.peek().is_some_and(|next| next.lower.ends_with("ly") && !lex.not_adverbs.contains(&next.lower));
-        return Some((w.span, kind, adverb));
+        let found = |span: Span, kind: TagKind| {
+            let qualified = sentence.words[i..].iter().find(|w| w.span.start >= span.end);
+            Some(Tag { span, kind, adverb: qualified.is_some_and(|w| adverb(w, lex)) })
+        };
+        if adjacent && !nominal {
+            if comma && let Some(hit) = lex.tags.beats.match_at(&doc.prose, sentence, i) {
+                return found(hit.span, TagKind::Beat);
+            }
+            if let Some(hit) = lex.tags.bookism_at(&doc.prose, sentence, i)
+                && !takes_object(hit.span.end)
+            {
+                return found(hit.span, TagKind::Showy);
+            }
+        }
+        if let Some((hit, register)) = lex.tags.speech_at(&doc.prose, sentence, i)
+            && (register == TagRegister::Core || adjacent && !nominal && !takes_object(hit.span.end))
+        {
+            return found(hit.span, if lex.tags.is_flagged(register) { TagKind::Showy } else { TagKind::Plain });
+        }
+        if adjacent
+            && !nominal
+            && let Some(hit) = lex.tags.thought.match_at(&doc.prose, sentence, i)
+        {
+            return found(hit.span, TagKind::Thought);
+        }
+        adjacent &= !joins(word);
+        previous = Some(word);
+        at = word.span.end;
     }
     None
+}
+
+fn tag_before(doc: &Document, p: &Paragraph, dialogue: Span, lex: &Lexicons) -> Option<Tag> {
+    let last = p.sentences.partition_point(|s| s.span.start < dialogue.start);
+    let words = p.sentences[..last].iter().rev().flat_map(|s| {
+        let end = s.words.partition_point(|w| w.span.end <= dialogue.start);
+        (0..end).rev().map(move |i| (s, i))
+    });
+    for (sentence, i) in words.take(WINDOW) {
+        let lead_in = |end: usize| {
+            let gap =
+                doc.prose.get(end..dialogue.start)?.trim_end_matches(|c: char| quote_mark(c) || c.is_whitespace());
+            let between = gap.strip_suffix([',', ':'])?.trim();
+            let qualified =
+                sentence.words[i..].iter().find(|w| w.span.start >= end).filter(|w| w.span.end <= dialogue.start);
+            (between.is_empty() || qualified.is_some_and(|w| adverb(w, lex) && doc.text(w.span) == between))
+                .then_some(!between.is_empty())
+        };
+        if let Some(hit) = lex.tags.bookism_at(&doc.prose, sentence, i)
+            && let Some(adverb) = lead_in(hit.span.end)
+        {
+            return Some(Tag { span: hit.span, kind: TagKind::Showy, adverb });
+        }
+        if let Some((hit, register)) = lex.tags.speech_at(&doc.prose, sentence, i) {
+            let adjacent = lead_in(hit.span.end);
+            if adjacent.is_some() || register == TagRegister::Core {
+                let qualified = || sentence.words.get(hit.next).is_some_and(|w| adverb(w, lex));
+                let kind = if lex.tags.is_flagged(register) { TagKind::Showy } else { TagKind::Plain };
+                return Some(Tag { span: hit.span, kind, adverb: adjacent.unwrap_or_else(qualified) });
+            }
+        }
+        if let Some(hit) = lex.tags.thought.match_at(&doc.prose, sentence, i)
+            && let Some(adverb) = lead_in(hit.span.end)
+        {
+            return Some(Tag { span: hit.span, kind: TagKind::Thought, adverb });
+        }
+    }
+    None
+}
+
+/// Thought tags outside quotation marks: "What now, she wondered." Each span covers the verb.
+pub fn unquoted_thoughts(doc: &Document, lex: &Lexicons) -> Vec<Span> {
+    let mut out = Vec::new();
+    for p in &doc.paragraphs {
+        for (index, sentence) in p.sentences.iter().enumerate() {
+            let words = &sentence.words;
+            for i in 1..words.len() {
+                let Some(hit) = lex.tags.thought.match_at(&doc.prose, sentence, i) else { continue };
+                let subject = &words[i - 1];
+                let named = doc.text(subject.span).starts_with(char::is_uppercase);
+                let tail = doc.prose[hit.span.end..sentence.span.end].trim_start();
+                // "They had their orders, I suppose, and left" hedges; it attributes nothing.
+                let aside = matches!(subject.lower.as_str(), "i" | "you" | "we" | "they")
+                    && !(words[i].lower.ends_with("ed") || lex.irregular_participles.contains(&words[i].lower));
+                if aside
+                    || !(subject_pronoun(subject) || subject.lower.as_str() == "i" || named)
+                    || !(tail.is_empty() || tail.starts_with(['.', ',', ';', '!', '?', '—']))
+                    || p.quoted_at(hit.span.start)
+                {
+                    continue;
+                }
+                // "Why would he lie? she wondered." splits before its lowercase subject.
+                let continued = i == 1 && index > 0 && !doc.text(subject.span).starts_with(char::is_uppercase);
+                let clause = i > 1
+                    && match doc.prose[words[i - 2].span.end..subject.span.start].trim() {
+                        "?" | "!" => true,
+                        "," => independent(&words[..i - 1]),
+                        _ => false,
+                    };
+                if continued || clause {
+                    out.push(hit.span);
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Whether the words before ", she thought" can stand as a thought of their own.
+fn independent(words: &[Word]) -> bool {
+    let opener = words[0].lower.as_str();
+    if matches!(opener, "what" | "why" | "how" | "who" | "where") {
+        return true;
+    }
+    let dependent = matches!(
+        opener,
+        "when"
+            | "while"
+            | "if"
+            | "as"
+            | "after"
+            | "before"
+            | "since"
+            | "once"
+            | "until"
+            | "because"
+            | "although"
+            | "though"
+            | "in"
+            | "on"
+            | "at"
+            | "for"
+            | "from"
+            | "with"
+            | "by"
+            | "to"
+            | "and"
+            | "but"
+    );
+    !dependent
+        && words.iter().any(|w| {
+            super::tense::signal(&w.lower).is_some()
+                || matches!(w.lower.as_str(), "will" | "would" | "can" | "could" | "should" | "must" | "might" | "may")
+        })
 }
 
 #[cfg(all(test, feature = "graph"))]
@@ -168,5 +390,75 @@ mod tests {
         assert!(a[0].tag.is_none());
         assert_eq!(a[1].kind, Some(TagKind::Plain));
         assert!(a[1].adverb);
+    }
+
+    fn kinds(text: &str) -> Vec<Option<TagKind>> {
+        attributions(&doc(text), &Lexicons::default()).iter().map(|a| a.kind).collect()
+    }
+
+    #[test]
+    fn bookisms_count_only_beside_a_quotation() {
+        use TagKind::{Plain, Showy};
+        for (text, expected) in [
+            ("“Get out,” he barked.", Some(Showy)),
+            ("“Get out!” barked the sergeant.", Some(Showy)),
+            ("He snapped angrily, “Get out.”", Some(Showy)),
+            ("“Get out.” The dog barked.", None),
+            ("“Get out!” He snapped the lid shut.", None),
+            ("“Get out!” Mara snapped the lid shut.", None),
+            ("The fire spat. “Get out.”", None),
+            ("“Get out,” he said, and the dog barked.", Some(Plain)),
+            ("“Get out,” he said with a bark.", Some(Plain)),
+            ("“Is this yours?” Mara returned the book.", None),
+            ("“Get out,” Mara called out.", Some(Plain)),
+        ] {
+            assert_eq!(kinds(text), [expected], "{text}");
+        }
+    }
+
+    #[test]
+    fn actions_are_beats_only_after_a_comma_in_the_quotation() {
+        assert_eq!(kinds("“Fine,” she shrugged."), [Some(TagKind::Beat)]);
+        assert_eq!(kinds("\"Fine,\" Mara smiled at him."), [Some(TagKind::Beat)]);
+        assert_eq!(kinds("“Fine.” She shrugged."), [None]);
+        assert_eq!(kinds("“Fine!” she shrugged."), [None]);
+        assert_eq!(kinds("“Fine,” she said. She shrugged."), [Some(TagKind::Plain)]);
+        assert_eq!(kinds("“Fine,” with a warm smile."), [None]);
+        assert_eq!(kinds("“Fine,” and he frowned again."), [None]);
+    }
+
+    #[test]
+    fn chosen_registers_are_flagged() {
+        let d = doc("“Wait,” she whispered. “Please,” he begged.");
+        let mut lex = Lexicons::default();
+        let showy =
+            |lex: &Lexicons| attributions(&d, lex).iter().map(|a| a.kind == Some(TagKind::Showy)).collect::<Vec<_>>();
+        assert_eq!(showy(&lex), [false, false]);
+        lex.tags.flag(&[TagRegister::Emotion]);
+        assert_eq!(showy(&lex), [false, true]);
+        lex.tags.flag(&[TagRegister::Delivery, TagRegister::Emotion]);
+        assert_eq!(showy(&lex), [true, true]);
+        let mild = doc("“It is over,” he announced.");
+        assert_eq!(attributions(&mild, &lex)[0].kind, Some(TagKind::Showy));
+        lex.tags.mild_bookisms = false;
+        assert_eq!(attributions(&mild, &lex)[0].kind, Some(TagKind::Plain));
+    }
+
+    #[test]
+    fn thoughts_are_attributed_with_or_without_quotation_marks() {
+        assert_eq!(kinds("“What now?” she wondered."), [Some(TagKind::Thought)]);
+        let lex = Lexicons::default();
+        let found = |text: &str| {
+            let d = doc(text);
+            unquoted_thoughts(&d, &lex).iter().map(|&s| d.text(s).to_owned()).collect::<Vec<_>>()
+        };
+        assert_eq!(found("What now, she wondered."), ["wondered"]);
+        assert_eq!(found("He was lying, I thought."), ["thought"]);
+        assert_eq!(found("He was lying, Mara thought."), ["thought"]);
+        assert_eq!(found("Why would he lie? she wondered."), ["wondered"]);
+        assert!(found("They had their orders, I suppose, and left.").is_empty());
+        assert!(found("When he left, she wondered.").is_empty());
+        assert!(found("Later that night, she wondered.").is_empty());
+        assert!(found("She thought about the river.").is_empty());
     }
 }

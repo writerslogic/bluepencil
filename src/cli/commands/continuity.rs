@@ -17,7 +17,7 @@ pub fn run(ctx: &Context, input: &Input) -> Result<()> {
     let docs = ctx.documents(input)?;
     let ignore: std::collections::HashSet<String> =
         ctx.config.continuity.ignore.iter().map(|s| s.to_lowercase()).collect();
-    let clusters = name_variants(&docs, &ignore);
+    let clusters = name_variants(&docs, &ctx.lexicons, &ignore);
 
     if ctx.json {
         return json::print(&ContinuityOutput { clusters });
