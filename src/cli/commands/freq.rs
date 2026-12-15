@@ -21,7 +21,7 @@ pub struct FreqOutput {
 }
 
 pub fn run(ctx: &Context, args: &FreqArgs) -> Result<()> {
-    let docs = ctx.documents(&args.input)?;
+    let docs = ctx.mechanical_documents(&args.input)?;
     let rows = frequency(&docs, &ctx.lexicons, args.all, args.min_length);
     let total: usize = docs.iter().map(Document::word_count).sum();
     if ctx.json {

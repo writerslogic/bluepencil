@@ -15,7 +15,7 @@ Keep changes focused on mechanical prose analysis. Add regression cases for beha
 
 ## Release
 
-The workspace version is authoritative. The npm and VS Code versions must match it; `tests/version_sync.rs` enforces this.
+The workspace version is authoritative. The npm and VS Code versions must match it; `tests/cli/version_sync.rs` enforces this.
 
 Only a pushed version tag starts publication. Ordinary pushes run CI.
 

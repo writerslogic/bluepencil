@@ -280,6 +280,11 @@ pub fn annotate(ctx: &Context, targets: &[Target<'_>]) -> Result<Vec<Option<Note
     Ok(notes)
 }
 
+#[cfg(not(feature = "explain"))]
+pub fn annotate(_: &Context, _: &[Target<'_>]) -> Result<Vec<Option<Note>>> {
+    anyhow::bail!("rebuild with the explain feature")
+}
+
 /// Human-readable rendering of one note, indented under its finding.
 pub fn print_note(note: &Note) {
     println!("    → {}: {}", note.verdict.label(), note.note);
@@ -356,9 +361,4 @@ mod tests {
         assert_eq!((facts.narration_person, facts.narration_tense), (Some(Pov::First), Some(Tense::Past)));
         assert!(facts.findings_per_1000_words["intensifier"] > 0.0);
     }
-}
-
-#[cfg(not(feature = "explain"))]
-pub fn annotate(_: &Context, _: &[Target<'_>]) -> Result<Vec<Option<Note>>> {
-    anyhow::bail!("rebuild with the explain feature")
 }

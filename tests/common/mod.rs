@@ -41,3 +41,51 @@ pub fn read_request(stream: &mut TcpStream) -> String {
     }
     String::from_utf8_lossy(&bytes[..header_end + len]).into_owned()
 }
+
+/// The `bluepencil` binary built for this test run.
+pub fn bluepencil() -> Command {
+    Command::new(env!("CARGO_BIN_EXE_bluepencil"))
+}
+
+/// A git repository in a temporary directory, removed when dropped.
+pub struct Repo(tempfile::TempDir);
+
+impl Repo {
+    pub fn new() -> Self {
+        let repo = Self(tempfile::tempdir().unwrap());
+        git(repo.path(), &["init", "-q"]);
+        git(repo.path(), &["config", "user.email", "test@example.com"]);
+        git(repo.path(), &["config", "user.name", "Test"]);
+        repo
+    }
+
+    pub fn path(&self) -> &Path {
+        self.0.path()
+    }
+
+    pub fn write(&self, file: &str, text: &str) {
+        let path = self.path().join(file);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+
+    /// Commits every change, including deletions and renames.
+    pub fn commit(&self) {
+        git(self.path(), &["add", "-A"]);
+        git(self.path(), &["commit", "-q", "-m", "change"]);
+    }
+}
+
+/// Runs `bluepencil --json ARGS` in `dir` and returns its exit status and parsed output.
+pub fn json(dir: &Path, args: &[&str]) -> (bool, serde_json::Value) {
+    let output = bluepencil()
+        .current_dir(dir)
+        .arg("--json")
+        .args(args)
+        .stdin(std::process::Stdio::null())
+        .output()
+        .expect("running bluepencil");
+    let value = serde_json::from_slice(&output.stdout)
+        .unwrap_or_else(|e| panic!("{e}; stderr: {}", String::from_utf8_lossy(&output.stderr)));
+    (output.status.success(), value)
+}

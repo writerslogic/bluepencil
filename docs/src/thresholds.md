@@ -1,34 +1,50 @@
 # Thresholds and CI
 
-`bluepencil check` measures each file and compares it to the limits under `[check]`. It prints each violation and exits with status `1` if there are any, `0` if all pass, and `2` on errors.
+`bluepencil check` compares each file with the limits under `[check]`, prints each violation, and exits `0` when all pass, `1` on a violation, and `2` on an error.
 
-| Key | Meaning |
+| Key | Limit |
 | --- | --- |
-| `max_echoes_per_1k` | Echoes per 1,000 words |
-| `max_adverbs_per_1k` | -ly adverbs per 1,000 words |
-| `max_filter_per_1k` | Filter words per 1,000 words |
-| `max_hedges_per_1k` | Hedges, filler, intensifiers, and pacing crutches per 1,000 words |
-| `max_tics_per_1k` | Tics per 1,000 words |
-| `max_passive_per_1k` | Passive voice constructions per 1,000 words |
-| `max_nominal_per_1k` | Nominalizations per 1,000 words |
-| `max_overused` | Total words flagged as overused |
-| `max_cliches` | Total cliches, from every list that is on in `[cliches]` |
-| `max_repeated_starter_runs` | Runs of sentences with the same opener |
-| `max_monotonous_runs` | Runs of similar-length sentences |
+| `max_echoes_per_1k`, `max_adverbs_per_1k`, `max_filter_per_1k`, `max_hedges_per_1k`, `max_tics_per_1k`, `max_passive_per_1k`, `max_nominal_per_1k` | Findings per 1,000 words |
+| `max_overused`, `max_cliches` | Total findings |
+| `max_repeated_starter_runs`, `max_monotonous_runs` | Runs of same-opener or similar-length sentences |
 | `max_sentence_words` | Longest sentence |
-| `min_mattr` | Minimum lexical diversity |
+| `min_mattr` | Lexical diversity |
 | `max_grade` | Flesch-Kincaid grade |
-| `min_dialogue_ratio`, `max_dialogue_ratio` | Share of words in dialogue, from 0 to 1 |
+| `min_dialogue_ratio`, `max_dialogue_ratio` | Share of words in dialogue, 0 to 1 |
 
-## Severity
-
-Every rule reports at `error` severity by default, which fails `check`. Override a rule to
-`warn` under `[check.severity]` in `bluepencil.toml` to have it printed without failing the run:
+Every rule fails the run by default. Set a rule to `warn` to print it without failing; the key is the limit's name without `max_`/`min_` and `_per_1k`:
 
 ```toml
 [check.severity]
 adverbs = "warn"
 ```
 
-The key is the rule name (`echoes`, `adverbs`, `filter`, `hedges`, `tics`, `passive`, `cliches`,
-`overused`, and so on, matching the `max_*`/`min_*` keys above without their prefix).
+## GitHub Actions
+
+The bundled action annotates changed Markdown, Fountain, and plain-text files in a pull request (up to 25 notices) and writes a summary. It builds bluepencil from source, so the first run is slow; pin it to a release commit.
+
+```yaml
+on: pull_request
+permissions:
+  contents: read
+jobs:
+  prose:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: writerslogic/bluepencil/.github/actions/bluepencil@main
+        with:
+          base-sha: ${{ github.event.pull_request.base.sha }}
+```
+
+To gate on thresholds instead, run `cargo install bluepencil` and `bluepencil check`.
+
+## pre-commit hook
+
+```sh
+#!/bin/sh
+files=$(git diff --cached --name-only --diff-filter=ACM -- '*.md' '*.fountain')
+[ -z "$files" ] || bluepencil check $files
+```

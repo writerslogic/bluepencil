@@ -4,19 +4,15 @@
 
 # Guide
 
-- [Installation](installation.md)
-- [Quick start](quickstart.md)
+- [Getting started](getting-started.md)
 - [Browser writing desk](browser.md)
 - [Configuration](configuration.md)
+- [Word lists](lexicons.md)
 - [Input formats](formats.md)
-- [A first revision pass](demo.md)
-- [Quality and limits](quality.md)
 - [Output](output.md)
 - [Thresholds and CI](thresholds.md)
-- [Continuous integration](ci.md)
 - [Editors](editors.md)
-- [Word lists](lexicons.md)
-- [FAQ](faq.md)
+- [Quality and limits](quality.md)
 
 # Reference
 

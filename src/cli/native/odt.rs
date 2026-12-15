@@ -4,7 +4,7 @@ use anyhow::{Context as _, Result, bail};
 use quick_xml::Reader;
 use quick_xml::events::{BytesStart, Event};
 
-use super::{MAX_XML_BYTES, attr, markdown_text, xml_reference, xml_text};
+use super::{MAX_XML_BYTES, attr, escape_markdown, xml_reference, xml_text};
 
 /// Elements inside the body that are not its running text.
 const SKIPPED: [&str; 8] =
@@ -61,7 +61,7 @@ fn render(xml: &str) -> Result<String> {
                     && let Some((marker, text)) = paragraph.take()
                     && !text.trim().is_empty()
                 {
-                    out.push(format!("{marker}{}", markdown_text(text.trim())));
+                    out.push(format!("{marker}{}", escape_markdown(text.trim())));
                 }
             }
             _ if skipped > 0 => {}

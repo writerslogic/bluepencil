@@ -20,7 +20,7 @@ pub struct RhythmOutput {
 }
 
 pub fn run(ctx: &Context, args: &RhythmArgs) -> Result<()> {
-    let docs = ctx.documents(&args.input)?;
+    let docs = ctx.mechanical_documents(&args.input)?;
     let cfg = &ctx.config.rhythm;
     let run = args.run.unwrap_or(cfg.run);
     let tolerance = args.tolerance.unwrap_or(cfg.tolerance);

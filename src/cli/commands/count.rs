@@ -22,7 +22,7 @@ pub struct CountOutput {
 }
 
 pub fn run(ctx: &Context, input: &Input) -> Result<()> {
-    let docs = ctx.documents(input)?;
+    let docs = ctx.mechanical_documents(input)?;
     let rows: Vec<(String, Counts)> = docs.iter().map(|d| (d.name.clone(), Counts::of(d))).collect();
     let total = rows.iter().fold(Counts::default(), |acc, (_, c)| acc.merge(*c));
 

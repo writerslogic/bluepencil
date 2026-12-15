@@ -4,7 +4,7 @@ use crate::cli::JoinArgs;
 use crate::context::Context;
 
 pub fn run(ctx: &Context, args: &JoinArgs) -> Result<()> {
-    let docs = ctx.documents(&args.input)?;
+    let docs = ctx.mechanical_documents(&args.input)?;
     let joined = docs.iter().map(|d| d.source.trim_end()).collect::<Vec<_>>().join("\n\n");
 
     match &args.out {

@@ -22,7 +22,7 @@ pub struct UniqueOutput {
 }
 
 pub fn run(ctx: &Context, args: &UniqueArgs) -> Result<()> {
-    let docs = ctx.documents(&args.input)?;
+    let docs = ctx.mechanical_documents(&args.input)?;
     let mut rows = Vec::new();
     let mut all: Vec<&str> = Vec::new();
     for d in &docs {

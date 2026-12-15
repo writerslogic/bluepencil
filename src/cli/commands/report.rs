@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::cache::Cache;
 use crate::cli::ReportArgs;
-use crate::context::Context;
+use crate::context::{Context, parallel};
 use crate::output::human::{minutes, thousands};
 use crate::output::table::{Align, Table};
 use crate::output::{html, json};
@@ -295,17 +295,19 @@ pub fn run(ctx: &Context, args: &ReportArgs) -> Result<()> {
     let docs = ctx.documents(&args.input)?;
     let cache = (!args.no_cache).then(|| ctx.cache());
     // Cross-document rules need every document's words, so `total` is cached only for a single document.
-    let total = if docs.len() == 1 {
-        measure_cached(ctx, cache.as_ref(), &docs[0], "all files")
-    } else {
-        measure(ctx, &docs, "all files")
-    };
-    let files: Vec<Metrics> = if docs.len() > 1 {
-        docs.iter().map(|d| measure_cached(ctx, cache.as_ref(), d, &d.name)).collect()
-    } else {
-        Vec::new()
-    };
-    let revisions = revisions(ctx, &docs);
+    let (total, files, revisions) = std::thread::scope(|scope| {
+        let total = scope.spawn(|| match docs.as_slice() {
+            [doc] => measure_cached(ctx, cache.as_ref(), doc, "all files"),
+            docs => measure(ctx, docs, "all files"),
+        });
+        let revisions = scope.spawn(|| revisions(ctx, &docs));
+        let files: Vec<Metrics> = if docs.len() > 1 {
+            parallel(docs.iter().collect(), |d| measure_cached(ctx, cache.as_ref(), d, &d.name))
+        } else {
+            Vec::new()
+        };
+        (total.join().unwrap(), files, revisions.join().unwrap())
+    });
 
     if let Some(path) = &args.html {
         let trend = match &args.trend_since {

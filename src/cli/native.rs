@@ -6,9 +6,10 @@ use std::io::{Cursor, Read};
 use std::path::Path;
 
 use anyhow::{Context as _, Result, bail};
+use bluepencil::parse::docx::{escape_markdown, xml_reference};
 use bluepencil::{Document, Format};
 use quick_xml::Reader;
-use quick_xml::events::{BytesRef, BytesStart, BytesText, Event};
+use quick_xml::events::{BytesStart, BytesText, Event};
 
 use crate::cli::InputFormat;
 
@@ -49,25 +50,10 @@ pub fn convert(path: &Path, kind: InputFormat) -> Result<(String, Format)> {
 
 fn rtf_markdown(bytes: &[u8]) -> Result<String> {
     let render = |p: &rtf::Paragraph| match p.level {
-        0 => markdown_text(&p.text),
-        level => format!("{} {}", "#".repeat(level), markdown_text(&p.text)),
+        0 => escape_markdown(&p.text),
+        level => format!("{} {}", "#".repeat(level), escape_markdown(&p.text)),
     };
     Ok(rtf::paragraphs(bytes)?.iter().map(render).collect::<Vec<_>>().join("\n\n"))
-}
-
-/// Escapes what the Markdown parser would read as markup in text that has none.
-fn markdown_text(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    if text.starts_with(['#', '>', '-', '+', '|', '=', '~']) {
-        out.push('\\');
-    }
-    for c in text.chars() {
-        if matches!(c, '*' | '_' | '`' | '[' | '<' | '\\') {
-            out.push('\\');
-        }
-        out.push(c);
-    }
-    out
 }
 
 pub fn load(path: &Path) -> Result<Option<Vec<Document>>> {
@@ -116,21 +102,6 @@ fn attr(e: &BytesStart<'_>, key: &str) -> Result<Option<String>> {
 
 fn xml_text(t: &BytesText<'_>) -> Result<String> {
     Ok(quick_xml::escape::unescape(t.as_ref()).context("invalid XML text entity")?.into_owned())
-}
-
-fn xml_reference(reference: &BytesRef<'_>) -> Result<String> {
-    if let Some(character) = reference.resolve_char_ref().context("invalid XML character reference")? {
-        return Ok(character.to_string());
-    }
-    let value = match reference.as_ref() {
-        "amp" => "&",
-        "lt" => "<",
-        "gt" => ">",
-        "quot" => "\"",
-        "apos" => "'",
-        other => bail!("unsupported XML entity &{other};"),
-    };
-    Ok(value.to_string())
 }
 
 fn fdx(bytes: &[u8]) -> Result<String> {
