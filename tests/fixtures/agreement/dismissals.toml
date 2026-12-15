@@ -1,0 +1,59 @@
+[[dismiss]]
+passage = "The keeper laughed dryly and shut the book."
+rules = ["habit"]
+
+[[dismiss]]
+passage = "A line the writer kept in chapter one."
+rules = ["adverbial-tag"]
+
+[[dismiss]]
+passage = "A line the writer kept in chapter two."
+rules = ["adverbial-tag"]
+
+[[dismiss]]
+passage = "A line the writer kept in chapter three."
+rules = ["adverbial-tag"]
+
+[[dismiss]]
+passage = "A line the writer kept in chapter four."
+rules = ["adverbial-tag"]
+
+[[dismiss]]
+passage = "A line the writer kept in chapter five."
+rules = ["adverbial-tag"]
+
+[[dismiss]]
+passage = "A line the writer kept in chapter six."
+rules = ["adverbial-tag"]
+
+[[dismiss]]
+passage = "A line the writer kept in chapter seven."
+rules = ["adverbial-tag"]
+
+[[dismiss]]
+passage = "A line the writer kept in chapter eight."
+rules = ["adverbial-tag"]
+
+[[dismiss]]
+passage = "A line the writer kept in chapter nine."
+rules = ["adverbial-tag"]
+
+[[dismiss]]
+passage = "A line the writer kept in chapter ten."
+rules = ["adverbial-tag"]
+
+[[dismiss]]
+passage = "A line the writer kept in chapter eleven."
+rules = ["adverbial-tag"]
+
+[[dismiss]]
+passage = "A line the writer kept in chapter twelve."
+rules = ["adverbial-tag"]
+
+[[dismiss]]
+passage = "A line the writer kept in chapter thirteen."
+rules = ["adverbial-tag"]
+
+[[dismiss]]
+passage = "A line the writer kept in chapter fourteen."
+rules = ["adverbial-tag"]
