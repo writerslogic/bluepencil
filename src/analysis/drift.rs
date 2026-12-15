@@ -1,10 +1,36 @@
 use super::{Finding, pov, tense};
-use crate::{Document, Span};
+use crate::{Document, Sentence, Span};
 
-#[derive(Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Signal {
     Tense,
     Person,
+}
+
+/// A word that shows the tense or person of its sentence.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Mark {
+    /// Its index among the words of the paragraph.
+    word: u32,
+    signal: Signal,
+    class: u8,
+}
+
+impl Mark {
+    pub(crate) fn all(sentences: &[Sentence]) -> Box<[Self]> {
+        let mut marks = Vec::new();
+        let mut index = 0;
+        for sentence in sentences {
+            for word in &sentence.words {
+                let tense = tense::signal(&word.lower).map(|class| (Signal::Tense, class));
+                if let Some((signal, class)) = tense.or_else(|| Some((Signal::Person, pov::signal(&word.lower)?))) {
+                    marks.push(Self { word: index, signal, class: class as u8 });
+                }
+                index += 1;
+            }
+        }
+        marks.into()
+    }
 }
 
 struct Run {
@@ -24,6 +50,9 @@ pub(crate) struct DriftStream {
     min_sentences: usize,
     min_dominance: usize,
     cursor: (usize, usize, usize),
+    /// Words of the paragraph already read, and its marks.
+    read: usize,
+    mark: usize,
     sentence: [usize; 3],
     counts: [usize; 3],
     /// Separate stretches of first-person narration; a lone intrusion is one, a narrator recurs.
@@ -43,6 +72,8 @@ impl DriftStream {
             min_sentences,
             min_dominance,
             cursor: (0, 0, 0),
+            read: 0,
+            mark: 0,
             sentence: [0; 3],
             counts: [0; 3],
             first_runs: 0,
@@ -131,24 +162,26 @@ impl DriftStream {
             let sentence = &paragraph.sentences[s];
             let unread = &sentence.words[w..];
             let read = unread.len().min(budget);
-            for word in &unread[..read] {
-                let class = match self.signal {
-                    Signal::Tense => tense::signal(&word.lower),
-                    Signal::Person => pov::signal(&word.lower),
-                };
-                if let Some(class) = class
-                    && !doc.in_dialogue(word.span)
-                    && !paragraph.quoted_at(word.span.start)
-                {
-                    self.sentence[class] += 1;
+            let marks = &paragraph.marks()[self.mark..];
+            for mark in marks.iter().take_while(|mark| (mark.word as usize) < self.read + read) {
+                self.mark += 1;
+                let span = unread[mark.word as usize - self.read].span;
+                if mark.signal == self.signal && !doc.in_dialogue(span) && !paragraph.quoted_at(span.start) {
+                    self.sentence[usize::from(mark.class)] += 1;
                 }
             }
+            self.read += read;
             budget -= read.max(1);
             self.cursor = if read < unread.len() {
                 (p, s, w + read)
             } else {
                 self.finish_sentence(sentence.span, paragraph.section);
-                if s + 1 < paragraph.sentences.len() { (p, s + 1, 0) } else { (p + 1, 0, 0) }
+                if s + 1 < paragraph.sentences.len() {
+                    (p, s + 1, 0)
+                } else {
+                    (self.read, self.mark) = (0, 0);
+                    (p + 1, 0, 0)
+                }
             };
         }
         false

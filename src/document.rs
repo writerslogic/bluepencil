@@ -9,6 +9,7 @@ use foldhash::{HashMap, HashMapExt};
 use foldhash::{HashSet, HashSetExt};
 use serde::Serialize;
 
+use crate::analysis::drift::Mark;
 use crate::location::{LineIndex, Position};
 use crate::span::Span;
 use crate::{parse, text};
@@ -74,6 +75,7 @@ pub struct Paragraph {
     quote_lead: text::quotes::QuoteEffect,
     quote_entry: text::quotes::QuoteState,
     protected_block: bool,
+    marks: OnceLock<Box<[Mark]>>,
     pub(crate) metrics: OnceLock<ParagraphMetrics>,
     pub(crate) readability: OnceLock<crate::stats::readability::ReadabilityTotals>,
 }
@@ -91,6 +93,7 @@ impl Paragraph {
             quote_lead: Default::default(),
             quote_entry: Default::default(),
             protected_block: false,
+            marks: OnceLock::new(),
             metrics: OnceLock::new(),
             readability: OnceLock::new(),
         }
@@ -111,6 +114,10 @@ impl Paragraph {
     #[cfg(feature = "graph")]
     pub(crate) fn opens_outside_quotes(&self) -> bool {
         self.quote_entry == Default::default()
+    }
+
+    pub(crate) fn marks(&self) -> &[Mark] {
+        self.marks.get_or_init(|| Mark::all(&self.sentences))
     }
 
     fn metrics(&self, prose: &str) -> &ParagraphMetrics {
@@ -719,6 +726,7 @@ impl Document {
             entry.stem.take();
         }
         for p in &mut self.paragraphs {
+            p.marks.take();
             p.metrics.take();
             p.readability.take();
         }
@@ -993,6 +1001,8 @@ fn token_bytes(p: &Paragraph) -> usize {
     p.sentences.capacity() * std::mem::size_of::<Sentence>()
         + p.sentences.iter().map(|s| s.words.capacity() * std::mem::size_of::<Word>()).sum::<usize>()
         + p.quotes.retained_bytes()
+        // About a quarter of the words of a story.
+        + p.words / 4 * std::mem::size_of::<Mark>()
 }
 
 type SentenceShape = (Span, Span, usize, Option<usize>, [Option<Arc<String>>; 3]);
