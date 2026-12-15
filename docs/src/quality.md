@@ -40,24 +40,26 @@ Edited novels have almost no agreement errors or misspelled names, so most findi
 
 `review`, the language server, and the editors list a finding when its kind scores at least 20: about how many in a hundred of that kind an editor would be likely to mark. `--all`, or `confidence = 0` under `[review]`, lists everything. The other commands, `check`, and `report` count everything.
 
-The scores come from 1,940 findings in the 16 development novels, labeled useful, right but not useful, or wrong. With the rules and scores fixed, 1,113 findings in the other eight novels were then labeled and measured once; nothing was changed afterwards:
+The scores come from 3,990 findings labeled useful, right but not useful, or wrong: 3,053 in the 24 novels and 937 in 429 short stories posted to a writing forum. With the rules and scores fixed at [`88f62bd`](https://github.com/writerslogic/bluepencil/commit/88f62bd), 1,120 findings in 412 more of those stories were labeled and measured once:
 
 | | Per 1,000 words | Useful | Right | Harmful edit |
 | --- | ---: | ---: | ---: | ---: |
-| Shown, the 16 novels behind the scores | 3.9 | 40% | 95% | 2% |
-| Shown, the other 8 | 3.8 | 30% | 90% | 5% |
-| Hidden, the 16 novels behind the scores | 59.5 | 9% | 90% | 3% |
-| Hidden, the other 8 | 60.1 | 6% | 89% | 4% |
+| Shown, the text behind the scores | 4.4 | 47% | 95% | 1% |
+| Shown, the other 412 stories | 4.1 | 41% | 92% | 3% |
+| Hidden, the text behind the scores | 59.1 | 8% | 91% | 0% |
+| Hidden, the other 412 stories | 62.9 | 12% | 95% | 1% |
 
-`node benchmarks/quality/precision/precision.mjs measure development` (or `measure confirmation`) prints each kind.
+`node benchmarks/quality/precision/precision.mjs measure drafts-confirmation` prints each kind, for the rules as they are now.
 
-- **Expect about three in ten of the findings shown to be useful**, not the four in ten the scores were set on. That is still five times the share among those hidden. Long sentences, a quarter of what is shown, fell most among the common kinds, from 60% to 35%. Intensifiers measured 19, just under the line.
-- **Claude, an AI model, gave all the labels**, and also chose what the scores depend on, so the second set is new text but not an independent judge. No editor has checked either. Only findings the rules report were labeled, so nothing here says what they miss. The [README](https://github.com/writerslogic/bluepencil/blob/main/benchmarks/quality/precision/README.md) has the instructions it followed.
-- **About three in four useful findings are hidden**, because they sit among many more that are not. Echoes, adverbs, filter words, hedges, passives, monotony, and repeated phrases are hidden whole or almost whole: use `--all`, or their own commands, when you revise for one of them.
+- **Expect about four in ten of the findings shown to be useful in a draft like these**, and fewer in an edited novel. The stories are by amateurs, mostly unrevised, and about 500 words long. No manuscript of a novel was measured.
+- **About four in five useful findings are hidden**, because they sit among many more that are not. Echoes, adverbs, hedges, passives, monotony, and repeated phrases are hidden whole or almost whole: use `--all`, or their own commands, when you revise for one of them. No group of adverbs or echoes tried so far was useful often enough to show.
+- Some words are shown only in the uses that were often useful. "Very tired" is shown, and "not very tired" is not; "she saw the door open" is shown, and "she felt" and "she knew" are not. Filter words are still the weakest common kind: 28% were useful in the 412 stories.
+- **Agreement did badly in the 412 stories**: where the subject was a noun, 23 of 31 reports were false alarms, such as "the door handle" read as a verb. The rule has since stopped making eleven of the false reports labeled in the stories and novels, and reports where the verb ends its phrase, as a noun would, are hidden. In all 841 stories, 21 of the 32 that are still shown are right, but those stories are where the mistakes were found, so that figure is likely too high.
+- **Claude, an AI model, gave all the labels**, and also wrote the rules and chose the scores, so the 412 stories are new text but not an independent judge. No editor has checked any of them. Only findings the rules report were labeled, so nothing here says what they miss. The [README](https://github.com/writerslogic/bluepencil/blob/main/benchmarks/quality/precision/README.md) has the instructions it followed.
 - Findings in dialogue are marked down, partly because the labeling instructions say that what a character says is theirs to say badly.
-- The novels were edited and date from 1813 to 1926. A draft has more worth marking.
-- Agreement is scored on learners' writing instead ([below](#agreement)), since published novels have almost no such errors. In the eight novels it made 59 reports: 35 were false alarms, 20 marked dialect or older usage, and 4 marked errors in the narration.
 - Shifts of person are hidden because the rule misfires where a book changes narrator, as in a collection of stories or a preface, and not because such shifts do not matter.
+
+An earlier version was measured the same way on eight of the novels before they were used to set scores: 30% of what it showed was useful, against 40% in the sixteen behind its scores.
 
 ## Stylometry
 
@@ -154,6 +156,6 @@ uv run --no-project --with numpy --with scipy python -I benchmarks/quality/style
 
 Agreement compares possible subjects and word roles against leaving the text unchanged, and suggests a repair only when it wins by the margin (default 6). It abstains in literary syntax: noun–verb homographs ("cast a glance"), unreal conditionals, coordinated subjects, and archaic forms. On whole Write & Improve learner documents it recovered 148 of 543 annotated agreement edits, against 133 for the original rules, while syntax-verified harmful suggestions on GUM prose fell from 13 to 6. On the BLiMP agreement set it reached 96.7% precision, with fewer false alerts than LanguageTool at matched recall; neural taggers led on some natural-writing sets.
 
-Those figures predate later changes that stop the rule from reading a noun, an adjective, or the subject of another clause as its subject or verb ("a cheerful grin", "how much money do we need"). On 109,000 words of learners' writing used for development (FCE and W&I+LOCNESS), the rule now makes 118 reports, and 95 of them point at a real agreement error; before, 97 of 135 did. The annotators had marked 54 of the 95, and Claude judged the rest. Results on the BLiMP development sentences are unchanged. On the 16 development novels reports fell from 314 to 258, one for every 7,900 words; about half of those are false alarms, and most of the rest are dialect.
+Those figures predate later changes that stop the rule from reading a noun, an adjective, or the subject of another clause as its subject or verb ("a cheerful grin", "how much money do we need"). On 109,000 words of learners' writing used for development (FCE and W&I+LOCNESS), the rule now makes 114 reports, and 95 of them point at a real agreement error; before, 97 of 135 did. The annotators had marked 54 of the 95, and Claude judged the rest. Results on the BLiMP development sentences are unchanged. On the 16 development novels reports fell from 314 to 254, one for every 8,000 words; about half of those are false alarms, and most of the rest are dialect. Reports [in amateur stories](#which-findings-are-shown) are right more often than that, and less often than in learners' writing.
 
 [`agreement_eval.py`](https://github.com/writerslogic/bluepencil/blob/main/benchmarks/quality/agreement_eval.py) scores the CLI on FCE, BLiMP, and CoNLL-2014 under the digests in `agreement-protocol.json`. The full study, with external-tool comparisons, ablations, and edit-replay timings, is in the repository history at [`4c33fde`](https://github.com/writerslogic/bluepencil/tree/4c33fde/benchmarks/quality).

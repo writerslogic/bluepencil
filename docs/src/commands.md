@@ -194,7 +194,7 @@ bluepencil review chapters/one.md --json
 bluepencil review chapters/one.md --all
 ```
 
-Findings are ranked by confidence: how many in a hundred of that kind were [worth marking](quality.md#which-findings-are-shown) in published novels. Only those at or above `[review] confidence` (default 20) are listed, so most echoes, adverbs, filter words, hedges, and passives are left out, and the last line says how many. `--all` lists everything, or set `confidence = 0` to do the same in editors. `--json` gives each finding's `confidence`.
+Findings are ranked by confidence: how many in a hundred of that kind were [worth marking](quality.md#which-findings-are-shown) in novels and amateur stories. Only those at or above `[review] confidence` (default 20) are listed, so echoes, adverbs, hedges, passives, and most filter words are left out, and the last line says how many. `--all` lists everything, or set `confidence = 0` to do the same in editors. `--json` gives each finding's `confidence`.
 
 It also leaves out what rarely helps while writing, such as echoes across a heading and repeated openers in dialogue, so counts can be lower than those of the separate commands.
 
