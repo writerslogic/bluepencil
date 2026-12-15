@@ -629,10 +629,6 @@ impl Document {
         self.vocabulary.iter().map(|(word, entry)| (word.as_str(), entry.count))
     }
 
-    pub(crate) fn paragraph_origin(&self, id: u64) -> usize {
-        self.paragraphs[self.paragraph_index(id)].span.start
-    }
-
     pub(crate) fn paragraph_index(&self, id: u64) -> usize {
         self.paragraph_indices[&id]
     }

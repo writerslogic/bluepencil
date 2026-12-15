@@ -1,4 +1,6 @@
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::hash_map::{Entry, RandomState};
+use std::collections::{BTreeMap, HashMap};
+use std::hash::{BuildHasher, BuildHasherDefault, Hasher};
 use std::ops::Bound::{Excluded, Unbounded};
 use std::sync::Arc;
 
@@ -76,131 +78,231 @@ impl Coverage {
     }
 }
 
+/// Where a phrase starts: its paragraph, and its first word counted from the paragraph's first.
+type Place = (u64, u32);
+
+/// Every place a phrase starts, in order. Most phrases have one, so the entry is kept small.
+enum Places {
+    One(u64, u32),
+    #[allow(clippy::box_collection)]
+    Many(Box<Vec<Place>>),
+}
+
+impl Places {
+    fn count(&self) -> usize {
+        match self {
+            Self::One(..) => 1,
+            Self::Many(places) => places.len(),
+        }
+    }
+
+    fn get(&self, at: usize) -> Place {
+        match self {
+            Self::One(owner, word) => (*owner, *word),
+            Self::Many(places) => places[at],
+        }
+    }
+
+    fn add(&mut self, place: Place) {
+        match self {
+            Self::One(owner, word) => {
+                let mut places = vec![(*owner, *word), place];
+                places.sort_unstable();
+                *self = Self::Many(Box::new(places));
+            }
+            Self::Many(places) => {
+                let at = if places.last() < Some(&place) {
+                    places.len()
+                } else {
+                    places.partition_point(|other| *other < place)
+                };
+                places.insert(at, place);
+            }
+        }
+    }
+
+    /// Drops the places in a paragraph and returns how many are left.
+    fn remove(&mut self, paragraph: u64) -> usize {
+        match self {
+            Self::One(owner, _) => usize::from(*owner != paragraph),
+            Self::Many(places) => {
+                let from = places.partition_point(|&(owner, _)| owner < paragraph);
+                let to = places.partition_point(|&(owner, _)| owner <= paragraph);
+                places.drain(from..to);
+                let left = places.len();
+                if let [(owner, word)] = places[..] {
+                    *self = Self::One(owner, word);
+                } else {
+                    places.shrink_to(2 * left);
+                }
+                left
+            }
+        }
+    }
+
+    fn bytes(count: usize) -> usize {
+        match count {
+            0 => 0,
+            1 => 32,
+            _ => 56 + count * size_of::<Place>(),
+        }
+    }
+}
+
+/// The indexed words, each under a number that is free again once no paragraph uses the word.
+#[derive(Default)]
+struct Vocabulary {
+    numbers: HashMap<Arc<String>, u32>,
+    words: Vec<(Arc<String>, usize)>,
+    free: Vec<u32>,
+}
+
+impl Vocabulary {
+    fn add(&mut self, word: &Arc<String>) -> u32 {
+        if let Some(&number) = self.numbers.get(word) {
+            self.words[number as usize].1 += 1;
+            return number;
+        }
+        let number = self.free.pop().unwrap_or(self.words.len() as u32);
+        if number as usize == self.words.len() {
+            self.words.push((word.clone(), 1));
+        } else {
+            self.words[number as usize] = (word.clone(), 1);
+        }
+        self.numbers.insert(word.clone(), number);
+        number
+    }
+
+    fn remove(&mut self, number: u32) {
+        let (word, uses) = &mut self.words[number as usize];
+        *uses -= 1;
+        if *uses == 0 {
+            self.numbers.remove(word);
+            *word = Arc::default();
+            self.free.push(number);
+        }
+    }
+
+    fn phrase(&self, words: &[u32]) -> String {
+        words.iter().map(|&number| self.words[number as usize].0.as_str()).collect::<Vec<_>>().join(" ")
+    }
+}
+
+/// A paragraph's words by number, which is all it takes to compare its phrases or to find them
+/// again when it is removed.
 #[derive(Default)]
 struct Owner {
-    keys: Vec<(usize, Arc<String>)>,
+    words: Vec<u32>,
+    /// Where each sentence read to its end stops in `words`.
+    ends: Vec<u32>,
     sentence: usize,
     word: usize,
     complete: bool,
 }
 
-enum OwnerSpans {
-    One([Span; 1]),
-    Many(Vec<Span>),
-}
-
-impl OwnerSpans {
-    fn new(spans: Vec<Span>) -> Self {
-        if spans.len() == 1 { Self::One([spans[0]]) } else { Self::Many(spans) }
+impl Owner {
+    fn phrase(&self, start: u32, words: usize) -> &[u32] {
+        &self.words[start as usize..][..words]
     }
 
     fn bytes(&self) -> usize {
-        match self {
-            Self::One(_) => 0,
-            Self::Many(spans) => spans.capacity() * size_of::<Span>(),
-        }
-    }
-
-    fn spans(&self) -> &[Span] {
-        match self {
-            Self::One(span) => span,
-            Self::Many(spans) => spans,
-        }
-    }
-
-    fn extend(&mut self, mut more: Vec<Span>) -> usize {
-        let before = self.bytes();
-        match self {
-            Self::One([span]) => {
-                more.insert(0, *span);
-                *self = Self::Many(more);
-            }
-            Self::Many(spans) => spans.append(&mut more),
-        }
-        self.bytes() - before
+        (self.words.capacity() + self.ends.capacity()) * size_of::<u32>()
     }
 }
 
-enum Postings {
-    Single(u64, OwnerSpans),
-    Shared(BTreeMap<u64, OwnerSpans>),
-}
+type Owners = HashMap<u64, Owner>;
 
-impl Postings {
-    fn add(&mut self, id: u64, spans: Vec<Span>) -> (bool, usize) {
-        match self {
-            Self::Single(owner, stored) if *owner == id => (false, stored.extend(spans)),
-            Self::Single(owner, stored) => {
-                let spans = OwnerSpans::new(spans);
-                let bytes = spans.bytes() + 96;
-                let existing = std::mem::replace(stored, OwnerSpans::Many(Vec::new()));
-                *self = Self::Shared(BTreeMap::from([(*owner, existing), (id, spans)]));
-                (true, bytes)
-            }
-            Self::Shared(owners) => match owners.entry(id) {
-                std::collections::btree_map::Entry::Occupied(entry) => (false, entry.into_mut().extend(spans)),
-                std::collections::btree_map::Entry::Vacant(entry) => {
-                    let spans = OwnerSpans::new(spans);
-                    let bytes = spans.bytes() + 64;
-                    entry.insert(spans);
-                    (true, bytes)
-                }
-            },
-        }
+/// The map's keys are fingerprints, which need no further hashing.
+#[derive(Default)]
+struct Fingerprint(u64);
+
+impl Hasher for Fingerprint {
+    fn write(&mut self, _: &[u8]) {
+        unreachable!("fingerprints are hashed as one number")
     }
-
-    fn first(&self) -> (u64, &[Span]) {
-        match self {
-            Self::Single(owner, spans) => (*owner, spans.spans()),
-            Self::Shared(owners) => {
-                let (&owner, spans) = owners.first_key_value().expect("nonempty occurrence group");
-                (owner, spans.spans())
-            }
-        }
+    fn write_u64(&mut self, fingerprint: u64) {
+        self.0 = fingerprint;
     }
-
-    fn next(&self, owner: u64) -> Option<(u64, &[Span])> {
-        match self {
-            Self::Single(..) => None,
-            Self::Shared(owners) => {
-                owners.range((Excluded(owner), Unbounded)).next().map(|(&owner, spans)| (owner, spans.spans()))
-            }
-        }
-    }
-
-    fn spans(&self, owner: u64) -> &[Span] {
-        match self {
-            Self::Single(_, spans) => spans.spans(),
-            Self::Shared(owners) => owners[&owner].spans(),
-        }
+    fn finish(&self) -> u64 {
+        self.0
     }
 }
 
-struct Group {
-    count: usize,
-    postings: Postings,
-}
-
+/// The phrases of one length. A phrase is in `clashes` when it arrived while another phrase held
+/// its fingerprint, and in `groups` otherwise.
 #[derive(Default)]
 struct Level {
-    groups: HashMap<Arc<String>, Group>,
-    candidates: BTreeSet<Arc<String>>,
+    groups: HashMap<u64, Places, BuildHasherDefault<Fingerprint>>,
+    clashes: HashMap<Box<[u32]>, Places>,
+    /// Phrases with two places or more.
+    candidates: BTreeMap<Arc<String>, Box<[u32]>>,
 }
 
-/// Optional sentence-bounded n-gram occurrence index. Offsets are paragraph-relative.
+impl Level {
+    fn holds(places: &Places, phrase: &[u32], owners: &Owners) -> bool {
+        let (owner, start) = places.get(0);
+        owners[&owner].phrase(start, phrase.len()) == phrase
+    }
+
+    fn places(&self, fingerprint: u64, phrase: &[u32], owners: &Owners) -> Option<&Places> {
+        let group = self.groups.get(&fingerprint).filter(|places| Self::holds(places, phrase, owners));
+        group.or_else(|| self.clashes.get(phrase))
+    }
+
+    /// Returns how many places the phrase now has.
+    fn add(&mut self, fingerprint: u64, phrase: &[u32], place: Place, owners: &Owners) -> usize {
+        let one = || Places::One(place.0, place.1);
+        let places = match self.groups.entry(fingerprint) {
+            Entry::Occupied(group) if Self::holds(group.get(), phrase, owners) => group.into_mut(),
+            group => match (self.clashes.get_mut(phrase), group) {
+                (Some(places), _) => places,
+                (None, Entry::Vacant(group)) => {
+                    group.insert(one());
+                    return 1;
+                }
+                (None, Entry::Occupied(_)) => {
+                    self.clashes.insert(phrase.into(), one());
+                    return 1;
+                }
+            },
+        };
+        places.add(place);
+        places.count()
+    }
+
+    /// Returns how many places the phrase had, and has left.
+    fn remove(&mut self, fingerprint: u64, phrase: &[u32], paragraph: u64, owners: &Owners) -> (usize, usize) {
+        let clash = !self.groups.get(&fingerprint).is_some_and(|places| Self::holds(places, phrase, owners));
+        let places = if clash { self.clashes.get_mut(phrase) } else { self.groups.get_mut(&fingerprint) };
+        let Some(places) = places else { return (0, 0) };
+        let (had, left) = (places.count(), places.remove(paragraph));
+        if left == 0 && clash {
+            self.clashes.remove(phrase);
+        } else if left == 0 {
+            self.groups.remove(&fingerprint);
+        }
+        (had, left)
+    }
+}
+
+/// Optional sentence-bounded n-gram occurrence index.
 #[derive(Default)]
 pub struct RepetitionIndex {
     min: usize,
     max: usize,
-    levels: BTreeMap<usize, Level>,
-    owners: HashMap<u64, Owner>,
+    /// Drawn at random, so that no text can be written to make its phrases clash.
+    multiplier: u64,
+    vocabulary: Vocabulary,
+    /// By phrase length, from `min`.
+    levels: Vec<Level>,
+    owners: Owners,
     bytes: usize,
     changed_candidate: bool,
 }
 
 impl RepetitionIndex {
     pub fn new(min: usize, max: usize) -> Self {
-        Self { min, max, ..Default::default() }
+        Self { min, max, multiplier: RandomState::new().hash_one(0) | 1, ..Default::default() }
     }
     pub fn bounds(&self) -> (usize, usize) {
         (self.min, self.max)
@@ -209,7 +311,7 @@ impl RepetitionIndex {
         self.owners.get(&owner).is_some_and(|state| state.complete)
     }
     pub fn retained_bytes(&self) -> usize {
-        self.bytes
+        self.bytes + self.vocabulary.numbers.len() * 64
     }
 
     pub fn remove(&mut self, owner: u64) {
@@ -217,34 +319,32 @@ impl RepetitionIndex {
     }
 
     pub(crate) fn remove_at_threshold(&mut self, owner: u64, min_count: usize) {
-        let Some(state) = self.owners.remove(&owner) else { return };
-        self.bytes -= state.keys.capacity() * size_of::<(usize, Arc<String>)>() + 64;
-        for (n, key) in state.keys {
-            let level = self.levels.get_mut(&n).expect("indexed n-gram level");
-            let group = level.groups.get_mut(&key).expect("indexed n-gram group");
-            self.changed_candidate |= group.count >= min_count;
-            let (count, bytes) = match &mut group.postings {
-                Postings::Single(_, spans) => (spans.spans().len(), spans.bytes()),
-                Postings::Shared(owners) => {
-                    let spans = owners.remove(&owner).expect("indexed n-gram owner");
-                    if owners.len() == 1 {
-                        let (remaining, rest) = owners.pop_first().expect("remaining n-gram owner");
-                        group.postings = Postings::Single(remaining, rest);
-                        (spans.spans().len(), spans.bytes() + 96)
-                    } else {
-                        (spans.spans().len(), spans.bytes() + 64)
+        let Some(state) = self.owners.get(&owner) else { return };
+        let (mut from, partial) = (0, state.words.len() as u32);
+        for &end in state.ends.iter().chain((state.word > 0).then_some(&partial)) {
+            let words = &state.words[..end as usize];
+            for start in from..end {
+                phrases(&words[start as usize..], self.min, self.max, self.multiplier, |phrase, fingerprint| {
+                    let level = &mut self.levels[phrase.len() - self.min.max(1)];
+                    let (had, left) = level.remove(fingerprint, phrase, owner, &self.owners);
+                    if had == left {
+                        return;
                     }
-                }
-            };
-            group.count -= count;
-            self.bytes -= bytes;
-            if group.count < 2 && level.candidates.remove(&key) {
-                self.bytes -= 32;
+                    self.changed_candidate |= had >= min_count;
+                    self.bytes -= Places::bytes(had) - Places::bytes(left);
+                    if had > 1 && left < 2 {
+                        let phrase = self.vocabulary.phrase(phrase);
+                        self.bytes -= candidate_bytes(&phrase);
+                        level.candidates.remove(&phrase);
+                    }
+                });
             }
-            if group.count == 0 {
-                self.bytes -= key.capacity() + 112;
-                level.groups.remove(&key);
-            }
+            from = end;
+        }
+        let state = self.owners.remove(&owner).expect("an indexed paragraph");
+        self.bytes -= state.bytes() + 64;
+        for number in state.words {
+            self.vocabulary.remove(number);
         }
     }
 
@@ -261,93 +361,105 @@ impl RepetitionIndex {
     }
 
     pub(crate) fn insert_chunk(&mut self, paragraph: &crate::Paragraph, mut budget: usize, min_count: usize) -> bool {
-        let owner = self.owners.entry(paragraph.id).or_insert_with(|| {
+        let id = paragraph.id;
+        let owner = self.owners.entry(id).or_insert_with(|| {
             self.bytes += 64;
             Owner::default()
         });
-        if owner.complete {
-            return true;
-        }
-        let mut segments = Vec::new();
-        while budget > 0 && owner.sentence < paragraph.sentences.len() {
-            let words = &paragraph.sentences[owner.sentence].words[owner.word..];
-            let starts = words.len().min(budget);
-            segments.push((words, starts));
-            budget -= starts.max(1);
-            if starts == words.len() {
+        let before = owner.bytes();
+        while budget > 0 && self.owners[&id].sentence < paragraph.sentences.len() {
+            let owner = self.owners.get_mut(&id).expect("the paragraph being indexed");
+            let words = &paragraph.sentences[owner.sentence].words;
+            let base = owner.ends.last().map_or(0, |&end| end as usize);
+            let starts = owner.word..words.len().min(owner.word.saturating_add(budget));
+            budget -= starts.len().max(1);
+            // The last phrases to start here end in words past it.
+            let known = owner.words.len() - base;
+            let read = words.len().min(starts.end.saturating_add(self.max));
+            owner.words.extend(words[known..read].iter().map(|word| self.vocabulary.add(&word.lower)));
+            if starts.end == words.len() {
+                owner.ends.push(owner.words.len() as u32);
                 owner.sentence += 1;
                 owner.word = 0;
             } else {
-                owner.word += starts;
+                owner.word = starts.end;
             }
-        }
-        let before = owner.keys.capacity();
-        for n in self.min..=self.max {
-            if n == 0 {
-                continue;
-            }
-            let level = self.levels.entry(n).or_default();
-            let sentences = segments.iter().map(|&(words, starts)| &words[..words.len().min(starts + n - 1)]);
-            for (phrase, mut spans) in ngram::collect(sentences, n) {
-                for span in &mut spans {
-                    span.start -= paragraph.span.start;
-                    span.end -= paragraph.span.start;
-                }
-                let count = spans.len();
-                let (key, group) = if let Some((key, _)) = level.groups.get_key_value(&phrase) {
-                    let key = key.clone();
-                    let group = level.groups.get_mut(&key).expect("existing exact n-gram");
-                    let (new_owner, bytes) = group.postings.add(paragraph.id, spans);
-                    self.bytes += bytes;
-                    if new_owner {
-                        owner.keys.push((n, key.clone()));
+            let words = &self.owners[&id].words[base..];
+            for start in starts {
+                phrases(&words[start..], self.min, self.max, self.multiplier, |phrase, fingerprint| {
+                    let length = phrase.len() - self.min.max(1);
+                    if length >= self.levels.len() {
+                        self.levels.resize_with(length + 1, Level::default);
                     }
-                    group.count += count;
-                    (key, group)
-                } else {
-                    let key = Arc::new(phrase);
-                    let spans = OwnerSpans::new(spans);
-                    self.bytes += key.capacity() + 112 + spans.bytes();
-                    let group = Group { count, postings: Postings::Single(paragraph.id, spans) };
-                    level.groups.insert(key.clone(), group);
-                    owner.keys.push((n, key.clone()));
-                    let group = level.groups.get_mut(&key).expect("inserted n-gram");
-                    (key, group)
-                };
-                if group.count >= 2 && level.candidates.insert(key) {
-                    self.bytes += 32;
-                }
-                self.changed_candidate |= group.count >= min_count;
+                    let level = &mut self.levels[length];
+                    let count = level.add(fingerprint, phrase, (id, (base + start) as u32), &self.owners);
+                    self.bytes += Places::bytes(count) - Places::bytes(count - 1);
+                    if count == 2 {
+                        let text = self.vocabulary.phrase(phrase);
+                        self.bytes += candidate_bytes(&text);
+                        level.candidates.insert(Arc::new(text), phrase.into());
+                    }
+                    self.changed_candidate |= count >= min_count;
+                });
             }
         }
-        self.bytes += (owner.keys.capacity() - before) * size_of::<(usize, Arc<String>)>();
+        let owner = self.owners.get_mut(&id).expect("the paragraph being indexed");
+        self.bytes += owner.bytes() - before;
         owner.complete = owner.sentence == paragraph.sentences.len();
         owner.complete
     }
 
     pub fn repeats(&self, doc: &Document, lex: &Lexicons, min_count: usize) -> Vec<Repeat> {
         select_repeats(self.min, self.max, min_count, lex, |n| {
-            self.levels
-                .get(&n)
-                .into_iter()
-                .flat_map(|level| &level.groups)
-                .filter_map(|(phrase, group)| {
-                    if group.count < min_count {
-                        return None;
-                    }
-                    let mut spans = Vec::with_capacity(group.count);
-                    let mut posting = Some(group.postings.first());
-                    while let Some((owner, local)) = posting {
-                        let origin = doc.paragraph_origin(owner);
-                        spans.extend(local.iter().map(|s| Span::new(origin + s.start, origin + s.end)));
-                        posting = group.postings.next(owner);
-                    }
+            let level = self.level(n).into_iter();
+            let groups = level.flat_map(|level| level.groups.values().chain(level.clashes.values()));
+            let frequent = groups.filter(|places| places.count() >= min_count);
+            frequent
+                .map(|places| {
+                    let (owner, start) = places.get(0);
+                    let phrase = self.vocabulary.phrase(self.owners[&owner].phrase(start, n));
+                    let mut spans: Vec<_> = (0..places.count()).map(|at| self.span(doc, places.get(at), n)).collect();
                     spans.sort_unstable();
-                    Some((phrase.as_str().to_owned(), spans))
+                    (phrase, spans)
                 })
                 .collect()
         })
     }
+
+    fn level(&self, words: usize) -> Option<&Level> {
+        self.levels.get(words.checked_sub(self.min.max(1))?)
+    }
+
+    fn places(&self, phrase: &[u32]) -> &Places {
+        let mut places = None;
+        phrases(phrase, phrase.len(), phrase.len(), self.multiplier, |phrase, fingerprint| {
+            places = self.level(phrase.len()).and_then(|level| level.places(fingerprint, phrase, &self.owners));
+        });
+        places.expect("an indexed phrase")
+    }
+
+    fn span(&self, doc: &Document, (owner, start): Place, words: usize) -> Span {
+        let ends = &self.owners[&owner].ends;
+        let sentence = ends.partition_point(|&end| end <= start);
+        let first = start - if sentence == 0 { 0 } else { ends[sentence - 1] };
+        let words = &doc.paragraphs[doc.paragraph_index(owner)].sentences[sentence].words[first as usize..][..words];
+        Span::new(words[0].span.start, words[words.len() - 1].span.end)
+    }
+}
+
+/// Visits the phrases of `min` to `max` words that `words` begins with, each with its fingerprint.
+fn phrases(words: &[u32], min: usize, max: usize, multiplier: u64, mut visit: impl FnMut(&[u32], u64)) {
+    let mut fingerprint = 0u64;
+    for (last, &word) in words.iter().enumerate().take(max) {
+        fingerprint = (fingerprint.rotate_left(23) ^ u64::from(word)).wrapping_mul(multiplier);
+        if last + 1 >= min {
+            visit(&words[..=last], fingerprint ^ fingerprint >> 32);
+        }
+    }
+}
+
+fn candidate_bytes(phrase: &str) -> usize {
+    phrase.len() + 96
 }
 
 pub(crate) struct RepetitionScan {
@@ -359,7 +471,7 @@ pub(crate) struct RepetitionScan {
 
 struct Candidate {
     phrase: Arc<String>,
-    owner: u64,
+    words: Box<[u32]>,
     at: usize,
     uncovered: usize,
     emit: bool,
@@ -393,19 +505,19 @@ impl RepetitionScan {
             if self.level < index.min {
                 return true;
             }
-            let level = index.levels.get(&self.level);
             let Some(candidate) = &mut self.current else {
-                let next = level.and_then(|level| match &self.after {
+                let next = index.level(self.level).and_then(|level| match &self.after {
                     Some(key) => level.candidates.range::<Arc<String>, _>((Excluded(key), Unbounded)).next(),
-                    None => level.candidates.first(),
+                    None => level.candidates.first_key_value(),
                 });
-                if let Some(key) = next {
-                    self.after = Some(key.clone());
-                    let group = &level.expect("n-gram level").groups[key];
-                    if group.count >= min_count && key.split(' ').any(|word| !lex.stopwords.contains(word)) {
+                if let Some((phrase, words)) = next {
+                    self.after = Some(phrase.clone());
+                    if index.places(words).count() >= min_count
+                        && phrase.split(' ').any(|word| !lex.stopwords.contains(word))
+                    {
                         self.current = Some(Candidate {
-                            phrase: key.clone(),
-                            owner: group.postings.first().0,
+                            phrase: phrase.clone(),
+                            words: words.clone(),
                             at: 0,
                             uncovered: 0,
                             emit: false,
@@ -420,32 +532,60 @@ impl RepetitionScan {
                 }
                 continue;
             };
-            let group = &level.expect("n-gram level").groups[&candidate.phrase];
-            let origin = doc.paragraph_origin(candidate.owner);
-            let local = group.postings.spans(candidate.owner)[candidate.at];
-            let span = Span::new(origin + local.start, origin + local.end);
+            let places = index.places(&candidate.words);
+            let span = index.span(doc, places.get(candidate.at), candidate.words.len());
             if candidate.emit {
                 self.covered.add(span);
-                emit(RepeatOccurrence { phrase: candidate.phrase.clone(), count: group.count, span });
+                emit(RepeatOccurrence { phrase: candidate.phrase.clone(), count: places.count(), span });
             } else if !self.covered.includes(span) {
                 candidate.uncovered += 1;
                 if candidate.uncovered == min_count {
                     candidate.emit = true;
-                    candidate.owner = group.postings.first().0;
                     candidate.at = 0;
                     continue;
                 }
             }
             candidate.at += 1;
-            if candidate.at == group.postings.spans(candidate.owner).len() {
-                if let Some((owner, _)) = group.postings.next(candidate.owner) {
-                    candidate.owner = owner;
-                    candidate.at = 0;
-                } else {
-                    self.current = None;
-                }
+            if candidate.at == places.count() {
+                self.current = None;
             }
         }
         false
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_index_survives_removals_and_clashing_fingerprints() {
+        let text = "He walked to the old red barn. The old red barn. No no no no no.\n\n\
+                    She saw the old red barn door, and he walked to the old red door.\n\n\
+                    No no no. He walked to the old red barn.";
+        let (doc, lex) = (Document::mechanical("t", text, crate::Format::Plain), Lexicons::default());
+        let found = |repeats: Vec<Repeat>| repeats.into_iter().map(|r| (r.phrase, r.spans)).collect::<Vec<_>>();
+        let expected = found(repeats(&doc, &lex, 2, 5, 2));
+        assert!(expected.len() > 2, "{expected:?}");
+        for clash in [false, true] {
+            let mut index = RepetitionIndex::new(2, 5);
+            if clash {
+                index.multiplier = 0;
+            }
+            let insert =
+                |index: &mut RepetitionIndex, at: usize| while !index.insert_chunk(&doc.paragraphs[at], 3, 2) {};
+            (0..3).rev().for_each(|at| insert(&mut index, at));
+            for at in [1, 0, 2] {
+                index.remove(doc.paragraphs[at].id);
+                index.insert_chunk(&doc.paragraphs[at], 4, 2);
+                index.remove(doc.paragraphs[at].id);
+                insert(&mut index, at);
+                assert_eq!(found(index.repeats(&doc, &lex, 2)), expected);
+            }
+            assert_eq!(index.levels.iter().all(|level| level.clashes.is_empty()), !clash);
+            doc.paragraphs.iter().for_each(|p| index.remove(p.id));
+            assert_eq!(index.retained_bytes(), 0);
+            assert!(index.levels.iter().all(|l| l.groups.len() + l.clashes.len() + l.candidates.len() == 0));
+        }
     }
 }
