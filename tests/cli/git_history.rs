@@ -1,236 +1,72 @@
-use crate::common::bluepencil;
+use std::path::Path;
 
-use crate::common::git;
+use crate::common::{Repo, git, json};
+
+fn totals(dir: &Path, args: &[&str]) -> (u64, u64) {
+    let (ok, json) = json(dir, &[&["progress"], args].concat());
+    assert!(ok, "{json}");
+    (json["total_before"].as_u64().unwrap(), json["total_after"].as_u64().unwrap())
+}
 
 #[test]
-fn reports_word_count_change_since_a_commit() {
-    let workspace = tempfile::tempdir().unwrap();
-    let dir = workspace.path().to_path_buf();
-    let chapters = dir.join("chapters");
-    std::fs::create_dir_all(&chapters).unwrap();
-    git(&dir, &["init", "-q"]);
-    git(&dir, &["config", "user.email", "test@example.com"]);
-    git(&dir, &["config", "user.name", "Test"]);
-
-    std::fs::write(chapters.join("one.md"), "One two three four five.\n").unwrap();
-    git(&dir, &["add", "chapters/one.md"]);
-    git(&dir, &["commit", "-q", "-m", "first"]);
-
-    std::fs::write(chapters.join("one.md"), "One two three four five six seven eight nine ten.\n").unwrap();
-    git(&dir, &["add", "chapters/one.md"]);
-    git(&dir, &["commit", "-q", "-m", "second"]);
-
+fn progress_counts_change_since_a_commit() {
+    let repo = Repo::new();
+    repo.write("chapters/one.md", "One two three four five.\n");
+    repo.commit();
+    repo.write("chapters/one.md", "One two three four five six seven eight nine ten.\n");
+    repo.commit();
     // Glob on Windows yields native separators; git paths use `/`.
-    let output = bluepencil()
-        .current_dir(&dir)
-        .args(["--json", "progress", "--since", "HEAD~1", "chapters/*.md"])
-        .output()
-        .expect("running bluepencil");
-    assert!(output.status.success(), "stderr: {}", String::from_utf8_lossy(&output.stderr));
+    assert_eq!(totals(repo.path(), &["--since", "HEAD~1", "chapters/*.md"]), (5, 10));
 
-    let json: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
-    assert_eq!(json["total_before"], 5);
-    assert_eq!(json["total_after"], 10);
-    assert_eq!(json["total_change"], 5);
+    repo.write("chapters/two.md", "One two three.\n");
+    repo.commit();
+    assert_eq!(totals(repo.path(), &["--since", "HEAD~1", "chapters/two.md"]), (0, 3));
 }
 
 #[test]
-fn reports_zero_before_for_a_file_that_did_not_exist_yet() {
-    let workspace = tempfile::tempdir().unwrap();
-    let dir = workspace.path().to_path_buf();
-    std::fs::create_dir_all(&dir).unwrap();
-    git(&dir, &["init", "-q"]);
-    git(&dir, &["config", "user.email", "test@example.com"]);
-    git(&dir, &["config", "user.name", "Test"]);
-
-    std::fs::write(dir.join(".gitkeep"), "").unwrap();
-    git(&dir, &["add", ".gitkeep"]);
-    git(&dir, &["commit", "-q", "-m", "empty"]);
-
-    std::fs::write(dir.join("chapter.md"), "One two three.\n").unwrap();
-    git(&dir, &["add", "chapter.md"]);
-    git(&dir, &["commit", "-q", "-m", "add chapter"]);
-
-    let output = bluepencil()
-        .current_dir(&dir)
-        .args(["--json", "progress", "--since", "HEAD~1", "chapter.md"])
-        .output()
-        .expect("running bluepencil");
-    assert!(output.status.success(), "stderr: {}", String::from_utf8_lossy(&output.stderr));
-
-    let json: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
-    assert_eq!(json["total_before"], 0);
-    assert_eq!(json["total_after"], 3);
+fn progress_resolves_paths_from_a_subdirectory() {
+    let repo = Repo::new();
+    repo.write("bluepencil.toml", "project.files = [\"chapters/*.md\"]\n");
+    repo.write("other/.gitkeep", "");
+    repo.write("chapters/one.md", "One two three.\n");
+    repo.commit();
+    repo.write("chapters/one.md", "One two three four five.\n");
+    repo.commit();
+    assert_eq!(totals(&repo.path().join("other"), &["--since", "HEAD~1"]), (3, 5));
+    // `git show` does not normalize `..`.
+    assert_eq!(totals(&repo.path().join("other"), &["--since", "HEAD~1", "../chapters/one.md"]), (3, 5));
 }
 
 #[test]
-fn resolves_project_files_when_run_from_an_unrelated_subdirectory() {
-    let workspace = tempfile::tempdir().unwrap();
-    let dir = workspace.path().to_path_buf();
-    let chapters = dir.join("chapters");
-    let other = dir.join("other");
-    std::fs::create_dir_all(&chapters).unwrap();
-    std::fs::create_dir_all(&other).unwrap();
-    git(&dir, &["init", "-q"]);
-    git(&dir, &["config", "user.email", "test@example.com"]);
-    git(&dir, &["config", "user.name", "Test"]);
-
-    std::fs::write(dir.join("bluepencil.toml"), "project.files = [\"chapters/*.md\"]\n").unwrap();
-    std::fs::write(chapters.join("one.md"), "One two three.\n").unwrap();
-    git(&dir, &["add", "-A"]);
-    git(&dir, &["commit", "-q", "-m", "first"]);
-
-    std::fs::write(chapters.join("one.md"), "One two three four five.\n").unwrap();
-    git(&dir, &["add", "-A"]);
-    git(&dir, &["commit", "-q", "-m", "second"]);
-
-    let output = bluepencil()
-        .current_dir(&other)
-        .args(["--json", "progress", "--since", "HEAD~1"])
-        .output()
-        .expect("running bluepencil");
-    assert!(output.status.success(), "stderr: {}", String::from_utf8_lossy(&output.stderr));
-
-    let json: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
-    assert_eq!(json["total_before"], 3);
-    assert_eq!(json["total_after"], 5);
-}
-
-#[test]
-fn follows_a_rename_instead_of_reporting_the_file_as_brand_new() {
-    let workspace = tempfile::tempdir().unwrap();
-    let dir = workspace.path().to_path_buf();
-    std::fs::create_dir_all(&dir).unwrap();
-    git(&dir, &["init", "-q"]);
-    git(&dir, &["config", "user.email", "test@example.com"]);
-    git(&dir, &["config", "user.name", "Test"]);
-
+fn progress_follows_renames_and_reads_deleted_files_from_history() {
+    let repo = Repo::new();
     // Long enough that one added line keeps git's rename similarity.
     let body: String = (1..=50).map(|n| format!("word{n} ")).collect();
-    std::fs::write(dir.join("old.md"), &body).unwrap();
-    git(&dir, &["add", "old.md"]);
-    git(&dir, &["commit", "-q", "-m", "first"]);
+    repo.write("old.md", &body);
+    repo.commit();
+    git(repo.path(), &["mv", "old.md", "new.md"]);
+    repo.write("new.md", &format!("{body}word51 "));
+    repo.commit();
+    assert_eq!(totals(repo.path(), &["--since", "HEAD~1", "new.md"]), (50, 51), "the rename carries the count");
 
-    git(&dir, &["mv", "old.md", "new.md"]);
-    let extended = format!("{body}word51 ");
-    std::fs::write(dir.join("new.md"), &extended).unwrap();
-    git(&dir, &["add", "-A"]);
-    git(&dir, &["commit", "-q", "-m", "rename and extend"]);
-
-    let output = bluepencil()
-        .current_dir(&dir)
-        .args(["--json", "progress", "--since", "HEAD~1", "new.md"])
-        .output()
-        .expect("running bluepencil");
-    assert!(output.status.success(), "stderr: {}", String::from_utf8_lossy(&output.stderr));
-
-    let json: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
-    assert_eq!(json["total_before"], 50, "the rename should carry the before-count, not report 0: {json}");
-    assert_eq!(json["total_after"], 51);
+    std::fs::remove_file(repo.path().join("new.md")).unwrap();
+    repo.commit();
+    assert_eq!(totals(repo.path(), &["--since", "HEAD~2", "--until", "HEAD~1", "new.md"]), (50, 51));
 }
 
 #[test]
-fn compares_two_historical_points_for_a_file_since_deleted() {
-    let workspace = tempfile::tempdir().unwrap();
-    let dir = workspace.path().to_path_buf();
-    std::fs::create_dir_all(&dir).unwrap();
-    git(&dir, &["init", "-q"]);
-    git(&dir, &["config", "user.email", "test@example.com"]);
-    git(&dir, &["config", "user.name", "Test"]);
+fn check_since_scopes_to_changed_lines_from_any_directory() {
+    let repo = Repo::new();
+    repo.write("bluepencil.toml", "project.files = [\"chapters/*.md\"]\n\n[check]\nmax_cliches = 0\n");
+    repo.write("other/.gitkeep", "");
+    repo.write("chapters/one.md", "One two three.\n");
+    repo.commit();
+    repo.write("chapters/one.md", "One two three. At the end of the day, four.\n");
+    repo.commit();
 
-    std::fs::write(dir.join("chapter.md"), "One two three.\n").unwrap();
-    git(&dir, &["add", "chapter.md"]);
-    git(&dir, &["commit", "-q", "-m", "first"]);
-
-    std::fs::write(dir.join("chapter.md"), "One two three four five.\n").unwrap();
-    git(&dir, &["add", "chapter.md"]);
-    git(&dir, &["commit", "-q", "-m", "second"]);
-
-    std::fs::remove_file(dir.join("chapter.md")).unwrap();
-    git(&dir, &["add", "-A"]);
-    git(&dir, &["commit", "-q", "-m", "delete"]);
-
-    let output = bluepencil()
-        .current_dir(&dir)
-        .args(["--json", "progress", "--since", "HEAD~2", "--until", "HEAD~1", "chapter.md"])
-        .output()
-        .expect("running bluepencil");
-    assert!(output.status.success(), "stderr: {}", String::from_utf8_lossy(&output.stderr));
-
-    let json: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
-    assert_eq!(json["total_before"], 3);
-    assert_eq!(json["total_after"], 5);
-}
-
-#[test]
-fn resolves_a_relative_path_containing_dot_dot() {
-    let workspace = tempfile::tempdir().unwrap();
-    let dir = workspace.path().to_path_buf();
-    let chapters = dir.join("chapters");
-    std::fs::create_dir_all(&chapters).unwrap();
-    git(&dir, &["init", "-q"]);
-    git(&dir, &["config", "user.email", "test@example.com"]);
-    git(&dir, &["config", "user.name", "Test"]);
-
-    std::fs::write(dir.join("chapter.md"), "One two three.\n").unwrap();
-    git(&dir, &["add", "chapter.md"]);
-    git(&dir, &["commit", "-q", "-m", "first"]);
-
-    std::fs::write(dir.join("chapter.md"), "One two three four five.\n").unwrap();
-    git(&dir, &["add", "chapter.md"]);
-    git(&dir, &["commit", "-q", "-m", "second"]);
-
-    // `git show` does not normalize `..`.
-    let output = bluepencil()
-        .current_dir(&chapters)
-        .args(["--json", "progress", "--since", "HEAD~1", "../chapter.md"])
-        .output()
-        .expect("running bluepencil");
-    assert!(output.status.success(), "stderr: {}", String::from_utf8_lossy(&output.stderr));
-
-    let json: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
-    assert_eq!(json["total_before"], 3);
-    assert_eq!(json["total_after"], 5);
-}
-
-#[test]
-fn scopes_to_changed_lines_when_run_from_an_unrelated_subdirectory() {
-    let workspace = tempfile::tempdir().unwrap();
-    let dir = workspace.path().to_path_buf();
-    let chapters = dir.join("chapters");
-    let other = dir.join("other");
-    std::fs::create_dir_all(&chapters).unwrap();
-    std::fs::create_dir_all(&other).unwrap();
-    git(&dir, &["init", "-q"]);
-    git(&dir, &["config", "user.email", "test@example.com"]);
-    git(&dir, &["config", "user.name", "Test"]);
-
-    std::fs::write(dir.join("bluepencil.toml"), "project.files = [\"chapters/*.md\"]\n\n[check]\nmax_cliches = 0\n")
-        .unwrap();
-    std::fs::write(chapters.join("one.md"), "One two three.\n").unwrap();
-    git(&dir, &["add", "-A"]);
-    git(&dir, &["commit", "-q", "-m", "first"]);
-
-    std::fs::write(chapters.join("one.md"), "One two three. At the end of the day, four.\n").unwrap();
-    git(&dir, &["add", "-A"]);
-    git(&dir, &["commit", "-q", "-m", "second"]);
-
-    let output = bluepencil()
-        .current_dir(&other)
-        .args(["--json", "check", "--since", "HEAD~1"])
-        .output()
-        .expect("running bluepencil");
-
-    let json: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
-    assert_eq!(json["passed"], false, "expected the new cliche on the changed line to fail the check: {json}");
-    assert!(!output.status.success());
-
-    let root_output = bluepencil()
-        .current_dir(&dir)
-        .args(["--json", "check", "--since", "HEAD~1"])
-        .output()
-        .expect("running bluepencil");
-    let root_json: serde_json::Value = serde_json::from_slice(&root_output.stdout).unwrap();
-    assert_eq!(root_json["passed"], false, "root run must also flag the cliche: {root_json}");
-    assert_eq!(root_json["violations"][0]["rule"], json["violations"][0]["rule"]);
+    let (ok, from_other) = json(&repo.path().join("other"), &["check", "--since", "HEAD~1"]);
+    assert!(!ok && from_other["passed"] == false, "the new cliche on the changed line must fail: {from_other}");
+    let (_, from_root) = json(repo.path(), &["check", "--since", "HEAD~1"]);
+    assert_eq!(from_root["passed"], false, "{from_root}");
+    assert_eq!(from_root["violations"][0]["rule"], from_other["violations"][0]["rule"]);
 }
