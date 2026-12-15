@@ -4,28 +4,35 @@ use std::collections::VecDeque;
 /// The number of different words among the last `size` read.
 pub(crate) struct Window<'a> {
     size: usize,
-    words: VecDeque<&'a str>,
-    counts: HashMap<&'a str, usize>,
+    /// Each word by the order in which it first appeared.
+    numbers: HashMap<&'a str, usize>,
+    recent: VecDeque<usize>,
+    /// Uses of each numbered word within the window.
+    counts: Vec<usize>,
+    different: usize,
 }
 
 impl<'a> Window<'a> {
     pub(crate) fn new(size: usize) -> Self {
-        Self { size, words: VecDeque::with_capacity(size + 1), counts: HashMap::new() }
+        let recent = VecDeque::with_capacity(size + 1);
+        Self { size, numbers: HashMap::new(), recent, counts: Vec::new(), different: 0 }
     }
 
     /// Reads a word and returns how many are different once the window is full.
     pub(crate) fn push(&mut self, word: &'a str) -> Option<usize> {
-        self.words.push_back(word);
-        *self.counts.entry(word).or_default() += 1;
-        if self.words.len() > self.size {
-            let gone = self.words.pop_front().expect("the window is full");
-            let left = self.counts.get_mut(gone).expect("counted on entry");
-            *left -= 1;
-            if *left == 0 {
-                self.counts.remove(gone);
-            }
+        let number = *self.numbers.entry(word).or_insert(self.counts.len());
+        if number == self.counts.len() {
+            self.counts.push(0);
         }
-        (self.words.len() == self.size).then_some(self.counts.len())
+        self.recent.push_back(number);
+        self.different += usize::from(self.counts[number] == 0);
+        self.counts[number] += 1;
+        if self.recent.len() > self.size {
+            let gone = self.recent.pop_front().expect("the window is full");
+            self.counts[gone] -= 1;
+            self.different -= usize::from(self.counts[gone] == 0);
+        }
+        (self.recent.len() == self.size).then_some(self.different)
     }
 }
 
