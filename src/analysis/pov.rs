@@ -5,27 +5,6 @@ use super::Finding;
 use super::drift::{DriftStream, MIN_DOMINANCE, MIN_SENTENCES, Signal};
 use crate::document::Document;
 
-const FIRST: &[&str] = &["i", "me", "my", "mine", "myself", "we", "us", "our", "ours", "ourselves"];
-const SECOND: &[&str] = &["you", "your", "yours", "yourself", "yourselves"];
-const THIRD: &[&str] = &[
-    "he",
-    "him",
-    "his",
-    "himself",
-    "she",
-    "her",
-    "hers",
-    "herself",
-    "it",
-    "its",
-    "itself",
-    "they",
-    "them",
-    "their",
-    "theirs",
-    "themselves",
-];
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum Pov {
@@ -44,7 +23,13 @@ pub struct PovResult {
 }
 
 pub(crate) fn signal(word: &str) -> Option<usize> {
-    [FIRST, SECOND, THIRD].iter().position(|group| group.contains(&word))
+    match word {
+        "i" | "me" | "my" | "mine" | "myself" | "we" | "us" | "our" | "ours" | "ourselves" => Some(0),
+        "you" | "your" | "yours" | "yourself" | "yourselves" => Some(1),
+        "he" | "him" | "his" | "himself" | "she" | "her" | "hers" | "herself" | "it" | "its" | "itself" | "they"
+        | "them" | "their" | "theirs" | "themselves" => Some(2),
+        _ => None,
+    }
 }
 
 /// Runs of classified narration sentences that differ from the dominant grammatical person.

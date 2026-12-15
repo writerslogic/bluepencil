@@ -91,11 +91,12 @@ impl DriftStream {
         self.first_runs >= 3 && self.counts[0] * 10 >= self.counts.iter().sum::<usize>()
     }
 
-    pub(crate) fn advance(&mut self, doc: &Document, budget: usize, out: &mut Vec<Finding>) -> bool {
-        for _ in 0..budget {
+    pub(crate) fn advance(&mut self, doc: &Document, mut budget: usize, out: &mut Vec<Finding>) -> bool {
+        while budget > 0 {
             if let Some(dominant) = self.dominant {
                 let Some(run) = self.runs.get(self.next) else { return true };
                 self.next += 1;
+                budget -= 1;
                 // A first-person narrator describes other people; only second person departs from it.
                 let narrated = matches!(self.signal, Signal::Person) && dominant == 0 && run.class == 2;
                 if run.class != dominant && !narrated {
@@ -124,23 +125,27 @@ impl DriftStream {
                 if total < self.min_sentences || self.counts[dominant] * 100 < total * self.min_dominance {
                     return true;
                 }
+                budget -= 1;
                 continue;
             };
             let sentence = &paragraph.sentences[s];
-            if let Some(word) = sentence.words.get(w)
-                && !doc.in_dialogue(word.span)
-                && !paragraph.quoted_at(word.span.start)
-            {
+            let unread = &sentence.words[w..];
+            let read = unread.len().min(budget);
+            for word in &unread[..read] {
                 let class = match self.signal {
                     Signal::Tense => tense::signal(&word.lower),
                     Signal::Person => pov::signal(&word.lower),
                 };
-                if let Some(class) = class {
+                if let Some(class) = class
+                    && !doc.in_dialogue(word.span)
+                    && !paragraph.quoted_at(word.span.start)
+                {
                     self.sentence[class] += 1;
                 }
             }
-            self.cursor = if w + 1 < sentence.words.len() {
-                (p, s, w + 1)
+            budget -= read.max(1);
+            self.cursor = if read < unread.len() {
+                (p, s, w + read)
             } else {
                 self.finish_sentence(sentence.span, paragraph.section);
                 if s + 1 < paragraph.sentences.len() { (p, s + 1, 0) } else { (p + 1, 0, 0) }

@@ -5,9 +5,6 @@ use super::Finding;
 use super::drift::{DriftStream, MIN_DOMINANCE, MIN_SENTENCES, Signal};
 use crate::document::Document;
 
-const PAST_AUX: &[&str] = &["was", "were", "had", "did"];
-const PRESENT_AUX: &[&str] = &["is", "are", "am", "does", "has", "have"];
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum Tense {
@@ -24,12 +21,10 @@ pub struct TenseResult {
 }
 
 pub(crate) fn signal(word: &str) -> Option<usize> {
-    if PAST_AUX.contains(&word) || (word.len() > 3 && word.ends_with("ed")) {
-        Some(0)
-    } else if PRESENT_AUX.contains(&word) {
-        Some(1)
-    } else {
-        None
+    match word {
+        "was" | "were" | "had" | "did" => Some(0),
+        "is" | "are" | "am" | "does" | "has" | "have" => Some(1),
+        _ => (word.len() > 3 && word.ends_with("ed")).then_some(0),
     }
 }
 
