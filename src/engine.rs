@@ -1022,8 +1022,9 @@ impl AnalysisEngine {
                 Job::Evidence => {
                     #[cfg(feature = "graph")]
                     {
-                        if let Progress::Extracted = self.chapters.advance(&mut self.doc) {
-                            self.counters.evidence_extractions += 1;
+                        let limit = crate::evidence::capacity();
+                        if let Progress::Extracted(chapters) = self.chapters.advance(&mut self.doc, limit) {
+                            self.counters.evidence_extractions += chapters;
                             self.queue.push_front(job);
                         } else if self.echo_names.take().is_some_and(|previous| previous != self.doc.names) {
                             removed.extend(self.invalidate_mask(Diagnostic::Echoes.bit()));

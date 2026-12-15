@@ -242,7 +242,7 @@ impl Document {
         #[cfg(feature = "graph")]
         {
             let mut reader = crate::evidence::ChapterReader::default();
-            while let crate::evidence::Progress::Extracted = reader.advance(&mut doc) {}
+            while let crate::evidence::Progress::Extracted(_) = reader.advance(&mut doc, usize::MAX) {}
         }
         doc
     }
@@ -784,7 +784,7 @@ impl Document {
             }
         }
         let mut names = std::collections::HashSet::new();
-        self.mentioned_names(&graph, 0, &mut names);
+        self.mentioned_names(name_mentions(&graph, 0), &mut names);
         self.retain_capitalized(&mut names);
         self.names = names;
         if self.format != Format::Fountain {
@@ -809,14 +809,14 @@ impl Document {
     #[cfg(feature = "graph")]
     pub(crate) fn set_chapters<'a>(
         &mut self,
-        chapters: impl Iterator<Item = (&'a narrative_graph::DocumentAnalysis, usize)>,
+        chapters: impl IntoIterator<Item = (&'a crate::evidence::Evidence, usize)>,
     ) {
         let mut names = std::collections::HashSet::new();
         let mut dialogue = Vec::new();
-        for (graph, offset) in chapters {
-            self.mentioned_names(graph, offset, &mut names);
-            let spoken = graph.dialogue.lines.iter().flat_map(|line| &line.spoken_spans);
-            dialogue.extend(spoken.map(|&[a, b]| Span::new(a + offset, b + offset)));
+        for (evidence, offset) in chapters {
+            let absolute = |&[a, b]: &[u32; 2]| Span::new(a as usize + offset, b as usize + offset);
+            self.mentioned_names(evidence.names.iter().map(absolute), &mut names);
+            dialogue.extend(evidence.spoken.iter().map(absolute));
         }
         self.retain_capitalized(&mut names);
         self.names = names;
@@ -829,14 +829,8 @@ impl Document {
 
     /// Collects the words of every name mentioned in `graph`, which read the prose from `offset` on.
     #[cfg(feature = "graph")]
-    fn mentioned_names(
-        &self,
-        graph: &narrative_graph::DocumentAnalysis,
-        offset: usize,
-        names: &mut std::collections::HashSet<String>,
-    ) {
-        for mention in graph.mentions.iter().filter(|m| m.kind == narrative_graph::MentionKind::Name) {
-            let [start, end] = mention.span.map(|at| at + offset);
+    fn mentioned_names(&self, mentions: impl Iterator<Item = Span>, names: &mut std::collections::HashSet<String>) {
+        for Span { start, end } in mentions {
             let first = self.paragraphs.partition_point(|p| p.span.end <= start);
             for p in self.paragraphs[first..].iter().take_while(|p| p.span.start < end) {
                 let first = p.sentences.partition_point(|s| s.span.end <= start);
@@ -862,7 +856,7 @@ impl Document {
             let Ok(graph) = narrative_graph::analyze_document(part.slice(&self.prose), &Default::default()) else {
                 continue;
             };
-            self.mentioned_names(&graph, part.start, &mut names);
+            self.mentioned_names(name_mentions(&graph, part.start), &mut names);
             speakers.extend(graph.dialogue.lines.into_iter().flat_map(|line| {
                 let speaker = line.speaker;
                 line.spoken_spans
@@ -988,6 +982,12 @@ fn sentence_shape(paragraphs: &[Paragraph]) -> impl Iterator<Item = SentenceShap
             )
         })
     })
+}
+
+#[cfg(feature = "graph")]
+fn name_mentions(graph: &narrative_graph::DocumentAnalysis, offset: usize) -> impl Iterator<Item = Span> {
+    let names = graph.mentions.iter().filter(|m| m.kind == narrative_graph::MentionKind::Name);
+    names.map(move |m| Span::new(m.span[0] + offset, m.span[1] + offset))
 }
 
 fn spelling_bytes(lower: &String) -> usize {

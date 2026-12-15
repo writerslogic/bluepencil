@@ -232,7 +232,7 @@ fn an_edit_during_the_chapter_pass_restarts_it_at_the_new_offsets() {
     let config = AnalysisConfig { diagnostics: vec![bluepencil::Diagnostic::Echoes], ..Default::default() };
     let mut engine =
         AnalysisEngine::new("novel", source, Format::Markdown, config.clone(), Lexicons::shared()).unwrap();
-    engine.advance(2, &CancellationToken::default());
+    engine.advance(1, &CancellationToken::default());
     assert!(!engine.document().has_evidence(), "the pass is under way");
     engine.replace(0, Span::new(0, 0), "Mara waited.\n\n").unwrap();
     finish(&mut engine);

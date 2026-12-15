@@ -1,8 +1,10 @@
 //! Names and dialogue read chapter by chapter, so an edit re-extracts only the chapters it touched.
 use crate::{Document, Span};
-use narrative_graph::{ChapterPosition, Series};
-use std::collections::BTreeSet;
+use narrative_graph::MentionKind;
+use std::collections::{HashMap, HashSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
+use std::sync::OnceLock;
+use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 
 /// Chapters close at the first section break or anchor paragraph past the minimum, and before the
 /// maximum. Dialogue read this way differs from a whole-document reading by a few spans a novel;
@@ -12,20 +14,40 @@ const MAX_BYTES: usize = 32 * 1024;
 /// One paragraph in this many is an anchor.
 const ANCHOR_INTERVAL: u32 = 16;
 
-/// Narrative Graph's per-chapter extraction cache, with a resumable pass over one revision.
-#[derive(Default)]
+/// What the rules need from a chapter's graph: offsets of its name mentions and spoken passages.
+#[derive(Debug)]
+pub(crate) struct Evidence {
+    pub names: Box<[[u32; 2]]>,
+    pub spoken: Box<[[u32; 2]]>,
+}
+
+impl Evidence {
+    fn read(chapter: &str) -> Result<Self, String> {
+        let graph = narrative_graph::analyze_document(chapter, &Default::default()).map_err(|err| err.to_string())?;
+        // Narrative Graph refuses text long before its offsets outgrow 32 bits.
+        let offsets = |span: [usize; 2]| span.map(|at| at as u32);
+        let names = graph.mentions.iter().filter(|m| m.kind == MentionKind::Name).map(|m| offsets(m.span));
+        let spoken = graph.dialogue.lines.iter().flat_map(|line| &line.spoken_spans).map(|&span| offsets(span));
+        Ok(Self { names: names.collect(), spoken: spoken.collect() })
+    }
+}
+
+/// Evidence by chapter text, with a resumable pass over one revision.
+#[derive(Debug, Default)]
 pub(crate) struct ChapterReader {
-    series: Series,
+    read: HashMap<u64, Result<Evidence, String>>,
     pass: Option<Pass>,
 }
 
+#[derive(Debug)]
 struct Pass {
-    chapters: Vec<(ChapterPosition, Span)>,
+    chapters: Vec<(u64, Span)>,
     next: usize,
 }
 
 pub(crate) enum Progress {
-    Extracted,
+    /// How many chapters were read.
+    Extracted(usize),
     Finished,
 }
 
@@ -35,45 +57,110 @@ impl ChapterReader {
         self.pass = None;
     }
 
-    /// Extracts at most one chapter that is not cached. The last call gives `doc` its evidence.
-    pub(crate) fn advance(&mut self, doc: &mut Document) -> Progress {
+    /// Reads up to `limit` chapters that are not cached. The last call gives `doc` its evidence.
+    pub(crate) fn advance(&mut self, doc: &mut Document, limit: usize) -> Progress {
         let pass = self.pass.get_or_insert_with(|| Pass {
-            chapters: chapters(doc).into_iter().map(|span| (position(span.slice(&doc.prose)), span)).collect(),
+            chapters: chapters(doc).into_iter().map(|span| (key(span.slice(&doc.prose)), span)).collect(),
             next: 0,
         });
-        while let Some(&(position, span)) = pass.chapters.get(pass.next) {
+        let mut unread: Vec<(u64, &str)> = Vec::new();
+        while let Some(&(key, span)) = pass.chapters.get(pass.next)
+            && unread.len() < limit
+        {
             pass.next += 1;
-            // The position already identifies the text, so every chapter is at its first revision.
-            match self.series.update_chapter(position, 0, span.slice(&doc.prose)) {
-                Ok(false) => {}
-                Ok(true) => return Progress::Extracted,
-                Err(err) => doc.graph_error = Some(err.to_string()),
+            if !self.read.contains_key(&key) && unread.iter().all(|(other, _)| *other != key) {
+                unread.push((key, span.slice(&doc.prose)));
             }
         }
-        let pass = self.pass.take().expect("the pass was started above");
-        let live: BTreeSet<_> = pass.chapters.iter().map(|(position, _)| *position).collect();
-        let stale: Vec<_> = self.series.chapters().map(|(at, _)| at).filter(|at| !live.contains(at)).collect();
-        for position in stale {
-            self.series.remove_chapter(position);
+        if !unread.is_empty() {
+            let found = read_all(&unread);
+            let extracted = found.iter().filter(|evidence| evidence.is_ok()).count();
+            self.read.extend(unread.iter().map(|(key, _)| *key).zip(found));
+            return Progress::Extracted(extracted);
         }
-        let read = pass.chapters.iter().filter_map(|(at, span)| Some((self.series.chapter(*at)?, span.start)));
+        let pass = self.pass.take().expect("the pass was started above");
+        let live: HashSet<_> = pass.chapters.iter().map(|(key, _)| *key).collect();
+        self.read.retain(|key, _| live.contains(key));
+        let mut read = Vec::with_capacity(pass.chapters.len());
+        for (key, span) in &pass.chapters {
+            match &self.read[key] {
+                Ok(evidence) => read.push((evidence, span.start)),
+                Err(err) => doc.graph_error = Some(err.clone()),
+            }
+        }
         doc.set_chapters(read);
         Progress::Finished
     }
 }
 
-impl std::fmt::Debug for ChapterReader {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("ChapterReader").field("chapters", &self.series.chapters().count()).finish_non_exhaustive()
+/// Threads reading chapters in this process, so documents parsed side by side share the cores.
+static READERS: AtomicUsize = AtomicUsize::new(0);
+
+struct Reader;
+
+impl Reader {
+    fn start() -> Self {
+        READERS.fetch_add(1, Relaxed);
+        Self
+    }
+
+    fn spare() -> Option<Self> {
+        let reader = Self::start();
+        (READERS.load(Relaxed) <= cores()).then_some(reader)
     }
 }
 
+impl Drop for Reader {
+    fn drop(&mut self) {
+        READERS.fetch_sub(1, Relaxed);
+    }
+}
+
+/// One where the platform has no threads, as in a browser.
+fn cores() -> usize {
+    static CORES: OnceLock<usize> = OnceLock::new();
+    *CORES.get_or_init(|| std::thread::available_parallelism().map_or(1, usize::from))
+}
+
+/// How many chapters could be read at once now, counting the caller's own thread.
+pub(crate) fn capacity() -> usize {
+    cores().saturating_sub(READERS.load(Relaxed)).max(1)
+}
+
+/// Reads chapters on the caller's thread and on any cores that are or become idle.
+fn read_all(chapters: &[(u64, &str)]) -> Vec<Result<Evidence, String>> {
+    let results: Vec<OnceLock<_>> = chapters.iter().map(|_| OnceLock::new()).collect();
+    let next = AtomicUsize::new(0);
+    let read_next = || {
+        let at = next.fetch_add(1, Relaxed);
+        let Some((_, text)) = chapters.get(at) else { return false };
+        results[at].set(Evidence::read(text)).expect("each chapter is taken once");
+        true
+    };
+    std::thread::scope(|scope| {
+        let _reader = Reader::start();
+        loop {
+            while next.load(Relaxed) + 1 < chapters.len()
+                && let Some(reader) = Reader::spare()
+            {
+                scope.spawn(|| {
+                    let _reader = reader;
+                    while read_next() {}
+                });
+            }
+            if !read_next() {
+                break;
+            }
+        }
+    });
+    results.into_iter().map(|result| result.into_inner().expect("every chapter was read")).collect()
+}
+
 /// Identifies a chapter by its text, so moving one or editing another leaves it cached.
-fn position(text: &str) -> ChapterPosition {
+fn key(text: &str) -> u64 {
     let mut hasher = DefaultHasher::new();
     text.hash(&mut hasher);
-    let hash = hasher.finish();
-    ChapterPosition { book: (hash >> 32) as u32, chapter: hash as u32 }
+    hasher.finish()
 }
 
 /// Boundaries depend only on nearby text, so they fall in the same places after a distant edit.
