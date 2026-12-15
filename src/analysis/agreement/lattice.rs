@@ -304,7 +304,9 @@ impl<'a> Site<'a> {
                 return lattice;
             }
         }
-        if self.flags & PARTICIPLE != 0 && prefix.last().is_some_and(|w| auxiliary(lower(w))) {
+        if self.flags & PARTICIPLE != 0
+            && prefix.last().is_some_and(|w| auxiliary(lower(w)) || matches!(lower(w), "having" | "being"))
+        {
             lattice.keep(Role::Participle, 24);
         }
         if self.flags & PAST != 0
@@ -325,6 +327,11 @@ impl<'a> Site<'a> {
                 lattice.keep(Role::BareComplement, 22);
             }
             if start != 0 && boundary_hides_subject(doc, words, start) {
+                lattice.keep(Role::Unresolved, 22);
+            }
+            let earlier = |word: &str| prefix.iter().any(|w| lower(w) == word);
+            // "The contrast between this and that is"; "every stride and every turn was".
+            if earlier("and") && (earlier("between") || earlier("every") || earlier("each")) {
                 lattice.keep(Role::Unresolved, 22);
             }
             if coordinated_names(doc, prefix) {
@@ -397,6 +404,12 @@ impl<'a> Site<'a> {
         let index = words.partition_point(|w| w.span.start < head.head.start);
         let Some(word) = words.get(index) else { return };
         let nominal = pronoun(lower(word)).is_none();
+        if self.not_the_subject(doc, start, index, relation) {
+            return;
+        }
+        if relation == AgreementRelation::Relative && nominal && self.other_antecedent(start, index) {
+            lattice.keep(AgreementRole::Unresolved, 20);
+        }
         let mut support = match relation {
             AgreementRelation::Existential => 15,
             AgreementRelation::Relative => 16,
@@ -484,9 +497,110 @@ impl<'a> Site<'a> {
         self.add_finite(lattice, word.span, relation, person, number, support);
     }
 
+    /// A word before the verb that cannot be its subject.
+    fn not_the_subject(&self, doc: &Document, start: usize, index: usize, relation: AgreementRelation) -> bool {
+        let words = &self.sentence.words;
+        let word = lower(&words[index]);
+        let before = index.checked_sub(1).filter(|at| *at >= start).map(|at| lower(&words[at]));
+        let lexical = matches!(self.verb, Verb::Lexical(_));
+        let direct = relation == AgreementRelation::Subject;
+        // "How much money do we need"
+        if direct
+            && !lexical
+            && !matches!(word, "i" | "we" | "you" | "they" | "he" | "she")
+            && words.get(self.at + 1).is_some_and(|next| {
+                matches!(lower(next), "i" | "we" | "you" | "they" | "he" | "she")
+                    && gap(doc, self.target, next) == Some("")
+            })
+        {
+            return true;
+        }
+        if matches!(word, "it" | "this" | "that") {
+            // "That in those regions elephants are numerous"
+            if direct && word == "that" && index + 1 != self.at {
+                return true;
+            }
+            // "Holding it open", "flung back that offer".
+            return lexical
+                && before.is_some_and(|governor| {
+                    let particle = matches!(governor, "up" | "down" | "back" | "out" | "off" | "away" | "over");
+                    let verb = governor.ends_with("ing")
+                        || tags(governor) & (FINITE | THIRD_VERB | PARTICIPLE | PAST) != 0
+                            && tags(governor) & (SINGULAR | PLURAL) == 0;
+                    particle || verb && !embedding_verb(governor) && !auxiliary(governor)
+                });
+        }
+        if pronoun(word).is_some() {
+            return false;
+        }
+        // "There was no young Mrs. Martin"
+        if tags(word) & ADJECTIVE != 0
+            && words.get(index + 1).is_some_and(|next| {
+                index + 1 != self.at
+                    && super::title_case(doc.text(next.span))
+                    && gap(doc, &words[index], next) == Some("")
+            })
+        {
+            return true;
+        }
+        let adverb =
+            matches!(word, "up" | "down" | "back" | "out" | "off" | "away" | "over" | "today" | "tonight" | "well");
+        if adverb && before.is_none_or(|word| determiner(word) == 0) {
+            return true;
+        }
+        if !direct {
+            return false;
+        }
+        // "Bad work like this"
+        let flags = tags(word);
+        lexical
+            && index + 1 == self.at
+            && flags & ADJECTIVE != 0
+            && flags & (PLURAL | PROPER) == 0
+            && words[start..index].iter().all(|w| determiner(lower(w)) == 0)
+    }
+
+    /// "One of the others who was nearest"; "the softening influence of the arts which makes".
+    fn other_antecedent(&self, start: usize, index: usize) -> bool {
+        let who = self.at.checked_sub(1).is_some_and(|at| lower(&self.sentence.words[at]) == "who");
+        let words = &self.sentence.words[start..index];
+        words.windows(2).rev().take(5).any(|pair| {
+            let noun = lower(&pair[0]);
+            if who && noun != "one" || lower(&pair[1]) == "to" {
+                return false;
+            }
+            let agrees = |person| self.verb.form(lower(self.target), person) == lower(self.target);
+            preposition(lower(&pair[1]))
+                && (tags(noun) & (SINGULAR | PROPER) != 0 && tags(noun) & PLURAL == 0 && agrees(Person::Third)
+                    || tags(noun) & PLURAL != 0 && agrees(Person::Other))
+        })
+    }
+
     /// Words whose other roles the lexicon misses, and capitalized titles ("Miss Austen").
     fn not_a_verb(&self, doc: &Document) -> bool {
-        matches!(lower(self.target), "till" | "further" | "absent" | "wet")
+        let words = &self.sentence.words;
+        let target = lower(self.target);
+        let modifier = tags(target) & (ADJECTIVE | ADVERB) != 0;
+        let next = words.get(self.at + 1).filter(|next| gap(doc, self.target, next) == Some(""));
+        let follows = |word: &str| next.is_some_and(|next| lower(next) == word);
+        // "Very weary", "as pale as", "this pale crescent".
+        let described = match lower(&words[self.at - 1]) {
+            "very" | "too" => true,
+            "so" | "how" => modifier,
+            "as" => modifier || follows("as"),
+            // "Everybody present, except the prisoner"
+            "something" | "anything" | "nothing" | "everything" | "everybody" | "everyone" | "nobody" | "anybody" => {
+                next.is_none() && (modifier || self.flags & (FINITE | THIRD_VERB) == 0)
+            }
+            "this" | "that" => {
+                self.flags & (FINITE | THIRD_VERB) == 0
+                    && next.is_some_and(|next| tags(lower(next)) & (SINGULAR | PLURAL | ADJECTIVE) != 0)
+            }
+            _ => false,
+        };
+        described
+            || target == "long" && follows("ago")
+            || matches!(target, "till" | "further" | "absent" | "wet")
             || super::title_case(doc.text(self.target.span))
                 && !doc.text(self.target.span).chars().all(char::is_uppercase)
     }
@@ -503,11 +617,11 @@ impl<'a> Site<'a> {
             let next = &words[self.at - distance];
             // Stacked adjectives may be set off by commas: "a low, long laugh".
             if gap(doc, word, next)
-                .is_none_or(|gap| !gap.chars().all(|c| c.is_whitespace() || c == ',' && distance > 0))
+                .is_none_or(|gap| !gap.chars().all(|c| c.is_whitespace() || c == '_' || c == ',' && distance > 0))
             {
                 return false;
             }
-            if distance > 0 && matches!(raw, "this" | "that" | "some" | "another") {
+            if distance > 0 && matches!(raw, "this" | "that" | "these" | "those" | "some" | "another" | "one") {
                 return true;
             }
             if matches!(
@@ -517,14 +631,14 @@ impl<'a> Site<'a> {
                 return true;
             }
             let modifier = tags(raw) & (ADJECTIVE | PARTICIPLE) != 0
+                || raw.ends_with("ing")
+                    && words[..self.at - 1 - distance].last().is_some_and(|w| matches!(lower(w), "a" | "an"))
                 || raw.contains('-')
                 || raw == "one"
-                || tags(raw) == 0 && (raw.ends_with("ing") || raw.ends_with("less"));
-            let noun = tags(raw) & (SINGULAR | PLURAL) != 0;
+                || tags(raw) == 0
+                    && ["ing", "less", "ful", "ous", "ish", "ive", "ly", "able"].iter().any(|end| raw.ends_with(end));
             // An unlisted word is taken for an adjective only beside the target.
-            if !(modifier && (!noun || distance == 0))
-                && !(known_noun && distance == 0 && tags(raw) == 0 && super::pronoun(raw).is_none())
-            {
+            if !modifier && !(known_noun && distance == 0 && tags(raw) == 0 && super::pronoun(raw).is_none()) {
                 return false;
             }
         }
@@ -544,10 +658,15 @@ impl<'a> Site<'a> {
             return true;
         }
         if matches!(self.verb, Verb::Lexical(_)) {
-            return target == "even"
+            // "That delicate poise and transition which determine"
+            let pair = self.flags & THIRD_VERB == 0
+                && matches!(previous, "who" | "which" | "that")
+                && before.len().checked_sub(3).is_some_and(|at| lower(&before[at]) == "and");
+            return pair
+                || target == "even"
                 || target == "like" && matches!(previous, "something" | "anything" | "nothing" | "everything")
                 || target == "believe" && matches!(previous, "make" | "makes" | "made" | "making")
-                || self.flags & THIRD_VERB == 0 && matches!(previous, "god" | "lord" | "heaven" | "heavens");
+                || self.flags & THIRD_VERB == 0 && matches!(previous, "god" | "lord" | "heaven" | "heavens" | "devil");
         }
         if !matches!(target, "were" | "are" | "have" | "do") {
             return false;
@@ -1047,9 +1166,14 @@ fn proper_phrase(doc: &Document, words: &[Word], index: usize) -> bool {
 
 fn multiple_quantity_readings(doc: &Document, sentence: &Sentence, index: usize) -> bool {
     let words = &sentence.words;
-    if matches!(lower(&words[index]), "ton" | "tons" | "dozen" | "bunch")
-        && words.get(index + 1).is_some_and(|w| lower(w) == "of")
+    if matches!(
+        lower(&words[index]),
+        "ton" | "tons" | "dozen" | "bunch" | "kind" | "sort" | "range" | "variety" | "proportion"
+    ) && words.get(index + 1).is_some_and(|w| lower(w) == "of")
     {
+        return true;
+    }
+    if matches!(lower(&words[index]), "hundred" | "thousand" | "million") {
         return true;
     }
     if matches!(lower(&words[index]), "days" | "hours" | "miles" | "minutes" | "dollars" | "years" | "weeks") {
@@ -1256,9 +1380,12 @@ fn question_mark(doc: &Document, sentence: &Sentence) -> bool {
 }
 
 fn hypothetical(prefix: &[Word]) -> bool {
-    prefix
-        .iter()
-        .any(|w| matches!(lower(w), "if" | "whether" | "though" | "lest" | "wish" | "wishes" | "wished" | "suppose"))
+    prefix.iter().any(|w| {
+        matches!(
+            lower(w),
+            "if" | "whether" | "though" | "lest" | "wish" | "wishes" | "wished" | "suppose" | "supposing" | "imagine"
+        )
+    })
 }
 
 fn imperative_object(doc: &Document, words: &[Word], first: usize, at: usize) -> bool {

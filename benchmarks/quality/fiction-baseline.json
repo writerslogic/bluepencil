@@ -50,7 +50,7 @@
  "The Adventures of Sherlock Holmes": {
   "split": "development",
   "words": 104542,
-  "agreement": 1,
+  "agreement": 0,
   "continuity": 1,
   "pov": 0,
   "tense": 0,
@@ -66,7 +66,7 @@
  "Adventures of Huckleberry Finn": {
   "split": "development",
   "words": 112140,
-  "agreement": 221,
+  "agreement": 219,
   "continuity": 7,
   "pov": 0,
   "tense": 1,
@@ -82,7 +82,7 @@
  "Jane Eyre": {
   "split": "development",
   "words": 187165,
-  "agreement": 4,
+  "agreement": 2,
   "continuity": 5,
   "pov": 0,
   "tense": 12,
@@ -98,7 +98,7 @@
  "Great Expectations": {
   "split": "development",
   "words": 185485,
-  "agreement": 8,
+  "agreement": 6,
   "continuity": 9,
   "pov": 0,
   "tense": 0,
@@ -114,7 +114,7 @@
  "Treasure Island": {
   "split": "development",
   "words": 68630,
-  "agreement": 4,
+  "agreement": 1,
   "continuity": 2,
   "pov": 0,
   "tense": 2,
@@ -130,7 +130,7 @@
  "Moby-Dick": {
   "split": "development",
   "words": 214007,
-  "agreement": 30,
+  "agreement": 17,
   "continuity": 19,
   "pov": 0,
   "tense": 0,
@@ -146,7 +146,7 @@
  "Emma": {
   "split": "development",
   "words": 160537,
-  "agreement": 3,
+  "agreement": 1,
   "continuity": 4,
   "pov": 1,
   "tense": 0,
@@ -162,7 +162,7 @@
  "Middlemarch": {
   "split": "development",
   "words": 318484,
-  "agreement": 17,
+  "agreement": 4,
   "continuity": 11,
   "pov": 5,
   "tense": 5,
@@ -178,7 +178,7 @@
  "A Tale of Two Cities": {
   "split": "development",
   "words": 136523,
-  "agreement": 7,
+  "agreement": 3,
   "continuity": 2,
   "pov": 6,
   "tense": 4,
@@ -194,7 +194,7 @@
  "The Secret Garden": {
   "split": "development",
   "words": 81108,
-  "agreement": 3,
+  "agreement": 1,
   "continuity": 2,
   "pov": 0,
   "tense": 1,
@@ -210,7 +210,7 @@
  "The Hound of the Baskervilles": {
   "split": "development",
   "words": 59348,
-  "agreement": 4,
+  "agreement": 0,
   "continuity": 0,
   "pov": 0,
   "tense": 10,
@@ -226,7 +226,7 @@
  "Tess of the d\u2019Urbervilles": {
   "split": "development",
   "words": 151221,
-  "agreement": 10,
+  "agreement": 2,
   "continuity": 5,
   "pov": 11,
   "tense": 5,
@@ -258,7 +258,7 @@
  "Dracula": {
   "split": "confirmation",
   "words": 161339,
-  "agreement": 34,
+  "agreement": 31,
   "continuity": 6,
   "pov": 0,
   "tense": 93,
@@ -274,7 +274,7 @@
  "Frankenstein": {
   "split": "confirmation",
   "words": 75077,
-  "agreement": 6,
+  "agreement": 3,
   "continuity": 0,
   "pov": 0,
   "tense": 12,
@@ -306,7 +306,7 @@
  "The Picture of Dorian Gray": {
   "split": "confirmation",
   "words": 79179,
-  "agreement": 7,
+  "agreement": 6,
   "continuity": 4,
   "pov": 2,
   "tense": 4,
@@ -354,7 +354,7 @@
  "The Murder of Roger Ackroyd": {
   "split": "confirmation",
   "words": 71053,
-  "agreement": 3,
+  "agreement": 2,
   "continuity": 1,
   "pov": 0,
   "tense": 14,
@@ -370,7 +370,7 @@
  "Mrs. Dalloway": {
   "split": "confirmation",
   "words": 64048,
-  "agreement": 11,
+  "agreement": 9,
   "continuity": 1,
   "pov": 0,
   "tense": 4,

@@ -419,12 +419,35 @@ fn agreement_leaves_literary_syntax_alone() {
         "There were pride, valour, and strength in the man.",
         "Ye are late tonight.",
         "She took _such_ interest in it.",
+        "His curly mouth spread in a cheerful grin.",
+        "He emitted a low, long laugh.",
+        "He supported the captain, one as pale as the other.",
+        "Bad work like this dispelled his mildness.",
+        "Two men stood by the gate, holding it open.",
+        "He flung back that offer of theirs.",
+        "How much money do we need?",
+        "We found that in those regions elephants are numerous.",
+        "One of the others who was nearest the door leaped up.",
+        "He felt the influence of the arts which makes hardship picturesque.",
+        "A knowledge of his career having come to their ears, they left.",
+        "Everybody present, except the prisoner, looked up.",
+        "There was no young Mrs. Martin.",
+        "Every stride of the horses and every turn of the wheels was a torment.",
+        "We can do things today that were impossible then.",
     ] {
         let mut analyzer = agreement_engine(text, Format::Plain);
         finish(&mut analyzer);
         assert!(analyzer.findings(None).is_empty(), "{text}: {:?}", normalized(&analyzer));
     }
-    for text in ["The old man enjoy his tea.", "The teachers in the school was tired.", "My sister were tired."] {
+    for text in [
+        "The old man enjoy his tea.",
+        "The teachers in the school was tired.",
+        "My sister were tired.",
+        "The box of nails were heavy.",
+        "The restaurants that attracts them are new.",
+        "I think it work well.",
+        "The money do not matter.",
+    ] {
         let mut analyzer = agreement_engine(text, Format::Plain);
         finish(&mut analyzer);
         assert_eq!(analyzer.findings(None).len(), 1, "{text}");
