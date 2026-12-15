@@ -59,6 +59,18 @@ The scores come from 3,990 findings labeled useful, right but not useful, or wro
 - Findings in dialogue are marked down, partly because the labeling instructions say that what a character says is theirs to say badly.
 - Shifts of person are hidden because the rule misfires where a book changes narrator, as in a collection of stories or a preface, and not because such shifts do not matter.
 
+### Word habits
+
+A `habit` is a word that the adverb, filter, or hedge rules flag more often than its [limit](https://github.com/writerslogic/bluepencil/blob/main/data/habit-limits.md), by more than chance would explain. It needs a book, so it was measured apart from the rest, on twelve novels pinned before any of its findings there were read. Five are from 1956 to 1963, and none is behind the limits. [`habits.py`](https://github.com/writerslogic/bluepencil/blob/main/benchmarks/quality/habits.py) fetches them and prints the findings beside their labels:
+
+```sh
+uv run --no-project benchmarks/quality/habits.py target/release/bluepencil target/habits --show
+```
+
+At [`52ce2ec`](https://github.com/writerslogic/bluepencil/commit/52ce2ec) it reported 32 habits in 864,000 words: 13 useful, 16 right but not useful, and 3 wrong. The three were "golly", twice, and a name, and no longer appear. In the 24 novels behind the limits, with each compared against the other 23, 47 of 92 were useful. These are edited books, and Claude gave the labels here too. A limit comes from whole books, so a habit in a short text may belong to one scene: of those found in passages of 1,000 words, the shortest it reads, half held for the whole book, and of those found in 20,000 words, nine in ten did.
+
+### An earlier version
+
 An earlier version was measured the same way on eight of the novels before they were used to set scores: 30% of what it showed was useful, against 40% in the sixteen behind its scores.
 
 ## Stylometry

@@ -744,8 +744,9 @@ fn habits_follow_edits_and_match_a_fresh_count() {
     let filler = "The man walked to the door and opened it and sat by the road. ".repeat(40);
     let text = format!(
         "She spoke dryly to him at Fernly Park.\n\n{filler}\n\nHe answered dryly. “Actually,” she said, “I actually \
-         do.” He actually left.\n\n{filler}\n\nThey laughed dryly. He knew Fernly and Fernly and Fernly and Fernly \
-         and Fernly. Dryly, he left."
+         do.” He actually left.\n\n{filler}\n\nThey laughed dryly. \
+         Fernly was home. Fernly was far. Fernly was cold. Fernly was old. Fernly was his. He knew Fernly and Fernly \
+         and Fernly and Fernly and Fernly. Dryly, he left."
     );
     let habits = |engine: &AnalysisEngine| -> Vec<(String, Span)> {
         let found = engine.findings(None).into_iter().filter(|f| f.finding.rule == "habit");
@@ -776,6 +777,15 @@ fn habits_follow_edits_and_match_a_fresh_count() {
         finish(&mut engine);
         assert_eq!(habits(&engine).len(), expected);
     }
+}
+
+#[test]
+fn a_phrase_that_starts_with_i_is_not_a_name() {
+    let filler = "The man walked to the door and opened it and sat by the road. ".repeat(80);
+    let text = format!("{filler}{}", "He was late and I\nsuppose he was cold. ".repeat(6));
+    let doc = Document::mechanical("t", text, Format::Plain);
+    let found = bluepencil::analysis::habits::find(&doc, &Lexicons::shared());
+    assert!(found.iter().any(|f| f.message.starts_with("\"i suppose\" appears 6 times")), "{found:?}");
 }
 
 #[test]

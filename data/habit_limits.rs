@@ -328,7 +328,7 @@
     ("managed to", 210.4),
     ("manifestly", 30.7),
     ("materially", 24.9),
-    ("maybe", 778.0),
+    ("maybe", 770.0),
     ("mechanically", 46.3),
     ("meditatively", 25.1),
     ("mentally", 63.5),

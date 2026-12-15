@@ -31,6 +31,8 @@ pub struct Uses {
     pub count: usize,
     /// Whether the adverb rule flags it.
     pub adverb: bool,
+    /// How much more often it stands inside a sentence with a capital than without: "at Fernly Park".
+    named: isize,
     last: usize,
 }
 
@@ -53,22 +55,33 @@ impl<'a> Tally<'a> {
         self.paragraph.clear();
         self.paragraph.extend(
             findings
-                .filter(|(rule, _, span)| {
-                    style::diagnostic(rule).is_some_and(|source| SOURCES.contains(&source))
-                        && !names(doc, paragraph, *span)
-                })
+                .filter(|(rule, ..)| style::diagnostic(rule).is_some_and(|source| SOURCES.contains(&source)))
                 .map(|(rule, word, span)| (span, word, rule == "adverb")),
         );
         self.paragraph.sort_unstable();
         for &(span, word, adverb) in &self.paragraph {
-            let uses =
-                self.words.entry(word).or_insert(Uses { first: span, count: 0, adverb: false, last: usize::MAX });
+            let new = Uses { first: span, count: 0, adverb: false, named: 0, last: usize::MAX };
+            let uses = self.words.entry(word).or_insert(new);
             uses.adverb |= adverb;
-            if uses.last != span.start {
-                uses.last = span.start;
-                uses.count += 1;
+            if uses.last == span.start {
+                continue;
             }
+            uses.last = span.start;
+            if names(doc, paragraph, span) {
+                uses.named += 1;
+                continue;
+            }
+            uses.named -= isize::from(doc.text(span).starts_with(char::is_lowercase));
+            if uses.count == 0 {
+                uses.first = span;
+            }
+            uses.count += 1;
         }
+    }
+
+    /// The words that are not mostly names. A capital at the start of a sentence says nothing.
+    fn words(self) -> impl Iterator<Item = (&'a str, Uses)> {
+        self.words.into_iter().filter(|(_, uses)| uses.count > 0 && uses.named <= 0)
     }
 
     pub(crate) fn findings(self, words: usize) -> Vec<Finding> {
@@ -76,8 +89,7 @@ impl<'a> Tally<'a> {
             return Vec::new();
         }
         let mut found: Vec<_> = self
-            .words
-            .into_iter()
+            .words()
             .filter(|(word, uses)| {
                 uses.count >= LEAST_USES
                     && limit(word, uses.adverb).is_some_and(|limit| {
@@ -113,18 +125,19 @@ fn limit(word: &str, adverb: bool) -> Option<f64> {
     }
 }
 
-/// Whether a capital inside a sentence makes the word part of a name: "at Fernly Park".
+/// Whether a capital inside a sentence makes the word part of a name: "at Fernly Park", not "and I
+/// suppose".
 fn names(doc: &Document, paragraph: &Paragraph, span: Span) -> bool {
     let text = doc.text(span);
     text.starts_with(char::is_uppercase)
-        && !text.starts_with("I ")
+        && !text.strip_prefix('I').is_some_and(|rest| !rest.starts_with(char::is_alphabetic))
         && !paragraph.sentences.iter().any(|s| s.words.first().is_some_and(|word| word.span.start == span.start))
 }
 
 /// How often each word is flagged, for making the limits.
 pub fn uses(doc: &Document, lex: &Lexicons) -> Vec<(String, Uses)> {
     let found = style::find(doc, lex, &SOURCES);
-    let mut uses: Vec<_> = tally(doc, &found).words.into_iter().map(|(word, uses)| (word.to_owned(), uses)).collect();
+    let mut uses: Vec<_> = tally(doc, &found).words().map(|(word, uses)| (word.to_owned(), uses)).collect();
     uses.sort_unstable_by(|a, b| a.0.cmp(&b.0));
     uses
 }
