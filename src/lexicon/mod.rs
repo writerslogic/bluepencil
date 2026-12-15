@@ -527,22 +527,28 @@ impl TagLexicon {
     }
 
     /// How marked a speech verb is, or `None` for a word that is not one. Any form will do
-    /// ("whisper", "whispering"), as will a listed phrase ("chimed in").
+    /// ("whisper", "whispering"), as will a listed phrase ("chimed in"). A said-bookism that no
+    /// tier lists, such as `opined`, counts as [`TagRegister::Emotion`].
     pub fn speech_register(&self, verb: &str) -> Option<TagRegister> {
         let registers = self.registers.get_or_init(|| {
-            let listed = self
+            let speech = self
                 .speech
                 .entries
                 .iter()
                 .map(|entry| (entry.pattern.source.as_str(), TagRegister::ALL[entry.group as usize]));
-            let mut registers: HashMap<String, TagRegister> =
-                listed.clone().map(|(verb, register)| (verb.to_owned(), register)).collect();
+            let bookisms =
+                self.bookisms.entries.iter().map(|entry| (entry.pattern.source.as_str(), TagRegister::Emotion));
+            let listed = speech.chain(bookisms);
+            let mut registers = HashMap::new();
+            for (verb, register) in listed.clone() {
+                registers.entry(verb.to_owned()).or_insert(register);
+            }
             for (entry, register) in listed {
                 let (verb, rest) = entry.split_at(entry.find(' ').unwrap_or(entry.len()));
                 let forms: Vec<_> =
                     pattern::inflections(verb).into_iter().skip(1).map(|form| format!("{form}{rest}")).collect();
                 // The list holds inflected verbs too, and those have no forms of their own.
-                if forms.iter().any(|form| self.speech.lists(form)) {
+                if forms.iter().any(|form| self.speech.lists(form) || self.bookisms.lists(form)) {
                     for form in forms {
                         registers.entry(form).or_insert(register);
                     }
@@ -669,7 +675,8 @@ mod tests {
             assert_eq!(register(form), Some(TagRegister::Delivery), "{form}");
         }
         assert_eq!(register("chiming in"), Some(TagRegister::Phrasal));
-        for other in ["door", "spokes", "singed", "told her", ""] {
+        assert_eq!(register("opining"), Some(TagRegister::Emotion));
+        for other in ["door", "spokes", "singed", "spitted", "told her", ""] {
             assert_eq!(register(other), None, "{other}");
         }
     }

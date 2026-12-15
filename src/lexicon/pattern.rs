@@ -100,6 +100,7 @@ const IRREGULAR: &[(&str, &str, &str)] = &[
     ("sleep", "slept", "slept"),
     ("speak", "spoke", "spoken"),
     ("spill", "spilt", "spilled"),
+    ("spit", "spat", "spat"),
     ("split", "split", "split"),
     ("stand", "stood", "stood"),
     ("steal", "stole", "stolen"),
