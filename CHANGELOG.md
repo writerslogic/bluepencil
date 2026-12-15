@@ -4,6 +4,8 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.5.0]
+
 ### Added
 
 - `[[dismiss]]` in `bluepencil.toml` hides findings in a quoted passage until the passage changes.
@@ -132,6 +134,9 @@ All notable changes to this project are documented here. The format follows [Kee
 - Commands: `nominal`, `tags`, `speakers`, `cast`, `tense`, `pov`, `arc`, `progress`, `config`, `schema`.
 - Model-backed commands `facts` (continuity ledger), `voice` (character voice consistency), and `scenes` (scene audit), and an `--explain` flag on the word-list commands and `echoes`. Each sends the text to the Claude API, is off unless asked for, and pins every cited quote back to a real `file:line:column`. Configured under `[model]`.
 
-[Unreleased]: https://github.com/writerslogic/bluepencil/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/writerslogic/bluepencil/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/writerslogic/bluepencil/releases/tag/v0.5.0
+[0.4.0]: https://github.com/writerslogic/bluepencil/releases/tag/v0.4.0
+[0.3.1]: https://github.com/writerslogic/bluepencil/releases/tag/v0.3.1
 [0.2.0]: https://github.com/writerslogic/bluepencil/releases/tag/v0.2.0
 [0.1.0]: https://github.com/writerslogic/bluepencil/releases/tag/v0.1.0
