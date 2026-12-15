@@ -5,8 +5,6 @@ Mechanical prose analysis that runs locally.
 
 <br clear="left"/>
 
-<div align="center">
-
 [![CI](https://img.shields.io/github/actions/workflow/status/writerslogic/bluepencil/ci.yml?branch=main&label=CI)](https://github.com/writerslogic/bluepencil/actions/workflows/ci.yml)
 [![OpenSSF Scorecard](https://img.shields.io/ossf-scorecard/github.com/writerslogic/bluepencil)](https://securityscorecards.dev/viewer/?uri=github.com/writerslogic/bluepencil)
 [![crates.io](https://img.shields.io/crates/v/bluepencil.svg)](https://crates.io/crates/bluepencil)
@@ -14,8 +12,6 @@ Mechanical prose analysis that runs locally.
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue)](#license)
 
 [CLI](#cli) • [Library](#library) • [Playground](https://writerslogic.github.io/bluepencil/) • [Guide](https://writerslogic.github.io/bluepencil/docs/introduction.html) • [Contributing](#contributing)
-
-</div>
 
 ---
 
