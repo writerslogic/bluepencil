@@ -51,8 +51,8 @@ pub struct PhraseSet {
 #[derive(Debug, Clone)]
 struct Candidate {
     entry: u32,
-    /// The words that can follow the first, when the pattern fixes them.
-    second: Option<Vec<String>>,
+    /// The [`bits`](pattern::bit) of the words that can follow the first.
+    second: u64,
 }
 
 #[derive(Debug, Clone)]
@@ -102,16 +102,18 @@ impl PhraseSet {
         // "cutting-edge" is one word here and two in a pattern.
         let whole = lower.trim_matches('_').len() == first.len();
         let following = words.get(i + 1).map_or("", |word| pattern::key(&word.lower));
+        let bit = pattern::bit(following);
         // Emphasis markers can belong to the word token ("_cold_").
         let start = words[i].span.start + (lower.len() - lower.trim_start_matches('_').len());
         let mut best: Option<(&Entry, usize)> = None;
         for candidate in candidates {
-            if whole && candidate.second.as_ref().is_some_and(|second| !second.iter().any(|word| word == following)) {
+            if whole && candidate.second & bit == 0 {
                 continue;
             }
             let entry = &self.entries[candidate.entry as usize];
             if self.disabled & (1 << entry.group) == 0
                 && accept(entry.group)
+                && (!whole || entry.pattern.continues(first, following))
                 && let Some(end) = entry.pattern.match_end(prose, start, sentence.span.end)
                 && best.is_none_or(|(_, longest)| end > longest)
             {
@@ -205,19 +207,16 @@ impl PhraseSet {
     }
 
     fn index(&mut self, at: usize, pattern: &Pattern) {
-        for (first, second) in pattern.openings() {
+        pattern.openings(|first, second| {
             if !self.by_first.contains_key(first) {
                 self.by_first.insert(first.to_owned(), Vec::new());
             }
             let list = self.by_first.get_mut(first).expect("inserted above");
             match list.last_mut().filter(|last| last.entry == at as u32) {
-                Some(last) => match (&mut last.second, second) {
-                    (Some(known), Some(more)) => known.extend(more),
-                    (known, _) => *known = None,
-                },
+                Some(last) => last.second |= second,
                 None => list.push(Candidate { entry: at as u32, second }),
             }
-        }
+        });
     }
 
     fn enable_group(&mut self, group: u8, enabled: bool) {

@@ -157,7 +157,7 @@ impl std::error::Error for PatternError {}
 pub(crate) fn normalize(text: &str) -> String {
     let mut folded = String::with_capacity(text.len());
     let mut space = false;
-    for c in text.chars().flat_map(fold_char) {
+    let mut push = |c: char| {
         if c.is_whitespace() {
             space = !folded.is_empty();
         } else {
@@ -166,6 +166,9 @@ pub(crate) fn normalize(text: &str) -> String {
             }
             folded.push(c);
         }
+    };
+    for c in text.chars() {
+        if c.is_ascii() { push(c.to_ascii_lowercase()) } else { fold_char(c).for_each(&mut push) }
     }
     folded
 }
@@ -211,23 +214,40 @@ impl Pattern {
         }
     }
 
-    /// The words that can begin a match, each with those that can come next; `None` when the
-    /// second word is open or the pattern may end after the first.
-    pub fn openings(&self) -> Vec<(&str, Option<Vec<String>>)> {
+    /// Passes each word that can begin a match to `add`, with the [`bits`](bit) of those that can come
+    /// next: all of them when the second word is open or the pattern may end after the first.
+    pub fn openings(&self, mut add: impl FnMut(&str, u64)) {
         let after = match self.nodes.get(1) {
-            Some(Node::Word(next)) => Some(vec![next.clone()]),
+            Some(Node::Word(next)) => bit(next),
             Some(Node::Words(next)) if next.iter().all(|words| !words.is_empty()) => {
-                Some(next.iter().map(|words| words[0].clone()).collect())
+                next.iter().fold(0, |bits, words| bits | bit(&words[0]))
             }
-            _ => None,
+            _ => u64::MAX,
         };
         match self.nodes.first() {
-            Some(Node::Word(word)) => vec![(word, after)],
+            Some(Node::Word(word)) => add(word, after),
             Some(Node::Words(alternatives)) => {
-                let second = |words: &[String]| words.get(1).map_or(after.clone(), |word| Some(vec![word.clone()]));
-                alternatives.iter().map(|words| (words[0].as_str(), second(words))).collect()
+                for words in alternatives {
+                    add(&words[0], words.get(1).map_or(after, |word| bit(word)));
+                }
             }
             _ => unreachable!("patterns start with a word"),
+        }
+    }
+
+    /// Whether a match that begins with `first` can go on with `next`.
+    pub fn continues(&self, first: &str, next: &str) -> bool {
+        let after = || match self.nodes.get(1) {
+            Some(Node::Word(word)) => word == next,
+            Some(Node::Words(words)) => words.iter().any(|words| words.first().is_none_or(|word| word == next)),
+            _ => true,
+        };
+        match self.nodes.first() {
+            Some(Node::Words(alternatives)) => {
+                let mut begun = alternatives.iter().filter(|words| words[0] == first);
+                begun.any(|words| words.get(1).map_or_else(after, |word| word == next))
+            }
+            _ => after(),
         }
     }
 
@@ -395,8 +415,11 @@ pub(crate) fn inflections(base: &str) -> Vec<String> {
         Ok(i) => forms.extend([IRREGULAR[i].1.to_owned(), IRREGULAR[i].2.to_owned()]),
         Err(_) => forms.push(past),
     }
-    let mut seen = std::collections::HashSet::new();
-    forms.retain(|form| seen.insert(form.clone()));
+    for at in (1..forms.len()).rev() {
+        if forms[..at].contains(&forms[at]) {
+            forms.remove(at);
+        }
+    }
     forms
 }
 
@@ -535,6 +558,11 @@ fn is_apostrophe(c: char) -> bool {
 
 fn is_hyphen(c: char) -> bool {
     matches!(c, '-' | '\u{2010}' | '\u{2011}' | '\u{2012}' | '\u{2212}')
+}
+
+/// One of 64 bits that stands for a word, to rule most others out at a glance.
+pub(crate) fn bit(word: &str) -> u64 {
+    1 << (word.bytes().fold(0u8, |sum, byte| sum.wrapping_mul(31).wrapping_add(byte)) % 64)
 }
 
 /// The index key of a document word: its first hyphenated part without markers or quotes.

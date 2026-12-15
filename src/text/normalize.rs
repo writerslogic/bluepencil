@@ -1,5 +1,8 @@
 /// Lowercases and maps typographic apostrophes and hyphens to ASCII so `don’t` and `don't` match.
 pub fn fold(word: &str) -> String {
+    if word.is_ascii() {
+        return word.to_ascii_lowercase();
+    }
     word.chars().filter(|c| !PADS.contains(c)).flat_map(fold_char).collect()
 }
 
