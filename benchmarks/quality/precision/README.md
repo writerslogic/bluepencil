@@ -2,7 +2,7 @@
 
 `development.tsv` and `confirmation.tsv` hold up to 100 findings for each rule from each half of the novels in [`fiction-books.tsv`](../fiction-books.tsv): what the default settings report, drawn evenly across the books in an order set by a hash. Offsets are UTF-16 units of the pinned text. [`precision.mjs`](precision.mjs) draws, shows, and records them.
 
-**Claude, an AI model, gave every label, alone and once.** No editor has checked them, and no second reader has measured how far another would agree. The labeler saw the passage and the rule, never a confidence score. Confidence scores and changes to the rules come from the development half. The confirmation half is labeled after those are fixed, and read once.
+**Claude, an AI model, gave every label, alone and, but for 42, once.** No editor has checked them, and no second reader has measured how far another would agree. The 42 are the first `pacing` findings of the development half: two records of their labels disagreed on 12, each time 1 against 2, and a third reading settled them. Trust the line between 0 and the rest more than the line between 1 and 2. The labeler saw the passage and the rule, never a confidence score. Confidence scores and changes to the rules come from the development half. The confirmation half is labeled after those are fixed, and read once.
 
 The novels date from 1813 to 1926 and went through editing. A draft has more to mark, so these numbers say how the rules compare and how often they are simply wrong. They do not say how useful a rule is on a manuscript. Only what a rule reports is labeled, so nothing here measures what the rules miss.
 
