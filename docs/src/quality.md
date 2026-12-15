@@ -52,7 +52,7 @@ The scores come from 1,940 findings in the 16 development novels, labeled useful
 `node benchmarks/quality/precision/precision.mjs measure development` (or `measure confirmation`) prints each kind.
 
 - **Expect about three in ten of the findings shown to be useful**, not the four in ten the scores were set on. That is still five times the share among those hidden. Long sentences, a quarter of what is shown, fell most among the common kinds, from 60% to 35%. Intensifiers measured 19, just under the line.
-- **Claude, an AI model, gave all the labels**, and also chose what the scores depend on, so the second set is new text but not an independent judge. No editor has checked either. The [README](https://github.com/writerslogic/bluepencil/blob/main/benchmarks/quality/precision/README.md) has the instructions it followed.
+- **Claude, an AI model, gave all the labels**, and also chose what the scores depend on, so the second set is new text but not an independent judge. No editor has checked either. Only findings the rules report were labeled, so nothing here says what they miss. The [README](https://github.com/writerslogic/bluepencil/blob/main/benchmarks/quality/precision/README.md) has the instructions it followed.
 - **About three in four useful findings are hidden**, because they sit among many more that are not. Echoes, adverbs, filter words, hedges, passives, monotony, and repeated phrases are hidden whole or almost whole: use `--all`, or their own commands, when you revise for one of them.
 - Findings in dialogue are marked down, partly because the labeling instructions say that what a character says is theirs to say badly.
 - The novels were edited and date from 1813 to 1926. A draft has more worth marking.
