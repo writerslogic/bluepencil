@@ -1,7 +1,6 @@
-use std::process::Command;
+use crate::common::bluepencil;
 
-mod common;
-use common::git;
+use crate::common::git;
 
 #[test]
 fn reports_word_count_change_since_a_commit() {
@@ -22,7 +21,7 @@ fn reports_word_count_change_since_a_commit() {
     git(&dir, &["commit", "-q", "-m", "second"]);
 
     // Glob on Windows yields native separators; git paths use `/`.
-    let output = Command::new(env!("CARGO_BIN_EXE_bluepencil"))
+    let output = bluepencil()
         .current_dir(&dir)
         .args(["--json", "progress", "--since", "HEAD~1", "chapters/*.md"])
         .output()
@@ -52,7 +51,7 @@ fn reports_zero_before_for_a_file_that_did_not_exist_yet() {
     git(&dir, &["add", "chapter.md"]);
     git(&dir, &["commit", "-q", "-m", "add chapter"]);
 
-    let output = Command::new(env!("CARGO_BIN_EXE_bluepencil"))
+    let output = bluepencil()
         .current_dir(&dir)
         .args(["--json", "progress", "--since", "HEAD~1", "chapter.md"])
         .output()
@@ -85,7 +84,7 @@ fn resolves_project_files_when_run_from_an_unrelated_subdirectory() {
     git(&dir, &["add", "-A"]);
     git(&dir, &["commit", "-q", "-m", "second"]);
 
-    let output = Command::new(env!("CARGO_BIN_EXE_bluepencil"))
+    let output = bluepencil()
         .current_dir(&other)
         .args(["--json", "progress", "--since", "HEAD~1"])
         .output()
@@ -118,7 +117,7 @@ fn follows_a_rename_instead_of_reporting_the_file_as_brand_new() {
     git(&dir, &["add", "-A"]);
     git(&dir, &["commit", "-q", "-m", "rename and extend"]);
 
-    let output = Command::new(env!("CARGO_BIN_EXE_bluepencil"))
+    let output = bluepencil()
         .current_dir(&dir)
         .args(["--json", "progress", "--since", "HEAD~1", "new.md"])
         .output()
@@ -151,7 +150,7 @@ fn compares_two_historical_points_for_a_file_since_deleted() {
     git(&dir, &["add", "-A"]);
     git(&dir, &["commit", "-q", "-m", "delete"]);
 
-    let output = Command::new(env!("CARGO_BIN_EXE_bluepencil"))
+    let output = bluepencil()
         .current_dir(&dir)
         .args(["--json", "progress", "--since", "HEAD~2", "--until", "HEAD~1", "chapter.md"])
         .output()
@@ -182,7 +181,7 @@ fn resolves_a_relative_path_containing_dot_dot() {
     git(&dir, &["commit", "-q", "-m", "second"]);
 
     // `git show` does not normalize `..`.
-    let output = Command::new(env!("CARGO_BIN_EXE_bluepencil"))
+    let output = bluepencil()
         .current_dir(&chapters)
         .args(["--json", "progress", "--since", "HEAD~1", "../chapter.md"])
         .output()
@@ -216,7 +215,7 @@ fn scopes_to_changed_lines_when_run_from_an_unrelated_subdirectory() {
     git(&dir, &["add", "-A"]);
     git(&dir, &["commit", "-q", "-m", "second"]);
 
-    let output = Command::new(env!("CARGO_BIN_EXE_bluepencil"))
+    let output = bluepencil()
         .current_dir(&other)
         .args(["--json", "check", "--since", "HEAD~1"])
         .output()
@@ -226,7 +225,7 @@ fn scopes_to_changed_lines_when_run_from_an_unrelated_subdirectory() {
     assert_eq!(json["passed"], false, "expected the new cliche on the changed line to fail the check: {json}");
     assert!(!output.status.success());
 
-    let root_output = Command::new(env!("CARGO_BIN_EXE_bluepencil"))
+    let root_output = bluepencil()
         .current_dir(&dir)
         .args(["--json", "check", "--since", "HEAD~1"])
         .output()

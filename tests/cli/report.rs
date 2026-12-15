@@ -1,10 +1,10 @@
+use crate::common::bluepencil;
 use std::process::Command;
 
-mod common;
-use common::git;
+use crate::common::git;
 
 fn run_report(dir: &std::path::Path) -> String {
-    let output = Command::new(env!("CARGO_BIN_EXE_bluepencil"))
+    let output = bluepencil()
         .current_dir(dir)
         .args(["report", "--json", "one.md"])
         .stdin(std::process::Stdio::null())
@@ -21,7 +21,7 @@ fn no_cache_does_not_create_cache_or_gitignore() {
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("one.md"), "One two three four five.\n").unwrap();
 
-    let output = Command::new(env!("CARGO_BIN_EXE_bluepencil"))
+    let output = bluepencil()
         .current_dir(&dir)
         .args(["report", "--json", "--no-cache", "one.md"])
         .stdin(std::process::Stdio::null())
@@ -54,7 +54,7 @@ fn a_cache_entry_from_a_single_file_run_does_not_leak_its_name_into_a_later_mult
     std::fs::write(dir.join("solo.md"), "One two three four five six seven.\n").unwrap();
     std::fs::write(dir.join("other.md"), "Eight nine ten.\n").unwrap();
 
-    let output = Command::new(env!("CARGO_BIN_EXE_bluepencil"))
+    let output = bluepencil()
         .current_dir(&dir)
         .args(["report", "--json", "solo.md"])
         .stdin(std::process::Stdio::null())
@@ -62,7 +62,7 @@ fn a_cache_entry_from_a_single_file_run_does_not_leak_its_name_into_a_later_mult
         .expect("running bluepencil");
     assert!(output.status.success(), "stderr: {}", String::from_utf8_lossy(&output.stderr));
 
-    let output = Command::new(env!("CARGO_BIN_EXE_bluepencil"))
+    let output = bluepencil()
         .current_dir(&dir)
         .args(["report", "--json", "solo.md", "other.md"])
         .stdin(std::process::Stdio::null())
@@ -95,7 +95,7 @@ fn report_points_to_revisable_passages_and_escapes_html() {
     let dir = tempfile::tempdir().unwrap();
     let name = "draft&notes.md";
     std::fs::write(dir.path().join(name), "The gravel was cold. The gravel was wet.\n").unwrap();
-    let output = Command::new(env!("CARGO_BIN_EXE_bluepencil"))
+    let output = bluepencil()
         .current_dir(dir.path())
         .args(["--json", "report", name, "--html", "report.html"])
         .output()
@@ -119,11 +119,7 @@ fn report_limits_repeated_rules_to_surface_varied_observations() {
         "The gravel was cold. The gravel was wet. The gravel was dark. She looked at the road. She looked at the sky. She looked at the house. It was very quiet.\n",
     )
     .unwrap();
-    let output = Command::new(env!("CARGO_BIN_EXE_bluepencil"))
-        .current_dir(dir.path())
-        .args(["--json", "report", "draft.md"])
-        .output()
-        .unwrap();
+    let output = bluepencil().current_dir(dir.path()).args(["--json", "report", "draft.md"]).output().unwrap();
     assert!(output.status.success());
     let result: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
     let revisions = result["revisions"].as_array().unwrap();
@@ -137,11 +133,8 @@ fn report_counts_and_shortlists_the_same_narrated_perception() {
     let draft = "The foyer smelled of smoke. The syrup tasted like honey. “I think I know,” she said.\n\n\
                  She noticed the jammed lock.";
     std::fs::write(dir.path().join("draft.md"), draft).unwrap();
-    let output = Command::new(env!("CARGO_BIN_EXE_bluepencil"))
-        .current_dir(dir.path())
-        .args(["--json", "report", "draft.md", "--no-cache"])
-        .output()
-        .unwrap();
+    let output =
+        bluepencil().current_dir(dir.path()).args(["--json", "report", "draft.md", "--no-cache"]).output().unwrap();
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
     let result: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(result["total"]["filter"], 1);
@@ -166,7 +159,7 @@ fn trend_since_without_html_is_rejected() {
     git(&dir, &["add", "-A"]);
     git(&dir, &["commit", "-q", "-m", "first"]);
 
-    let output = Command::new(env!("CARGO_BIN_EXE_bluepencil"))
+    let output = bluepencil()
         .current_dir(&dir)
         .args(["report", "--trend-since", "HEAD", "chapters/one.md"])
         .stdin(std::process::Stdio::null())
@@ -202,7 +195,7 @@ fn trend_chart_reflects_word_count_growth_across_commits() {
             .to_string();
 
     let html_path = dir.join("out.html");
-    let output = Command::new(env!("CARGO_BIN_EXE_bluepencil"))
+    let output = bluepencil()
         .current_dir(&dir)
         .args([
             "report",
@@ -240,7 +233,7 @@ fn no_trend_since_omits_the_trend_section() {
     git(&dir, &["commit", "-q", "-m", "first"]);
 
     let html_path = dir.join("out.html");
-    let output = Command::new(env!("CARGO_BIN_EXE_bluepencil"))
+    let output = bluepencil()
         .current_dir(&dir)
         .args(["report", "--html", html_path.to_str().unwrap(), "chapters/one.md"])
         .stdin(std::process::Stdio::null())

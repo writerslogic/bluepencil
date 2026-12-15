@@ -1,12 +1,9 @@
-use std::process::Command;
+use crate::common::bluepencil;
 
 #[test]
 fn count_schema_is_valid_json_with_the_expected_shape() {
-    let output = Command::new(env!("CARGO_BIN_EXE_bluepencil"))
-        .args(["schema", "count"])
-        .stdin(std::process::Stdio::null())
-        .output()
-        .expect("running bluepencil");
+    let output =
+        bluepencil().args(["schema", "count"]).stdin(std::process::Stdio::null()).output().expect("running bluepencil");
     assert!(output.status.success(), "stderr: {}", String::from_utf8_lossy(&output.stderr));
 
     let schema: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
@@ -19,11 +16,8 @@ fn count_schema_is_valid_json_with_the_expected_shape() {
 #[test]
 fn unmigrated_command_reports_no_schema_rather_than_a_wrong_one() {
     // `split` is the only command without `--json` output.
-    let output = Command::new(env!("CARGO_BIN_EXE_bluepencil"))
-        .args(["schema", "split"])
-        .stdin(std::process::Stdio::null())
-        .output()
-        .expect("running bluepencil");
+    let output =
+        bluepencil().args(["schema", "split"]).stdin(std::process::Stdio::null()).output().expect("running bluepencil");
     assert!(!output.status.success());
     assert!(String::from_utf8_lossy(&output.stderr).contains("no schema"));
 }
@@ -63,7 +57,7 @@ fn every_migrated_command_prints_a_valid_schema() {
         "pov",
         "arc",
     ] {
-        let output = Command::new(env!("CARGO_BIN_EXE_bluepencil"))
+        let output = bluepencil()
             .args(["schema", command])
             .stdin(std::process::Stdio::null())
             .output()
@@ -81,12 +75,12 @@ fn every_migrated_command_prints_a_valid_schema() {
 
 #[test]
 fn count_json_output_matches_the_schema_field_for_field() {
-    let dir = std::env::temp_dir().join(format!("bluepencil-schema-count-test-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
     std::fs::write(dir.join("a.md"), "One two three.\n").unwrap();
 
-    let output = Command::new(env!("CARGO_BIN_EXE_bluepencil"))
-        .current_dir(&dir)
+    let output = bluepencil()
+        .current_dir(dir)
         .args(["--json", "count", "a.md"])
         .stdin(std::process::Stdio::null())
         .output()
@@ -106,6 +100,4 @@ fn count_json_output_matches_the_schema_field_for_field() {
     ] {
         assert!(counts[field].is_number(), "missing field `{field}` in count output: {json}");
     }
-
-    std::fs::remove_dir_all(&dir).ok();
 }

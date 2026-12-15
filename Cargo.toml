@@ -87,77 +87,20 @@ strip = true
 inherits = "release"
 
 [[test]]
-name = "chat_providers"
-path = "tests/chat_providers.rs"
-required-features = ["explain"]
-
-[[test]]
-name = "continuity"
-path = "tests/continuity.rs"
-required-features = ["cli"]
-
-[[test]]
-name = "docx"
-path = "tests/docx.rs"
+name = "cli"
+path = "tests/cli/main.rs"
 required-features = ["cli"]
 
 [[test]]
 name = "explain"
-path = "tests/explain.rs"
+path = "tests/explain/main.rs"
 required-features = ["explain"]
 
 [[test]]
-name = "init"
-path = "tests/init.rs"
-required-features = ["cli"]
-
-[[test]]
-name = "markup_formats"
-path = "tests/markup_formats.rs"
-
-[[test]]
-name = "native_imports"
-path = "tests/native_imports.rs"
-required-features = ["cli"]
-
-[[test]]
-name = "overuse"
-path = "tests/overuse.rs"
-
-[[test]]
-name = "git_history"
-path = "tests/git_history.rs"
-required-features = ["cli"]
-
-[[test]]
-name = "report"
-path = "tests/report.rs"
-required-features = ["cli"]
-
-[[test]]
-name = "schema"
-path = "tests/schema.rs"
-required-features = ["cli"]
-
-[[test]]
-name = "split"
-path = "tests/split.rs"
-required-features = ["cli"]
-
-[[test]]
-name = "text_analysis"
-path = "tests/text_analysis.rs"
-
-[[test]]
-name = "version_sync"
-path = "tests/version_sync.rs"
-required-features = ["cli"]
+name = "library"
+path = "tests/library/main.rs"
 
 [[test]]
 name = "graph_evidence"
 path = "tests/graph_evidence.rs"
 required-features = ["graph"]
-
-[[test]]
-name = "incremental"
-path = "tests/incremental.rs"

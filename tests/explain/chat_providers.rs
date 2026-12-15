@@ -1,9 +1,7 @@
+use crate::common::bluepencil;
 use std::io::Write;
 use std::net::TcpListener;
-use std::process::Command;
 use std::sync::mpsc;
-
-mod common;
 
 fn server() -> (String, mpsc::Receiver<String>) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -11,7 +9,7 @@ fn server() -> (String, mpsc::Receiver<String>) {
     let (tx, rx) = mpsc::channel();
     std::thread::spawn(move || {
         let (mut stream, _) = listener.accept().unwrap();
-        tx.send(common::read_request(&mut stream)).unwrap();
+        tx.send(crate::common::read_request(&mut stream)).unwrap();
         let note = r#"{"notes":[{"index":0,"verdict":"keep","note":"The hesitation suits the scene."}]}"#;
         let reply = serde_json::json!({"choices":[{"finish_reason":"stop","message":{"content":note}}]}).to_string();
         write!(
@@ -31,7 +29,7 @@ fn openai_provider_sends_schema_and_reads_explanation() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(dir.path().join("bluepencil.toml"), format!("[model]\nprovider = \"openai\"\nmodel = \"test-model\"\nbase_url = \"{url}\"\napi_key_env = \"BLUEPENCIL_CHAT_TEST_KEY\"\nmax_findings = 1\n")).unwrap();
     std::fs::write(dir.path().join("chapter.md"), "She was very tired.").unwrap();
-    let output = Command::new(env!("CARGO_BIN_EXE_bluepencil"))
+    let output = bluepencil()
         .current_dir(dir.path())
         .args(["hedges", "chapter.md", "--explain", "--json"])
         .env("BLUEPENCIL_CHAT_TEST_KEY", "test-secret")
@@ -61,7 +59,7 @@ fn openrouter_and_compatible_providers_use_chat_completions() {
         )
         .unwrap();
         std::fs::write(dir.path().join("chapter.md"), "She was very tired.").unwrap();
-        let output = Command::new(env!("CARGO_BIN_EXE_bluepencil"))
+        let output = bluepencil()
             .current_dir(dir.path())
             .args(["hedges", "chapter.md", "--explain", "--json"])
             .env("BLUEPENCIL_CHAT_TEST_KEY", "test-secret")

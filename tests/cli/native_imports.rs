@@ -1,5 +1,5 @@
+use crate::common::bluepencil;
 use std::io::Write;
-use std::process::Command;
 
 use zip::ZipWriter;
 use zip::write::SimpleFileOptions;
@@ -25,7 +25,7 @@ fn count_reads_native_writing_files_through_cli() {
     std::fs::write(project.join("novel.scrivx"), r#"<ScrivenerProject><Binder><BinderItem Type="DraftFolder" UUID="DRAFT"><Title>Draft</Title><Children><BinderItem Type="Text" UUID="ONE"><Title>Chapter</Title></BinderItem></Children></BinderItem></Binder></ScrivenerProject>"#).unwrap();
     std::fs::write(project.join("Files/Data/ONE/content.rtf"), br#"{\rtf1\ansi She walked home.}"#).unwrap();
 
-    let output = Command::new(env!("CARGO_BIN_EXE_bluepencil"))
+    let output = bluepencil()
         .current_dir(dir.path())
         .args(["--json", "count", "scene.fdx", "notes.tbx", "sheet.ulyz", "novel.scriv"])
         .output()
@@ -34,11 +34,7 @@ fn count_reads_native_writing_files_through_cli() {
     let result: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(result["total"]["words"], 12);
 
-    let globbed = Command::new(env!("CARGO_BIN_EXE_bluepencil"))
-        .current_dir(dir.path())
-        .args(["--json", "count", "**/*"])
-        .output()
-        .unwrap();
+    let globbed = bluepencil().current_dir(dir.path()).args(["--json", "count", "**/*"]).output().unwrap();
     assert!(globbed.status.success(), "{}", String::from_utf8_lossy(&globbed.stderr));
     let result: serde_json::Value = serde_json::from_slice(&globbed.stdout).unwrap();
     assert_eq!(result["total"]["words"], 12);
@@ -54,7 +50,7 @@ fn archive(path: &std::path::Path, entries: &[(&str, &str)]) {
 }
 
 fn json(dir: &std::path::Path, args: &[&str]) -> serde_json::Value {
-    let output = Command::new(env!("CARGO_BIN_EXE_bluepencil")).current_dir(dir).arg("--json").args(args).output();
+    let output = bluepencil().current_dir(dir).arg("--json").args(args).output();
     let output = output.unwrap();
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
     serde_json::from_slice(&output.stdout).unwrap()

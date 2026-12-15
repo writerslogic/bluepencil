@@ -41,3 +41,8 @@ pub fn read_request(stream: &mut TcpStream) -> String {
     }
     String::from_utf8_lossy(&bytes[..header_end + len]).into_owned()
 }
+
+/// The `bluepencil` binary built for this test run.
+pub fn bluepencil() -> Command {
+    Command::new(env!("CARGO_BIN_EXE_bluepencil"))
+}

@@ -5,8 +5,6 @@ use std::net::TcpListener;
 use std::process::Command;
 use std::sync::mpsc;
 
-mod common;
-
 /// Serves one HTTP request with a canned streamed Messages API reply whose text is
 /// `reply_text`, and hands back the raw request (headers and body).
 fn one_shot_server(reply_text: &str) -> (String, mpsc::Receiver<String>) {
@@ -29,7 +27,7 @@ fn one_shot_server(reply_text: &str) -> (String, mpsc::Receiver<String>) {
     );
     std::thread::spawn(move || {
         let (mut stream, _) = listener.accept().unwrap();
-        tx.send(common::read_request(&mut stream)).unwrap();
+        tx.send(crate::common::read_request(&mut stream)).unwrap();
         let _ = write!(
             stream,
             "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{}",
@@ -56,7 +54,7 @@ fn workspace(base_url: &str) -> tempfile::TempDir {
 }
 
 fn bluepencil(dir: &std::path::Path) -> Command {
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_bluepencil"));
+    let mut cmd = crate::common::bluepencil();
     cmd.current_dir(dir).stdin(std::process::Stdio::null());
     cmd
 }
