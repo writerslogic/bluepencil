@@ -451,6 +451,14 @@ fn agreement_leaves_literary_syntax_alone() {
         "If there was they might have stopped me.",
         "Cut it close at the end.",
         "His eyes saw everything clearly yet were hazy.",
+        "He was the scientist who helped launch the robots.",
+        "I remember feeling relief wash over me.",
+        "Inside there were hundreds of insects.",
+        "Even shaking hands is impossible now.",
+        "All the events that happened in my life that were too good to be true scared me.",
+        "The handcuffs were too tight.",
+        "My brother quit last year.",
+        "The station broadcast the warning twice.",
     ] {
         let mut analyzer = agreement_engine(text, Format::Plain);
         finish(&mut analyzer);

@@ -583,7 +583,7 @@ fn competing_nominal(doc: &Document, words: &[Word], start: usize, at: usize) ->
     false
 }
 
-fn auxiliary(word: &str) -> bool {
+pub(crate) fn auxiliary(word: &str) -> bool {
     matches!(
         word,
         "is" | "are"
@@ -754,6 +754,10 @@ fn collective(word: &str) -> bool {
             | "sheep"
             | "spacecraft"
             | "species"
+            // Plurals the word list has only as singulars.
+            | "handcuffs"
+            | "seas"
+            | "tabs"
     )
 }
 

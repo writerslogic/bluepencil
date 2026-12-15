@@ -95,7 +95,13 @@ pub fn confidence(doc: &Document, finding: &FindingRef<'_>) -> u8 {
         "pov-drift" => 0,
         "subject-verb-agreement" => {
             let subject = finding.related.map(|span| doc.text(span).to_lowercase());
-            if matches!(subject.as_deref(), Some("i" | "we" | "you" | "they" | "he" | "she" | "it")) { 88 } else { 46 }
+            if matches!(subject.as_deref(), Some("i" | "we" | "you" | "they" | "he" | "she" | "it")) {
+                88
+            } else if ends_phrase(doc, finding.span) {
+                2
+            } else {
+                46
+            }
         }
         "repeated-starter" => {
             let pronoun = ["i", "he", "she", "it", "we", "they", "his", "her", "its", "my", "our", "their"]
@@ -170,6 +176,17 @@ fn stresses(doc: &Document, span: Span) -> bool {
         )
     });
     !denied && !measured
+}
+
+/// Whether the verb at `span` is followed as a noun would be, with nothing of its own: "a hand on the
+/// door handle.", "an impress of reserve", not "another faction believe it".
+fn ends_phrase(doc: &Document, span: Span) -> bool {
+    let Some((_, _, after)) = around(doc, span) else { return false };
+    !crate::analysis::agreement::auxiliary(&doc.text(span).to_lowercase())
+        && after.first().is_none_or(|next| {
+            !doc.text(Span::new(span.end, next.span.start)).trim().is_empty()
+                || matches!(next.lower.as_str(), "and" | "of" | "or" | "that" | "which" | "who")
+        })
 }
 
 /// How often each repeated phrase is left once dismissed passages are set aside.
@@ -252,6 +269,20 @@ mod tests {
             ("She felt the door open.", "filter", false),
         ] {
             let has = |least| shown(text, least).iter().any(|(found, _)| *found == rule);
+            assert!(has(0), "{text}");
+            assert_eq!(has(CONFIDENCE), strong, "{text}");
+        }
+    }
+
+    #[test]
+    fn a_verb_that_may_be_a_noun_is_shown_only_with_something_after_it() {
+        for (text, strong) in [
+            ("The boy flirt.", false),
+            ("The boy flirt with her.", true),
+            ("The boys was.", true),
+            ("Another faction believe it.", true),
+        ] {
+            let has = |least| shown(text, least).iter().any(|(found, _)| *found == "subject-verb-agreement");
             assert!(has(0), "{text}");
             assert_eq!(has(CONFIDENCE), strong, "{text}");
         }

@@ -310,6 +310,7 @@ impl<'a> Site<'a> {
             lattice.keep(Role::Participle, 24);
         }
         if self.flags & PAST != 0
+            || matches!(lower(self.target), "broadcast" | "quit")
             || self.flags & THIRD_VERB == 0 && matches!(self.verb, Verb::Lexical(_)) && past_context(words, at)
         {
             lattice.keep(Role::Past, 22);
@@ -435,7 +436,7 @@ impl<'a> Site<'a> {
                 lattice.keep(AgreementRole::Unresolved, 20);
             }
             if self.completes_phrase(doc, words, index)
-                || nominal && relation == AgreementRelation::Subject && self.ends_compound(doc, words, start)
+                || nominal && relation == AgreementRelation::Subject && self.ends_compound(doc, words, start, index)
             {
                 lattice.keep(AgreementRole::Noun, 22);
             }
@@ -512,6 +513,18 @@ impl<'a> Site<'a> {
         let lexical = matches!(self.verb, Verb::Lexical(_));
         let direct = relation == AgreementRelation::Subject;
         let joined = self.at.checked_sub(1).map_or("", |at| lower(&words[at]));
+        // "Inside there were insects"
+        if direct && joined == "there" && index + 1 != self.at {
+            return true;
+        }
+        // "Even shaking hands is impossible"
+        if direct
+            && index + 1 == self.at
+            && matches!(lower(self.target), "is" | "was" | "has" | "does")
+            && before.is_some_and(|word| word.ends_with("ing") && tags(word) & PARTICIPLE != 0)
+        {
+            return true;
+        }
         // "So vivid it felt like they weren't"; "his eyes saw everything clearly yet were hazy".
         if direct && index + 1 != self.at && matches!(joined, "i" | "he" | "she" | "we" | "they")
             || relation == AgreementRelation::Relative && matches!(joined, "and" | "but" | "or" | "yet")
@@ -583,6 +596,16 @@ impl<'a> Site<'a> {
     /// "One of the others who was nearest"; "the softening influence of the arts which makes".
     fn other_antecedent(&self, start: usize, index: usize) -> bool {
         let who = self.at.checked_sub(1).is_some_and(|at| lower(&self.sentence.words[at]) == "who");
+        // "All the events that happened in my life that were too good to be true"
+        let plural = self.verb.form(lower(self.target), Person::Other) == lower(self.target);
+        let earlier = self.sentence.words[..index]
+            .windows(2)
+            .rev()
+            .take(8)
+            .any(|pair| plural && relativizer(lower(&pair[1])) && tags(lower(&pair[0])) & PLURAL != 0);
+        if earlier {
+            return true;
+        }
         let words = &self.sentence.words[start..index];
         words.windows(2).rev().take(5).any(|pair| {
             let noun = lower(&pair[0]);
@@ -749,11 +772,20 @@ impl<'a> Site<'a> {
 
     /// The target may close a compound with the noun before it: "one city block", "the delivery
     /// man outfit he wore". Only a word without evidence of use as a verb is taken for a noun.
-    fn ends_compound(&self, doc: &Document, words: &[Word], start: usize) -> bool {
+    fn ends_compound(&self, doc: &Document, words: &[Word], start: usize, head: usize) -> bool {
         let Some(previous) = self.at.checked_sub(1).map(|at| lower(&words[at])) else { return false };
         let next = words.get(self.at + 1).filter(|next| gap(doc, self.target, next) == Some(""));
         // "A spotlight worry Jason"
         let named = next.is_some_and(|next| super::title_case(doc.text(next.span)) && lower(next) != "i");
+        // "Lots of computer games"
+        if self.flags & THIRD_VERB != 0 {
+            let base = self.verb.form(lower(self.target), Person::Other);
+            return head + 1 != self.at
+                && pronoun(previous).is_none()
+                && tags(previous) & SINGULAR != 0
+                && (self.flags & PLURAL != 0 || tags(base) & SINGULAR != 0)
+                && !unambiguous_object(doc, words, self.at);
+        }
         if self.flags & (super::FINITE | THIRD_VERB) != 0
             || pronoun(previous).is_some()
             || tags(previous) & SINGULAR == 0
@@ -1302,8 +1334,14 @@ fn contracted_modal(word: &str) -> bool {
 fn object_complement(prefix: &[Word]) -> bool {
     let [left @ .., governor, object] = prefix else { return false };
     let governor = lower(governor);
-    // "A career of making people laugh"
-    if matches!(governor, "making" | "letting") && tags(lower(object)) & (SINGULAR | PLURAL) != 0 {
+    // "A scientist who helped launch the robots"
+    if matches!(lower(object), "help" | "helps" | "helped" | "helping") {
+        return true;
+    }
+    // "A career of making people laugh", "feeling relief wash over me"
+    if matches!(governor, "making" | "letting" | "feeling" | "hearing" | "seeing" | "watching")
+        && tags(lower(object)) & (SINGULAR | PLURAL) != 0
+    {
         return true;
     }
     (!left.is_empty() || matches!(governor, "let" | "lets" | "make" | "help"))
