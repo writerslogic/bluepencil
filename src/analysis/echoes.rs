@@ -183,6 +183,27 @@ pub(crate) fn parallel_opening(paragraph: &crate::Paragraph, sentence: usize) ->
     (start..end).filter(|&i| i != sentence && parallel(i)).take(2).count() == 2
 }
 
+/// Whether a sentence cannot belong to a run of similar ones: it opens a parallel, or it is a title.
+pub(crate) fn breaks_run(prose: &str, paragraph: &crate::Paragraph, sentence: usize) -> bool {
+    parallel_opening(paragraph, sentence) || is_title(prose, &paragraph.sentences[sentence])
+}
+
+/// A line of a contents list, a caption, or a heading: every word that matters starts with a capital.
+fn is_title(prose: &str, sentence: &crate::Sentence) -> bool {
+    let mut capitals = false;
+    for word in &sentence.words {
+        match prose[word.span.start..].chars().next() {
+            Some(c) if c.is_uppercase() || c.is_numeric() => capitals = true,
+            _ if matches!(
+                word.lower.as_str(),
+                "a" | "an" | "and" | "at" | "by" | "for" | "in" | "of" | "on" | "or" | "the" | "to" | "with"
+            ) => {}
+            _ => return false,
+        }
+    }
+    capitals
+}
+
 fn intentional_pause(doc: &Document, first: Span, second: Span) -> bool {
     let gap = &doc.prose[first.end..second.start];
     gap.len() <= 12

@@ -9,7 +9,6 @@ advance planning
 advance warning
 all-time record
 armed gunman
-{ask} a question
 assembled together
 at this point in time
 basic fundamentals
@@ -105,7 +104,6 @@ personal {friend|opinion}
 pre-plan
 {preplan}
 present time
-{protest} against
 {prove} conclusively
 {raise} up
 reason why

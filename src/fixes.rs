@@ -212,7 +212,7 @@ mod tests {
         for (source, flagged, expected) in [
             ("The door was really heavy.", "really", "The door was heavy."),
             ("Suddenly, the door opened.", "Suddenly", "The door opened."),
-            ("Just before noon it rained.", "Just", "Before noon it rained."),
+            ("Just then it rained.", "Just", "Then it rained."),
             ("He knew, of course, that it rained.", "of course", "He knew that it rained."),
             ("It was a very old house.", "very", "It was an old house."),
             ("It was an extremely heavy door.", "extremely", "It was a heavy door."),

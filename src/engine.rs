@@ -541,11 +541,11 @@ impl ContextScan {
             };
             match &mut self.rule {
                 ContextRule::Rhythm(stream) => {
-                    if !stream.observe(p, self.sentence, out) {
+                    if !stream.observe(&doc.prose, p, self.sentence, out) {
                         continue;
                     }
                 }
-                ContextRule::Starters(stream) => stream.observe(p, self.sentence, out),
+                ContextRule::Starters(stream) => stream.observe(&doc.prose, p, self.sentence, out),
                 ContextRule::DialogueTags | ContextRule::Drift(_) => unreachable!("rule has its own cursor"),
             }
             self.sentence += 1;

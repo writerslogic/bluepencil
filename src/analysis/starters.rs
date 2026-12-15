@@ -23,7 +23,7 @@ pub fn starters(doc: &Document, run: usize) -> Starters {
     let mut stream = StarterStream::new(run);
     for p in &doc.paragraphs {
         for index in 0..p.sentences.len() {
-            stream.observe(p, index, &mut findings);
+            stream.observe(&doc.prose, p, index, &mut findings);
         }
     }
     stream.finish(&mut findings);
@@ -45,10 +45,10 @@ impl StarterStream {
         Self { min_run, active: None }
     }
 
-    pub(crate) fn observe(&mut self, p: &crate::Paragraph, index: usize, out: &mut Vec<Finding>) {
+    pub(crate) fn observe(&mut self, prose: &str, p: &crate::Paragraph, index: usize, out: &mut Vec<Finding>) {
         let s = &p.sentences[index];
         let Some(word) = s.words.first() else { return };
-        if super::echoes::parallel_opening(p, index) {
+        if super::echoes::breaks_run(prose, p, index) {
             self.finish(out);
         } else if let Some((start, section, span, count)) = &mut self.active
             && *section == p.section
@@ -89,5 +89,13 @@ mod tests {
             assert_eq!(result.findings.len(), if count >= 3 { 2 } else { 0 });
             assert_eq!(result.sentence[0].1, count * 2);
         }
+    }
+
+    #[test]
+    fn contents_lists_are_not_runs() {
+        let list = "CHAPTER I.\n\nCHAPTER II.\n\nCHAPTER III.\n\nCHAPTER IV.\n\nThe Rats of the Wall.\n\nThe Red Room.\n\nThe Door.";
+        let doc = Document::parse("test.txt", list, Format::Plain);
+        assert!(starters(&doc, 3).findings.is_empty());
+        assert!(super::super::rhythm::rhythm(&doc, 4, 3, 40).findings.is_empty());
     }
 }

@@ -38,7 +38,7 @@ at the end of {poss} rope
 at the end of {poss} tether
 at {poss} wits' end
 {avoid} it like the plague
-back against the wall
+{have} {poss} back against the wall
 back in the saddle
 back to square one
 back to the drawing board
@@ -346,9 +346,9 @@ only time will tell
 out of sight, out of mind
 out of the blue
 out of the frying pan
-out of the woods
-over the hill
-over the moon
+{be} out of the woods
+{be} over the hill
+{be} over the moon
 {paint} the town red
 pandora's box
 par for the course

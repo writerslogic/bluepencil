@@ -66,6 +66,43 @@ pub(crate) fn is_adjective(word: &str) -> bool {
     flags & ADJECTIVE != 0 && flags & USUALLY_NOUN == 0
 }
 
+/// An adjective that cannot also say where, how far, or how hard: "tired", not "out" or "straight".
+pub(crate) fn is_quality(word: &str) -> bool {
+    is_adjective(word)
+        && !preposition(word)
+        && !matches!(
+            word,
+            "away"
+                | "back"
+                | "close"
+                | "down"
+                | "far"
+                | "fast"
+                | "first"
+                | "forward"
+                | "further"
+                | "hard"
+                | "less"
+                | "long"
+                | "longer"
+                | "more"
+                | "most"
+                | "much"
+                | "only"
+                | "out"
+                | "right"
+                | "round"
+                | "sharp"
+                | "straight"
+                | "up"
+        )
+}
+
+/// A word that can name a thing and does not describe one.
+pub(crate) fn is_noun(word: &str) -> bool {
+    tags(word) & (SINGULAR | PLURAL) != 0 && !is_adjective(word)
+}
+
 pub(crate) fn is_only_noun(word: &str) -> bool {
     let flags = tags(word);
     flags & (SINGULAR | PLURAL) != 0 && flags & (ADJECTIVE | ADVERB | PARTICIPLE) == 0

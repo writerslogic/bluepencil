@@ -4,7 +4,7 @@ Run `bluepencil <command> --help` for every flag and default. Analysis commands 
 
 ## adverbs
 
-Words ending in -ly, skipping adjectives and nouns such as *early*, *family*, and *lonely*.
+Adverbs of manner and degree ending in -ly. Adjectives and nouns such as *early*, *family*, and *lonely* are skipped, and so are adverbs that say when, how often, or how sure: *recently*, *usually*, *certainly*.
 
 ```sh
 bluepencil adverbs --summary

@@ -24,7 +24,7 @@ pub fn rhythm(doc: &Document, min_run: usize, tolerance: usize, long: usize) -> 
     let mut stream = RhythmStream::new(min_run, tolerance, long);
     for paragraph in &doc.paragraphs {
         for sentence in 0..paragraph.sentences.len() {
-            while !stream.observe(paragraph, sentence, &mut findings) {}
+            while !stream.observe(&doc.prose, paragraph, sentence, &mut findings) {}
         }
     }
     stream.finish(&mut findings);
@@ -66,15 +66,15 @@ impl RhythmStream {
         }
     }
 
-    pub(crate) fn observe(&mut self, p: &crate::Paragraph, index: usize, out: &mut Vec<Finding>) -> bool {
+    pub(crate) fn observe(&mut self, prose: &str, p: &crate::Paragraph, index: usize, out: &mut Vec<Finding>) -> bool {
         let sentence = &p.sentences[index];
         let words = sentence.words.len();
-        let parallel = super::echoes::parallel_opening(p, index);
-        if p.section != self.section || parallel {
+        let apart = super::echoes::breaks_run(prose, p, index);
+        if p.section != self.section || apart {
             self.finish(out);
             self.section = p.section;
         }
-        if !parallel {
+        if !apart {
             if let Some(run) = &mut self.run {
                 let lo = run.lo.min(words);
                 let hi = run.hi.max(words);

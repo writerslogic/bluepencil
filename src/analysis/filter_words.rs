@@ -6,10 +6,11 @@ pub fn find(doc: &Document, lex: &Lexicons) -> Vec<Finding> {
     super::style::find(doc, lex, &[crate::Diagnostic::Filter])
 }
 
-/// Whether a filter word is a noun here ("the smell", "a quick look") or attributes a
-/// quotation ("“Quite so,” observed Holmes") rather than filtering the scene.
+/// Whether a filter word is a noun here ("the smell", "a quick look"), attributes a quotation
+/// ("“Quite so,” observed Holmes"), or says how something seems ("he looked tired") or what is
+/// known of it ("she had heard of him"), rather than filtering the scene.
 pub(crate) fn other_use(prose: &str, sentence: &Sentence, i: usize, lex: &Lexicons) -> bool {
-    noun(sentence, i) || attributes(prose, sentence, i, lex) || describes(prose, sentence, i)
+    noun(sentence, i) || attributes(prose, sentence, i, lex) || describes(prose, sentence, i) || seems(sentence, i)
 }
 
 /// Emphasis marks and a space. A blanked code span between two words leaves a longer gap.
@@ -26,6 +27,21 @@ fn describes(prose: &str, sentence: &Sentence, i: usize) -> bool {
         })
 }
 
+/// "He looked tired" and "she had heard of him" are not someone looking or listening.
+fn seems(sentence: &Sentence, i: usize) -> bool {
+    let word = |at: usize| sentence.words.get(at).map_or("", |word| word.lower.as_str());
+    let next = word(i + 1);
+    match word(i) {
+        "look" | "looks" | "looked" | "looking" => {
+            super::agreement::is_quality(next)
+                || next == "like"
+                || next == "as" && matches!(word(i + 2), "if" | "though")
+        }
+        "hear" | "hears" | "heard" | "hearing" => next == "of",
+        _ => false,
+    }
+}
+
 fn noun(sentence: &Sentence, i: usize) -> bool {
     let words = &sentence.words;
     let word = words[i].lower.as_str();
@@ -36,8 +52,12 @@ fn noun(sentence: &Sentence, i: usize) -> bool {
         "this" | "that" => !past,
         other => !past && !word.ends_with("ing") && other.ends_with("'s"),
     };
-    i > 0 && determiner(i - 1)
-        || i > 1 && !past && super::agreement::is_adjective(&words[i - 1].lower) && determiner(i - 2)
+    let adjectives = if past {
+        0
+    } else {
+        words[..i].iter().rev().take(3).take_while(|word| super::agreement::is_adjective(&word.lower)).count()
+    };
+    i > adjectives && determiner(i - adjectives - 1)
 }
 
 fn attributes(prose: &str, sentence: &Sentence, i: usize, lex: &Lexicons) -> bool {
@@ -88,11 +108,18 @@ mod tests {
             "That thought was his hearing at work.",
             "“I think you saw it,” he said.",
             "“Quite so,” observed Holmes.",
+            "It had a sharp, curious look.",
+            "He looked tired. He looked as if he had run.",
+            "Nobody had heard of him.",
         ] {
             assert!(found(text, &lex).is_empty(), "{text}: {:?}", found(text, &lex));
         }
         assert_eq!(found("She saw the door open.", &lex), ["saw"]);
         assert_eq!(found("The old man looked up. This felt wrong.", &lex), ["looked", "felt"]);
+        assert_eq!(
+            found("He looked out. He looked straight at it. He heard the sea.", &lex),
+            ["looked", "looked", "heard"]
+        );
         assert_eq!(found("She could see the sea.", &lex), ["could see"]);
         lex.filter.in_quotes = true;
         assert_eq!(found("“I think so,” he said.", &lex), ["think"]);
