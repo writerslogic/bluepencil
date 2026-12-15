@@ -167,6 +167,22 @@ fn edits_segmentation_markup_quote_state_and_reordering_equal_fresh() {
 }
 
 #[test]
+fn echoes_follow_lines_that_become_headings_and_stop_being_ones() {
+    for text in [
+        "CHAPTER I. Sand\nCHAPTER II. Salt\n\nCHAPTER III. Stone\n",
+        "| Part | Title |\n| --- | --- |\n| Chapter One | Sand |\n| Chapter Two | Salt |\n| Chapter Three | Stone |\n",
+    ] {
+        let mut e = engine(text, Format::Markdown);
+        assert_fresh(&mut e);
+        for (needle, replacement) in [("Sand", "sand"), ("Salt", "salt"), ("sand", "Sand"), ("Stone", "stone")] {
+            let at = e.document().source.find(needle).unwrap();
+            e.replace(e.revision(), Span::new(at, at + needle.len()), replacement).unwrap();
+            assert_fresh(&mut e);
+        }
+    }
+}
+
+#[test]
 fn delta_replay_supersession_and_unchanged_work_are_exact() {
     let mut e = engine(
         "She moved slowly.\n\nHe spoke very quietly.\n\nA hand on the latch.\n\nA hand on the latch.\n\nA hand on the latch.",

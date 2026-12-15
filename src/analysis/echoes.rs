@@ -65,6 +65,7 @@ fn salience(lex: &Lexicons, word: &str) -> f64 {
 struct Occurrence {
     position: usize,
     span: Span,
+    paragraph: Span,
     section: Option<usize>,
     opening: Opening,
 }
@@ -119,7 +120,9 @@ impl EchoWindow {
             return None;
         }
         #[cfg(feature = "graph")]
-        if !self.include_names && doc.names.contains(word.lower.as_str()) {
+        if !self.include_names
+            && [word.lower.as_str(), super::cast::base(&word.lower)].iter().any(|name| doc.names.contains(*name))
+        {
             return None;
         }
         #[cfg(not(feature = "graph"))]
@@ -128,15 +131,19 @@ impl EchoWindow {
         let key = doc.stem_identity(word);
         self.recent.push_back((position, key.clone()));
         let opening = opening(doc, paragraph, sentence, index);
-        let previous = self
-            .last
-            .insert(key.clone(), Occurrence { position, span: word.span, section: paragraph.section, opening })?;
+        let previous = self.last.insert(
+            key.clone(),
+            Occurrence { position, span: word.span, paragraph: paragraph.span, section: paragraph.section, opening },
+        )?;
         let distance = position - previous.position;
         if previous.section != paragraph.section
             || (opening == Opening::Parallel && previous.opening == Opening::Parallel)
             || (opening == Opening::Quoted && previous.opening == Opening::Quoted && distance <= 8)
             || (distance == 1 && intentional_pause(doc, previous.span, word.span))
             || distance as f64 > self.window as f64 * salience(lex, &word.lower)
+            || (doc.prose[previous.span.end..word.span.start].contains('\n')
+                && on_title_line(&doc.prose, previous.paragraph, previous.span)
+                && on_title_line(&doc.prose, paragraph.span, word.span))
         {
             return None;
         }
@@ -190,18 +197,35 @@ pub(crate) fn breaks_run(prose: &str, paragraph: &crate::Paragraph, sentence: us
 
 /// A line of a contents list, a caption, or a heading: every word that matters starts with a capital.
 fn is_title(prose: &str, sentence: &crate::Sentence) -> bool {
-    let mut capitals = false;
-    for word in &sentence.words {
-        match prose[word.span.start..].chars().next() {
-            Some(c) if c.is_uppercase() || c.is_numeric() => capitals = true,
-            _ if matches!(
-                word.lower.as_str(),
-                "a" | "an" | "and" | "at" | "by" | "for" | "in" | "of" | "on" | "or" | "the" | "to" | "with"
-            ) => {}
-            _ => return false,
+    titled(sentence.words.iter().map(|word| &prose[word.span.start..word.span.end]))
+        .is_some_and(|capitals| capitals > 0)
+}
+
+/// Whether the line around a word is a title of two words or more, such as "CHAPTER IV.". A single
+/// capitalized word may as well be the end of a wrapped sentence, and a quoted line is speech. Only
+/// the word's own paragraph is read, so that an edit elsewhere cannot change the answer.
+fn on_title_line(prose: &str, paragraph: Span, word: Span) -> bool {
+    let start = prose[paragraph.start..word.start].rfind('\n').map_or(paragraph.start, |at| paragraph.start + at + 1);
+    let end = prose[word.end..paragraph.end].find('\n').map_or(paragraph.end, |at| word.end + at);
+    if prose[start..end].trim_start().starts_with(['"', '“', '«', '‘']) {
+        return false;
+    }
+    let words = prose[start..end].split(|c: char| !c.is_alphanumeric() && !matches!(c, '\'' | '’'));
+    titled(words.filter(|word| word.contains(char::is_alphanumeric))).is_some_and(|capitals| capitals > 1)
+}
+
+/// How many words start with a capital or a digit, or `None` if any word that matters does not.
+fn titled<'a>(words: impl Iterator<Item = &'a str>) -> Option<usize> {
+    const MINOR: [&str; 13] = ["a", "an", "and", "at", "by", "for", "in", "of", "on", "or", "the", "to", "with"];
+    let mut capitals = 0;
+    for word in words {
+        if word.starts_with(|c: char| c.is_uppercase() || c.is_numeric()) {
+            capitals += 1;
+        } else if !MINOR.contains(&word) {
+            return None;
         }
     }
-    capitals
+    Some(capitals)
 }
 
 fn intentional_pause(doc: &Document, first: Span, second: Span) -> bool {

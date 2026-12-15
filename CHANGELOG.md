@@ -4,6 +4,13 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Changed
+
+- Require Narrative Graph 0.6 (`narrative-graph = "0.6"`). `Document::graph` and `Document::with_graph` take its `DocumentAnalysis`, whose public types gain fields; callers that build one by struct literal must supply them.
+- Narrative Graph 0.6 reads names and speakers differently, so findings and speaker counts can change. Words such as "chapter", "oh", and "English" no longer count as names, so `echoes` and `overused` can report them.
+- `echoes` no longer reports a word that repeats from one heading or contents line to the next, such as "chapter" in a plain-text contents list.
+- `echoes` and `overused` treat a name with a possessive ending as the name, so they no longer report "Elizabeth's".
+
 ## [0.5.0]
 
 ### Added

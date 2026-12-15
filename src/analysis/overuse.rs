@@ -95,7 +95,7 @@ fn rank(
     let mut counts = HashMap::<&str, usize>::new();
     for doc in docs {
         for (word, count) in doc.frequencies() {
-            if lex.stopwords.contains(word) || names.contains(word) {
+            if lex.stopwords.contains(word) || names.contains(word) || names.contains(super::cast::base(word)) {
                 continue;
             }
             *counts.entry(word).or_default() += count;

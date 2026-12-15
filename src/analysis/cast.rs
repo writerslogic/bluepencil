@@ -118,7 +118,7 @@ pub fn name_variants(
 }
 
 /// A name without its possessive ending.
-fn base(word: &str) -> &str {
+pub(super) fn base(word: &str) -> &str {
     ["'s", "’s", "'", "’"].iter().find_map(|ending| word.strip_suffix(ending)).unwrap_or(word)
 }
 

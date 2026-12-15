@@ -241,3 +241,19 @@ fn an_edit_during_the_chapter_pass_restarts_it_at_the_new_offsets() {
     assert!(!parsed.dialogue.is_empty());
     assert_eq!(engine.document().dialogue, parsed.dialogue);
 }
+
+#[test]
+fn a_possessive_name_is_still_a_name() {
+    let text = "That morning Elizabeth met Thomas by the gate. The lamp in Elizabeth's window was lit, \
+                but the key was not Elizabeth's. Thomas took the lantern, and the other lantern was lost.";
+    let doc = Document::parse("test.txt", text, Format::Plain);
+    let lex = Lexicons::default();
+    let echoed: Vec<_> = analysis::echoes::echoes(&doc, &lex, 40, 4, &Default::default(), false)
+        .into_iter()
+        .map(|echo| echo.word)
+        .collect();
+    assert_eq!(echoed, ["lantern"]);
+    let overused = analysis::overuse::overused(&[doc], &lex, 1.0, 1);
+    assert!(overused.iter().any(|row| row.word == "lantern"));
+    assert!(overused.iter().all(|row| !row.word.starts_with("elizabeth")), "{overused:?}");
+}

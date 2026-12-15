@@ -98,4 +98,19 @@ mod tests {
         assert!(starters(&doc, 3).findings.is_empty());
         assert!(super::super::rhythm::rhythm(&doc, 4, 3, 40).findings.is_empty());
     }
+
+    #[test]
+    fn a_word_repeats_across_prose_but_not_across_contents_lines() {
+        let lex = crate::Lexicons::default();
+        let echoed = |text: &str| {
+            let doc = Document::parse("test.txt", text, Format::Plain);
+            super::super::echoes::echoes(&doc, &lex, 40, 4, &Default::default(), true).len()
+        };
+        assert_eq!(echoed("CHAPTER I.\nCHAPTER II.\nThe Rats of the Wall . . . 12\n\nCHAPTER III. Sand"), 0);
+        assert_eq!(echoed("She closed the chapter there.\nThe chapter had ended badly."), 1);
+        assert_eq!(echoed("CHAPTER I.\nThe chapter opened with a storm."), 1);
+        assert_eq!(echoed("The Silver Lamp and the Silver Bell."), 1);
+        assert_eq!(echoed("“The Prisoners!” he cried.\n“The Prisoners!”"), 1);
+        assert_eq!(echoed("“Of the Prisoners!”\n\n“The Prisoners!”"), 1);
+    }
 }
