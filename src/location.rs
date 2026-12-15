@@ -1,5 +1,7 @@
 use serde::Serialize;
 
+use crate::text::{characters, count};
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub struct Position {
     pub line: usize,
@@ -58,6 +60,22 @@ pub struct SourcePosition {
 }
 
 impl SourcePosition {
+    fn advance_by(&mut self, text: &str) {
+        // Only characters of four bytes take two units.
+        let units = |part: &str| characters(part) + count(part, |byte| byte >= 0xF0);
+        self.byte += text.len();
+        self.utf16 += units(text);
+        let mut last = text;
+        if let Some(end) = text.rfind('\n') {
+            self.line += count(text, |byte| byte == b'\n');
+            self.column = 1;
+            self.utf16_column = 1;
+            last = &text[end + 1..];
+        }
+        self.column += characters(last);
+        self.utf16_column += units(last);
+    }
+
     fn advance(&mut self, character: char) {
         self.byte += character.len_utf8();
         self.utf16 += character.len_utf16();
@@ -82,9 +100,13 @@ impl SourceIndex {
     pub fn new(source: &str) -> Self {
         let mut position = SourcePosition { byte: 0, utf16: 0, line: 1, column: 1, utf16_column: 1 };
         let mut checkpoints = vec![position];
-        for character in source.chars() {
-            position.advance(character);
-            if position.byte - checkpoints.last().unwrap().byte >= 1024 {
+        while position.byte < source.len() {
+            let mut end = (position.byte + 1024).min(source.len());
+            while !source.is_char_boundary(end) {
+                end += 1;
+            }
+            position.advance_by(&source[position.byte..end]);
+            if end - checkpoints[checkpoints.len() - 1].byte >= 1024 {
                 checkpoints.push(position);
             }
         }
@@ -94,9 +116,7 @@ impl SourceIndex {
     pub fn position(&self, source: &str, byte: usize) -> SourcePosition {
         let index = self.checkpoints.partition_point(|position| position.byte <= byte) - 1;
         let mut position = self.checkpoints[index];
-        for character in source[position.byte..byte].chars() {
-            position.advance(character);
-        }
+        position.advance_by(&source[position.byte..byte]);
         position
     }
 

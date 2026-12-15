@@ -1,44 +1,172 @@
+use std::sync::Arc;
+
 use unicode_segmentation::UnicodeSegmentation;
 
 use super::normalize::fold;
 use crate::document::Word;
 use crate::span::Span;
 
-const HYPHENS: [&str; 3] = ["-", "\u{2010}", "\u{2011}"];
-
 /// Words within `span`, joining hyphenated compounds the way word processors count them.
 pub fn words(text: &str, span: Span) -> Vec<Word> {
-    words_cached(text, span, &mut Default::default())
+    words_with(text, span, &mut Vec::new(), &mut |span, _| Arc::new(fold(span.slice(text))))
 }
 
-pub(crate) fn words_cached<'a>(
-    text: &'a str,
+/// `words`, with the folded text of each from `fold`, which gets the word's span and its index.
+/// `spans` is only there to be reused.
+pub(crate) fn words_with(
+    text: &str,
     span: Span,
-    cache: &mut foldhash::HashMap<&'a str, std::sync::Arc<String>>,
+    spans: &mut Vec<Span>,
+    fold: &mut impl FnMut(Span, usize) -> Arc<String>,
 ) -> Vec<Word> {
+    spans.clear();
     let slice = span.slice(text);
-    let mut spans: Vec<Span> = Vec::new();
-    for (i, w) in slice.unicode_word_indices() {
-        if !w.chars().any(char::is_alphabetic) {
-            continue;
-        }
+    let add = |spans: &mut Vec<Span>, start: usize, end: usize| {
         // Plain-text manuscripts mark italics as _word_.
-        let trimmed = w.trim_start_matches('_');
-        let start = span.start + i + w.len() - trimmed.len();
+        let word = &slice[start..end];
+        let trimmed = word.trim_start_matches('_');
+        let start = span.start + end - trimmed.len();
         let end = start + trimmed.trim_end_matches('_').len();
         if let Some(last) = spans.last_mut()
-            && HYPHENS.contains(&&text[last.end..start])
+            && matches!(&text[last.end..start], "-" | "\u{2010}" | "\u{2011}")
         {
             last.end = end;
+        } else {
+            spans.push(Span::new(start, end));
+        }
+    };
+    if common_words(slice, |start, end| add(spans, start, end)).is_none() {
+        spans.clear();
+        for (at, word) in slice.unicode_word_indices().filter(|(_, word)| word.chars().any(char::is_alphabetic)) {
+            add(spans, at, at + word.len());
+        }
+    }
+    spans.iter().enumerate().map(|(index, &span)| Word { span, lower: fold(span, index) }).collect()
+}
+
+/// What a character does in the word rules of Unicode Standard Annex 29.
+#[derive(Clone, Copy, PartialEq)]
+enum Class {
+    Letter,
+    Digit,
+    Underscore,
+    JoinsLetters,
+    JoinsDigits,
+    JoinsEither,
+    Other,
+}
+
+impl Class {
+    const ASCII: [Self; 128] = {
+        let mut classes = [Self::Other; 128];
+        let mut c = 0;
+        while c < 128 {
+            classes[c] = match c as u8 {
+                b'a'..=b'z' | b'A'..=b'Z' => Self::Letter,
+                b'0'..=b'9' => Self::Digit,
+                b'_' => Self::Underscore,
+                b':' => Self::JoinsLetters,
+                b',' | b';' => Self::JoinsDigits,
+                b'.' | b'\'' => Self::JoinsEither,
+                _ => Self::Other,
+            };
+            c += 1;
+        }
+        classes
+    };
+
+    /// The class and length of the character at `at`, or `None` for one that prose rarely holds.
+    #[inline]
+    fn at(text: &str, at: usize) -> Option<(Self, usize)> {
+        let byte = text.as_bytes()[at];
+        if byte.is_ascii() { Some((Self::ASCII[byte as usize], 1)) } else { Self::beyond_ascii(text, at) }
+    }
+
+    fn beyond_ascii(text: &str, at: usize) -> Option<(Self, usize)> {
+        let c = text[at..].chars().next()?;
+        let class = match c {
+            '\u{C0}'..='\u{D6}' | '\u{D8}'..='\u{F6}' | '\u{F8}'..='\u{17F}' => Self::Letter,
+            '\u{2018}' | '\u{2019}' => Self::JoinsEither,
+            '\u{2010}'..='\u{2015}' | '\u{201C}' | '\u{201D}' | '…' | '\u{A0}' => Self::Other,
+            _ => return None,
+        };
+        Some((class, c.len_utf8()))
+    }
+}
+
+/// Passes each word that holds a letter to `add`, as `unicode_word_indices` would find them, or
+/// gives up with `None` at a character outside [`Class`].
+fn common_words(text: &str, mut add: impl FnMut(usize, usize)) -> Option<()> {
+    let mut at = 0;
+    while at < text.len() {
+        let start = at;
+        let (mut last, length) = Class::at(text, at)?;
+        at += length;
+        if !matches!(last, Class::Letter | Class::Digit | Class::Underscore) {
             continue;
         }
-        spans.push(Span::new(start, end));
+        let mut letters = last == Class::Letter;
+        while at < text.len() {
+            if last == Class::Letter && text.as_bytes()[at].is_ascii_alphabetic() {
+                at += 1;
+                continue;
+            }
+            let (class, length) = Class::at(text, at)?;
+            match class {
+                Class::Letter | Class::Digit | Class::Underscore => {
+                    letters |= class == Class::Letter;
+                    last = class;
+                }
+                Class::JoinsLetters | Class::JoinsEither if last == Class::Letter => {}
+                Class::JoinsDigits | Class::JoinsEither if last == Class::Digit => {}
+                _ => break,
+            }
+            if class != last {
+                // Such a mark joins only two letters, or two digits.
+                if at + length == text.len() {
+                    break;
+                }
+                let (next, more) = Class::at(text, at + length)?;
+                if next != last {
+                    break;
+                }
+                at += more;
+            }
+            at += length;
+        }
+        if letters {
+            add(start, at);
+        }
     }
-    spans
-        .into_iter()
-        .map(|s| {
-            let lower = cache.entry(s.slice(text)).or_insert_with(|| std::sync::Arc::new(fold(s.slice(text)))).clone();
-            Word { span: s, lower }
-        })
-        .collect()
+    Some(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn common_words_agree_with_the_unicode_rules() {
+        let check = |text: &str| {
+            let words = text.unicode_word_indices().filter(|(_, word)| word.chars().any(char::is_alphabetic));
+            let expected: Vec<_> = words.map(|(at, word)| (at, at + word.len())).collect();
+            let mut found = Vec::new();
+            assert_eq!(common_words(text, |start, end| found.push((start, end))), Some(()), "{text:?}");
+            assert_eq!(found, expected, "{text:?}");
+        };
+        let classed = |c: &char| Class::at(&c.to_string(), 0).is_some();
+        for c in ('\0'..='\u{2100}').filter(classed) {
+            check(&format!("a{c}b 1{c}2 _{c}a {c}{c} a'{c}"));
+        }
+        let characters: Vec<char> = "aZ9_:,;.'’‘-‐—“”… \n\u{A0}éŁ!(/".chars().collect();
+        let mut seed = 7u64;
+        for _ in 0..100_000 {
+            let next = |_| {
+                seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+                characters[(seed >> 33) as usize % characters.len()]
+            };
+            check(&(0..8).map(next).collect::<String>());
+        }
+        assert_eq!(common_words("naïve 中", |_, _| {}), None);
+    }
 }

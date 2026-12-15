@@ -40,27 +40,31 @@ impl Quotes {
     pub(crate) fn scan(text: &str) -> Self {
         let mut events = Vec::new();
         let mut effect = QuoteEffect::default();
-        for (at, mark) in text.match_indices(['"', '\'', '“', '”', '‘', '’', '«', '»']) {
-            let after = at + mark.len();
+        let mut from = 0;
+        let lead = |byte| matches!(byte, b'"' | b'\'' | 0xC2 | 0xE2);
+        let quote = |c| matches!(c, '"' | '\'' | '“' | '”' | '‘' | '’' | '«' | '»');
+        while let Some((at, mark)) = super::find(text, from, lead, quote) {
+            let after = at + mark.len_utf8();
+            from = after;
             let left = text[..at].chars().next_back();
             let right = text[after..].chars().next();
             if left == Some('\\') {
                 continue;
             }
-            let single = matches!(mark, "'" | "‘" | "’");
+            let single = matches!(mark, '\'' | '‘' | '’');
             if single
                 && ((left.is_some_and(char::is_alphanumeric) && right.is_some_and(char::is_alphanumeric))
-                    || matches!(mark, "'" | "‘") && elision(&text[after..]))
+                    || matches!(mark, '\'' | '‘') && elision(&text[after..]))
             {
                 continue;
             }
             let (bit, opening) = match mark {
-                "“" => (1, true),
-                "”" => (1, false),
-                "«" => (2, true),
-                "»" => (2, false),
-                "‘" => (4, true),
-                "’" => (4, false),
+                '“' => (1, true),
+                '”' => (1, false),
+                '«' => (2, true),
+                '»' => (2, false),
+                '‘' => (4, true),
+                '’' => (4, false),
                 _ => (
                     if single { 8 } else { 16 },
                     left.is_none_or(|c| c.is_whitespace() || "([{—–:‘“«".contains(c))

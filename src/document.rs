@@ -115,13 +115,16 @@ impl Paragraph {
         self.metrics.get_or_init(|| {
             let mut metrics =
                 ParagraphMetrics { words: self.word_count(), sentences: self.sentences.len(), ..Default::default() };
-            for c in self.span.slice(prose).chars() {
-                if text::normalize::PADS.contains(&c) {
-                    continue;
+            let prose = self.span.slice(prose);
+            metrics.characters = text::characters(prose);
+            let mut spaces = text::count(prose, |byte| matches!(byte, b' ' | b'\t'..=b'\r'));
+            if !prose.is_ascii() {
+                for c in prose.chars().filter(|c| !c.is_ascii()) {
+                    metrics.characters -= usize::from(text::normalize::PADS.contains(&c));
+                    spaces += usize::from(c.is_whitespace());
                 }
-                metrics.characters += 1;
-                metrics.characters_no_spaces += usize::from(!c.is_whitespace());
             }
+            metrics.characters_no_spaces = metrics.characters - spaces;
             metrics
         })
     }
@@ -502,7 +505,8 @@ impl Document {
     ) -> (Vec<Paragraph>, DocumentChange) {
         let mut change = DocumentChange { changed: true, ..Default::default() };
         let mut previous: HashMap<u64, VecDeque<Paragraph>> = HashMap::new();
-        let mut raw_tokens = HashMap::new();
+        let mut spellings: HashMap<&str, usize> = HashMap::new();
+        let mut tallies: Vec<Tally> = Vec::new();
         let mut metrics = self.metrics.take();
         let mut readability = self.readability.take();
         for p in old {
@@ -532,32 +536,38 @@ impl Document {
             } else {
                 p.id = self.next_paragraph;
                 self.next_paragraph += 1;
-                p.sentences = text::sentence::split_cached(prose, p.span, &mut raw_tokens);
+                p.sentences = text::sentence::split_with(prose, p.span, |span, index| {
+                    let spelling = span.slice(prose);
+                    let tally = *spellings.entry(spelling).or_insert_with(|| {
+                        let lower = Arc::new(text::normalize::fold(spelling));
+                        let entry = self.vocabulary.entry(lower).or_insert_with_key(|lower| {
+                            self.vocabulary_bytes += spelling_bytes(lower);
+                            VocabularyEntry {
+                                lower: lower.clone(),
+                                count: 0,
+                                inside: 0,
+                                capitalized_inside: 0,
+                                syllables: OnceLock::new(),
+                                stem: OnceLock::new(),
+                            }
+                        });
+                        tallies.push(Tally {
+                            lower: entry.lower.clone(),
+                            capitalized: capitalized(prose, span.start),
+                            count: 0,
+                            inside: 0,
+                        });
+                        tallies.len() - 1
+                    });
+                    let tally = &mut tallies[tally];
+                    tally.count += 1;
+                    tally.inside += usize::from(index > 0);
+                    tally.lower.clone()
+                });
                 p.quotes = text::quotes::Quotes::scan(p.span.slice(prose));
                 p.words = p.sentences.iter().map(|sentence| sentence.words.len()).sum();
                 if !p.sentences.is_empty() {
                     self.token_bytes += token_bytes(p);
-                }
-                for (index, word) in p.sentences.iter_mut().flat_map(|s| s.words.iter_mut().enumerate()) {
-                    let entry = self.vocabulary.entry(word.lower.clone()).or_insert_with(|| {
-                        self.vocabulary_bytes += spelling_bytes(&word.lower);
-                        VocabularyEntry {
-                            lower: word.lower.clone(),
-                            count: 0,
-                            inside: 0,
-                            capitalized_inside: 0,
-                            syllables: OnceLock::new(),
-                            stem: OnceLock::new(),
-                        }
-                    });
-                    word.lower = entry.lower.clone();
-                    entry.count += 1;
-                    if index > 0 {
-                        entry.inside += 1;
-                        entry.capitalized_inside += usize::from(capitalized(prose, word.span.start));
-                    }
-                    self.total_words += 1;
-                    change.retokenized_words += 1;
                 }
                 if !p.sentences.is_empty() {
                     change.inserted.push(p.id);
@@ -579,6 +589,14 @@ impl Document {
                 }
             }
             p.section = self.headings.partition_point(|h| h.span.start < p.span.start).checked_sub(1);
+        }
+        for tally in tallies {
+            let entry = self.vocabulary.get_mut(&tally.lower).expect("added with its first spelling");
+            entry.count += tally.count;
+            entry.inside += tally.inside;
+            entry.capitalized_inside += if tally.capitalized { tally.inside } else { 0 };
+            self.total_words += tally.count;
+            change.retokenized_words += tally.count;
         }
         for p in previous.into_values().flatten() {
             self.token_bytes -= token_bytes(&p);
@@ -953,6 +971,16 @@ fn shift_paragraph(p: &mut Paragraph, delta: isize) {
             shift(&mut w.span);
         }
     }
+}
+
+/// Uses of one spelling in newly read text, counted here so that the vocabulary is searched once
+/// for each spelling and not for each word.
+struct Tally {
+    lower: Arc<String>,
+    capitalized: bool,
+    count: usize,
+    /// Uses that do not begin a sentence.
+    inside: usize,
 }
 
 fn capitalized(prose: &str, at: usize) -> bool {

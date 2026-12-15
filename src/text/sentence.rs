@@ -1,4 +1,7 @@
+use std::sync::Arc;
+
 use super::abbreviations::is_abbreviation;
+use super::normalize::fold;
 use super::tokenize;
 use crate::document::Sentence;
 use crate::span::Span;
@@ -21,45 +24,39 @@ fn is_opener(c: char) -> bool {
 /// capital, digit, or opening quote. Lowercase continuations (`"Why?" she asked.`) and
 /// abbreviations (`Mr.`, `U.S.`, initials) do not end a sentence.
 pub fn split(text: &str, para: Span) -> Vec<Sentence> {
-    split_cached(text, para, &mut Default::default())
+    split_with(text, para, |span, _| Arc::new(fold(span.slice(text))))
 }
 
-pub(crate) fn split_cached<'a>(
-    text: &'a str,
-    para: Span,
-    cache: &mut foldhash::HashMap<&'a str, std::sync::Arc<String>>,
-) -> Vec<Sentence> {
+/// `split`, with the folded text of each word from `fold`, as in [`tokenize::words_with`].
+pub(crate) fn split_with(text: &str, para: Span, mut fold: impl FnMut(Span, usize) -> Arc<String>) -> Vec<Sentence> {
     let s = para.slice(text);
-    let mut chars = s.char_indices().peekable();
     let mut sentences = Vec::new();
+    let mut spans = Vec::new();
     let mut start = 0;
     let mut push = |a, b| {
         let piece: &str = &s[a..b];
         let lead = piece.len() - piece.trim_start().len();
         let span = Span::new(para.start + a + lead, para.start + a + piece.trim_end().len());
-        let words = tokenize::words_cached(text, span, cache);
+        let words = tokenize::words_with(text, span, &mut spans, &mut fold);
         if !words.is_empty() {
             sentences.push(Sentence { span, words });
         }
     };
 
-    while let Some((position, c)) = chars.next() {
-        if !is_terminal(c) {
+    let mut from = 0;
+    while let Some((position, c)) = super::find(s, from, |b| matches!(b, b'.' | b'!' | b'?' | 0xE2), is_terminal) {
+        let after = position + c.len_utf8();
+        let rest = s[after..].trim_start_matches(is_terminal).trim_start_matches(is_closer);
+        let end = s.len() - rest.len();
+        let following = rest.trim_start();
+        let next_start = s.len() - following.len();
+        let Some(next) = following.chars().next() else { break };
+        from = next_start;
+        if next_start == end {
             continue;
         }
-        let after_terminal = chars.peek().copied();
-        while chars.next_if(|&(_, next)| is_terminal(next)).is_some() {}
-        while chars.next_if(|&(_, next)| is_closer(next)).is_some() {}
-        let Some(&(end, next)) = chars.peek() else { break };
-        if !next.is_whitespace() {
-            continue;
-        }
-        while chars.next_if(|&(_, next)| next.is_whitespace()).is_some() {}
-        let Some(&(next_start, next)) = chars.peek() else { break };
         let capital = next.is_uppercase() || next.is_ascii_digit() || is_opener(next);
-        let abbreviated = c == '.'
-            && after_terminal.is_some_and(|(after, _)| after == end)
-            && is_abbreviation(token_before(s, position));
+        let abbreviated = c == '.' && after == end && is_abbreviation(token_before(s, position));
         if capital && !abbreviated {
             push(start, end);
             start = next_start;
