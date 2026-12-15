@@ -124,8 +124,8 @@ pub enum Command {
     Arc(Input),
     /// Everything at a glance
     Report(ReportArgs),
-    /// Every finding the editors show, in reading order
-    Review(ListArgs),
+    /// The findings the editors show: the ones most worth a writer's time, in reading order
+    Review(ReviewArgs),
     /// Fail when configured thresholds are exceeded (for CI and hooks)
     Check(CheckArgs),
     /// Write a starter bluepencil.toml
@@ -442,6 +442,15 @@ pub struct ListArgs {
     /// Show a summary by word instead of each location
     #[arg(long)]
     pub summary: bool,
+}
+
+#[derive(Args)]
+pub struct ReviewArgs {
+    #[command(flatten)]
+    pub list: ListArgs,
+    /// Show every finding, however weak
+    #[arg(long)]
+    pub all: bool,
 }
 
 #[derive(Args)]

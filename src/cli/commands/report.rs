@@ -3,9 +3,10 @@ use bluepencil::analysis::counts::Counts;
 use bluepencil::analysis::dialogue::{self, DialogueRatio};
 use bluepencil::analysis::diversity::{Diversity, diversity};
 use bluepencil::analysis::{echoes, frequency, overuse, ranked, readability, repetition, rhythm, starters, style};
+use bluepencil::engine::FindingRef;
 use bluepencil::stats::readability::Readability;
 use bluepencil::stats::{Summary, per_thousand};
-use bluepencil::{Diagnostic, Document, Finding, Lexicons};
+use bluepencil::{Document, Finding, Lexicons, review};
 use schemars::JsonSchema;
 use serde::Serialize;
 
@@ -66,7 +67,7 @@ impl Metrics {
 /// What the rules find in one document, outside its dismissed passages.
 struct Reading<'a> {
     doc: &'a Document,
-    /// Located findings with how much each deserves attention.
+    /// Located findings with the confidence of each.
     findings: Vec<(u8, Finding)>,
     style: [usize; 7],
     openers: Vec<(String, usize)>,
@@ -82,23 +83,21 @@ impl<'a> Reading<'a> {
         let echoes = echoes::echoes(doc, lex, echo.window, echo.min_length, &ctx.echo_ignore(), echo.include_names);
         let mut findings: Vec<_> = echoes
             .into_iter()
-            .map(|echo| {
-                let finding = Finding {
-                    rule: "echo",
-                    message: format!("\"{}\" repeats {}", echo.word, words_later(echo.distance)),
-                    span: echo.second,
-                };
-                (100u8.saturating_sub(echo.distance.min(50) as u8), finding)
+            .map(|echo| Finding {
+                rule: "echo",
+                message: format!("\"{}\" repeats {}", echo.word, words_later(echo.distance)),
+                span: echo.second,
             })
-            .filter(|(_, finding)| !dismissed.covers(finding.rule, finding.span))
+            .filter(|finding| !dismissed.covers(finding.rule, finding.span))
+            .map(|finding| weigh(doc, finding))
             .collect();
         let starters = starters::starters(doc, cfg.starters.run);
-        findings.extend(dismissed.kept(starters.findings).into_iter().map(|finding| (85, finding)));
+        findings.extend(dismissed.kept(starters.findings).into_iter().map(|finding| weigh(doc, finding)));
         let rhythm = rhythm::rhythm(doc, cfg.rhythm.run, cfg.rhythm.tolerance, cfg.rhythm.long);
-        findings.extend(dismissed.kept(rhythm.findings).into_iter().map(|finding| (80, finding)));
+        findings.extend(dismissed.kept(rhythm.findings).into_iter().map(|finding| weigh(doc, finding)));
         let local = dismissed.kept(style::find(doc, lex, &style::LOCAL_DIAGNOSTICS));
         let style = style::counts(&local);
-        findings.extend(local.into_iter().map(|finding| (style_priority(finding.rule), finding)));
+        findings.extend(local.into_iter().map(|finding| weigh(doc, finding)));
         let repeat = &cfg.repeats;
         let repeats = repetition::repeats(doc, lex, repeat.min, repeat.max, repeat.count);
         let repeats = dismissed.repeats(repeats, repeat.count);
@@ -116,16 +115,17 @@ impl<'a> Reading<'a> {
     }
 }
 
-fn style_priority(rule: &str) -> u8 {
-    match style::diagnostic(rule) {
-        Some(Diagnostic::Cliches) => 90,
-        Some(Diagnostic::Tics) => 75,
-        Some(Diagnostic::Passive) => 70,
-        Some(Diagnostic::Nominalizations) => 65,
-        Some(Diagnostic::Filter) => 60,
-        Some(Diagnostic::Hedges) => 55,
-        _ => 40,
-    }
+fn weigh(doc: &Document, finding: Finding) -> (u8, Finding) {
+    let seen = FindingRef {
+        id: 0,
+        owner: 0,
+        rule: finding.rule,
+        message: &finding.message,
+        span: finding.span,
+        related: None,
+        replacement: None,
+    };
+    (review::confidence(doc, &seen), finding)
 }
 
 pub fn measure(ctx: &Context, docs: &[Document], name: &str) -> Metrics {

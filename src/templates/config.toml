@@ -80,6 +80,11 @@ ignore = []
 # [lexicon.files]
 # tics = ["lists/tics.txt"]
 
+[review]
+# `review` and editors leave out findings of kinds that fewer than this many in a hundred of proved
+# worth marking in published novels. 0 shows everything; counts and `check` are unaffected.
+confidence = 20
+
 [check]
 # `bluepencil check` fails when any of these limits is exceeded.
 # max_echoes_per_1k = 12.0

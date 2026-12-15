@@ -1,9 +1,10 @@
 // Draw, show, and label findings to measure each rule's precision on published novels.
 //
-//   node precision.mjs sample                       write the samples, keeping labels already given
+//   node precision.mjs sample SPLIT                 write the sample, keeping labels already given
 //   node precision.mjs show SPLIT RULE [COUNT]      print the next unlabeled findings in context
 //   node precision.mjs label SPLIT RULE 1:2 2:0h …  label findings by the numbers `show` printed
 //   node precision.mjs status                       count what is labeled
+//   node precision.mjs measure SPLIT                print what the labels say of each rule and score
 //
 // Needs the novels that ../fiction.py caches in target/fiction, and the engine the VS Code
 // extension bundles (`npm run build:engine` in editors/vscode). README.md says what labels mean.
@@ -13,7 +14,10 @@ import { createRequire } from "node:module";
 
 const at = (path) => new URL(path, import.meta.url);
 const require = createRequire(import.meta.url);
-const PER_RULE = 100;
+/** The confidence at which `review` shows a finding: `CONFIDENCE` in src/review.rs. */
+const SHOWN = 20;
+/** How many findings of each rule to draw: the development half was drawn before there was a score. */
+const DRAWN = { development: [["any", 100]], confirmation: [["shown", 60], ["hidden", 40]] };
 const COLUMNS = ["book", "rule", "start", "end", "text", "label"];
 
 export const books = readFileSync(at("../fiction-books.tsv"), "utf8").split("\n")
@@ -22,10 +26,11 @@ export const books = readFileSync(at("../fiction-books.tsv"), "utf8").split("\n"
 
 export const novel = (number) => readFileSync(at(`../../../target/fiction/${number}.txt`), "utf8");
 
-/** Every finding in a novel with the default settings. Offsets are UTF-16 units of the pinned text. */
+/** Every finding in a novel, however weak. Offsets are UTF-16 units of the pinned text. */
 export function review(number) {
   const { Manuscript, ruleNames } = require("../../../editors/vscode/engine/bluepencil_web.js");
   const manuscript = new Manuscript(novel(number), "plain");
+  manuscript.configure("[review]\nconfidence = 0", {});
   while (!manuscript.finished()) manuscript.advance();
   const rules = JSON.stringify(ruleNames());
   const { length } = JSON.parse(manuscript.progress());
@@ -79,36 +84,89 @@ function write(split, rows) {
 
 /** Takes findings in an order set by a hash of where they are, one book after another, so that no
  * long book dominates and a changed rule keeps most of its sample. */
-function sample() {
-  for (const split of ["development", "confirmation"]) {
-    const labels = new Map(read(split).map((row) => [key(row), row.label]));
-    const queues = new Map();
-    const chosen = books.filter((book) => book.split === split);
-    for (const { number } of chosen) {
-      const text = novel(number);
-      for (const item of items(review(number))) {
-        const row = { book: number, rule: item.rule, start: item.start, end: item.end };
-        row.text = flat(text.slice(item.start, item.end)).slice(0, 60);
-        row.order = createHash("sha256").update(`bluepencil ${number} ${item.rule} ${item.rule === "repeated-phrase" ? item.message : item.start}`).digest("hex");
-        if (!queues.has(item.rule)) queues.set(item.rule, new Map(chosen.map((book) => [book.number, []])));
-        queues.get(item.rule).get(number).push(row);
+function sample(split) {
+  const labels = new Map(read(split).map((row) => [key(row), row.label]));
+  const queues = new Map();
+  const chosen = books.filter((book) => book.split === split);
+  for (const { number } of chosen) {
+    const text = novel(number);
+    for (const item of items(review(number))) {
+      const row = { book: number, rule: item.rule, start: item.start, end: item.end };
+      row.text = flat(text.slice(item.start, item.end)).slice(0, 60);
+      row.order = createHash("sha256").update(`bluepencil ${number} ${item.rule} ${item.rule === "repeated-phrase" ? item.message : item.start}`).digest("hex");
+      const groups = DRAWN[split].map(([group]) => group);
+      const group = groups.includes("any") ? "any" : item.priority >= SHOWN ? "shown" : "hidden";
+      if (!queues.has(item.rule)) {
+        queues.set(item.rule, new Map(groups.map((group) => [group, new Map(chosen.map((book) => [book.number, []]))])));
       }
+      queues.get(item.rule).get(group).get(number).push(row);
     }
-    const rows = [];
-    for (const rule of [...queues.keys()].sort()) {
-      const queue = [...queues.get(rule).values()];
-      for (const rows of queue) rows.sort((a, b) => (a.order < b.order ? -1 : 1));
-      const drawn = [];
-      for (let turn = 0; drawn.length < PER_RULE && queue.some((rows) => rows.length > turn); turn++) {
-        for (const rows of queue) if (rows.length > turn && drawn.length < PER_RULE) drawn.push(rows[turn]);
-      }
-      // Shuffled, so that one book's voice does not set the mood for a batch.
-      drawn.sort((a, b) => (a.order < b.order ? -1 : 1));
-      rows.push(...drawn);
-    }
-    for (const row of rows) row.label = labels.get(key(row)) ?? "";
-    write(split, rows);
   }
+  const rows = [];
+  for (const rule of [...queues.keys()].sort()) {
+    const drawn = [];
+    for (const [group, most] of DRAWN[split]) {
+      const queue = [...queues.get(rule).get(group).values()];
+      for (const rows of queue) rows.sort((a, b) => (a.order < b.order ? -1 : 1));
+      const taken = [];
+      for (let i = 0; taken.length < most && queue.some((rows) => rows[i]); i++) {
+        for (const rows of queue) if (rows[i] && taken.length < most) taken.push(rows[i]);
+      }
+      drawn.push(...taken);
+    }
+    // The order must not tell a labeler which findings are shown.
+    rows.push(...drawn.sort((a, b) => (a.order < b.order ? -1 : 1)));
+  }
+  for (const row of rows) row.label = labels.get(key(row)) ?? "";
+  write(split, rows);
+}
+
+/** Rules that report mistakes, which published novels hardly have: being right is worth something. */
+const MISTAKES = new Set(["pov-drift", "tense-drift", "subject-verb-agreement"]);
+
+/** What the labels say of each rule at each confidence, and of what is shown and hidden. */
+function measure(split) {
+  const labels = new Map(read(split).filter((row) => row.label).map((row) => [key(row), row.label]));
+  const kinds = new Map();
+  let total = 0;
+  let matched = 0;
+  for (const { number } of books.filter((book) => book.split === split)) {
+    total += words(novel(number)).length;
+    for (const item of items(review(number))) {
+      const id = `${item.rule} ${String(item.priority).padStart(3, "0")}`;
+      if (!kinds.has(id)) kinds.set(id, { rule: item.rule, confidence: item.priority, found: 0, labels: [] });
+      const kind = kinds.get(id);
+      kind.found += item.uses.length;
+      const label = labels.get(key({ book: number, ...item }));
+      if (label) { kind.labels.push(label); matched++; }
+    }
+  }
+  const share = (kind, test) => kind.labels.filter(test).length / Math.max(1, kind.labels.length);
+  const useful = (label) => label[0] === "2";
+  const right = (label) => label[0] !== "0";
+  const harmful = (label) => label.endsWith("h");
+  const percent = (value) => `${Math.round(100 * value)}%`.padStart(5);
+  const rate = (count) => (1000 * count / total).toFixed(2).padStart(7);
+  console.log(`${split}: ${total} words; ${matched} of ${labels.size} labels are of findings still reported\n`);
+  console.log("rule                    confidence  /1,000w  labels useful right harmful  measured");
+  for (const [, kind] of [...kinds].sort(([a], [b]) => (a < b ? -1 : 1))) {
+    const mistakes = MISTAKES.has(kind.rule);
+    const n = kind.labels.length;
+    const good = kind.labels.filter(mistakes ? right : useful).length;
+    const bad = kind.labels.filter(mistakes ? (label) => !right(label) : harmful).length;
+    const measured = n ? Math.max(0, Math.round(100 * (good - bad + 5 * 0.12) / (n + 5))) : "-";
+    console.log(`${kind.rule.padEnd(24)}${String(kind.confidence).padStart(10)} ${rate(kind.found)} ${String(n).padStart(7)}  ${percent(share(kind, useful))} ${percent(share(kind, right))}   ${percent(share(kind, harmful))} ${String(measured).padStart(9)}`);
+  }
+  console.log("\nEach kind weighted by how often it is reported:");
+  const all = [...kinds.values()].filter((kind) => kind.labels.length);
+  const weigh = (list, test) => list.reduce((sum, kind) => sum + kind.found * share(kind, test), 0);
+  for (const [name, list] of [["shown", all.filter((kind) => kind.confidence >= SHOWN)], ["hidden", all.filter((kind) => kind.confidence < SHOWN)], ["all", all]]) {
+    const found = list.reduce((sum, kind) => sum + kind.found, 0);
+    const part = (test) => percent(weigh(list, test) / found);
+    console.log(`${name.padEnd(7)}${rate(found)} per 1,000 words, ${part(useful)} useful, ${part(right)} right, ${part(harmful)} with a harmful edit, ${percent(weigh(list, useful) / weigh(all, useful))} of the useful ones`);
+  }
+  const unlabeled = [...kinds.values()].filter((kind) => !kind.labels.length);
+  if (unlabeled.length) console.log(`no labels: ${unlabeled.map((kind) => `${kind.rule} at ${kind.confidence} (${kind.found})`).join(", ")}`);
 }
 
 const clip = (text, from, to) => flat(text.slice(Math.max(0, from), Math.max(0, to)));
@@ -121,7 +179,7 @@ function view(text, item) {
   const change = fix ? `  {${fix.correction ? `-> ${fix.text}` : "removable"}}` : "";
   switch (rule) {
     case "repeated-phrase":
-      return `${item.message} | ${uses.slice(0, 2).map((use) => around(use.start, use.end, 45, 35)).join(" | ")}`;
+      return `${item.message.split(" appears ")[0]} | ${uses.slice(0, 2).map((use) => around(use.start, use.end, 45, 35)).join(" | ")}`;
     case "echo": {
       if (!related) return around(start, end, 120, 40);
       const first = `${clip(text, related.start - 50, related.start)}[${clip(text, related.start, related.end)}]`;
@@ -131,12 +189,12 @@ function view(text, item) {
     }
     case "long-sentence": {
       const all = words(text.slice(start, end));
-      return `${all.length} words: ${all.slice(0, 45).join(" ")}${all.length > 45 ? " …" : ""}`;
+      return `${all.slice(0, 45).join(" ")}${all.length > 45 ? " …" : ""}`;
     }
     case "monotony":
     case "repeated-starter": {
       const sentences = flat(text.slice(start, end)).split(/(?<=[.!?]["”’_]*) (?=["“‘_]*[A-Z])/);
-      return `${sentences.length} sentences: ${sentences.slice(0, 5).map((sentence) => words(sentence).slice(0, 14).join(" ")).join(" / ")}`;
+      return `${sentences.slice(0, 5).map((sentence) => words(sentence).slice(0, 14).join(" ")).join(" / ")}`;
     }
     case "pov-drift":
     case "tense-drift":
@@ -192,7 +250,8 @@ function status() {
 
 if (process.argv[1]?.endsWith("precision.mjs")) {
   const [command, split, rule, ...rest] = process.argv.slice(2);
-  if (command === "sample") sample();
+  if (command === "sample") sample(split);
+  else if (command === "measure") measure(split);
   else if (command === "show") show(split, rule, ...rest);
   else if (command === "label") label(split, rule, rest);
   else status();

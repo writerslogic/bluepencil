@@ -17,6 +17,7 @@ Every setting is optional. Run `bluepencil init` for a commented template.
 | `[cliches]` | `idioms`, `fiction`, `essay_corporate`, `redundancies`, `ai_slop`, `idioms_in_quotes` |
 | `[tags]` | `flag`, `mild_bookisms` |
 | `[lexicon]` | `filter`, `hedges`, `cliches`, `stopwords`, `not_adverbs`, `ignore`, `files` |
+| `[review]` | `confidence`; see [review](commands.md#review) |
 | `[check]` | see [Thresholds](thresholds.md) |
 | `[continuity]` | `ignore` |
 | `[[dismiss]]` | `passage`, `rules`; see [Dismissing findings](#dismissing-findings) |

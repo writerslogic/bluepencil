@@ -48,6 +48,7 @@ pub struct Config {
     pub lexicon: Lexicon,
     pub check: Check,
     pub continuity: Continuity,
+    pub review: Review,
     /// Findings to stop reporting.
     pub dismiss: Vec<Dismissal>,
     pub model: Model,
@@ -221,6 +222,21 @@ pub enum Register {
 #[serde(default, deny_unknown_fields)]
 pub struct Continuity {
     pub ignore: Vec<String>,
+}
+
+/// What `review` and the editors show.
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct Review {
+    /// The least confidence, from 0 to 100, a finding needs to be shown. 0 shows every finding.
+    #[schemars(range(max = 100))]
+    pub confidence: u8,
+}
+
+impl Default for Review {
+    fn default() -> Self {
+        Self { confidence: crate::review::CONFIDENCE }
+    }
 }
 
 /// Additions to and removals from the built-in word lists.
@@ -466,6 +482,9 @@ impl Project {
             Arc::new(config.lexicons(read)?)
         };
         let dismissals = Dismissals::new(&config.dismiss).map_err(ConfigError)?;
+        if config.review.confidence > 100 {
+            return Err(ConfigError::at("review.confidence", "must be between 0 and 100"));
+        }
         Ok(Self { config, lexicons, dismissals, base: PathBuf::new(), path: None })
     }
 

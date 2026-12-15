@@ -390,7 +390,7 @@ impl Worker {
                 let dismissed = project.dismissals.within(doc);
                 let mut diagnostics = Vec::new();
                 let mut choices = Vec::new();
-                for finding in review::findings(&engine, &dismissed, None) {
+                for finding in review::findings(&engine, &dismissed, project.config.review.confidence, None) {
                     let diagnostic = diagnostic(doc, &self.uri, &finding);
                     choices.push(Choices::new(doc, &finding, &diagnostic));
                     diagnostics.push(diagnostic);

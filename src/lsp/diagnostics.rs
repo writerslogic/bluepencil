@@ -106,7 +106,7 @@ mod tests {
         let token = CancellationToken::default();
         engine.advance(usize::MAX, &token);
         let uri = Url::parse("file:///test.txt").unwrap();
-        let finding = bluepencil::review::findings(&engine, &Default::default(), None).remove(0);
+        let finding = bluepencil::review::findings(&engine, &Default::default(), 0, None).remove(0);
         let related = finding.related;
         let diagnostic = diagnostic(engine.document(), &uri, &finding);
         assert_eq!(diagnostic.range.start.character, 7);

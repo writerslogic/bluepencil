@@ -47,6 +47,8 @@ h1 em { color: var(--blue); font-weight: 400; }
 .rule-option { display: flex; align-items: center; gap: 8px; padding: 7px; border-radius: 4px; color: var(--text); font-size: .75rem; cursor: pointer; }
 .rule-option:hover { background: #344d60; }
 .rule-option input { accent-color: var(--finding-color); }
+.weaker-option { display: flex; align-items: center; gap: 6px; padding: 6px; color: #c1d0d9; font-size: .71rem; font-weight: 700; white-space: nowrap; cursor: pointer; }
+.weaker-option input { accent-color: var(--blue); }
 .rule-count { margin-left: auto; color: var(--muted); font-variant-numeric: tabular-nums; }
 .group-action { width: 100%; text-align: left; }
 .editor-tools, .drawer-actions { display: flex; align-items: center; flex: none; gap: 8px; }

@@ -1,7 +1,11 @@
 use super::*;
 
+/// Shows every finding, however weak.
+const EVERYTHING: &str = "[review]\nconfidence = 0\n";
+
 fn analyzed(source: &str, format: Format) -> BrowserManuscript {
     let mut manuscript = BrowserManuscript::new(source, format, BROWSER_INPUT_BYTES).unwrap();
+    manuscript.configure(EVERYTHING, &HashMap::new()).unwrap();
     while !manuscript.is_finished() {
         manuscript.advance().unwrap();
     }
@@ -235,7 +239,7 @@ fn a_configuration_changes_the_findings_and_a_broken_one_does_not() {
     let mut manuscript = analyzed(source, Format::Markdown);
     let mut rules = |config: &str, lists: &[(&str, &str)]| {
         let lists = lists.iter().map(|(path, text)| ((*path).to_owned(), (*text).to_owned())).collect();
-        let result = manuscript.configure(config, &lists);
+        let result = manuscript.configure(&format!("{EVERYTHING}{config}"), &lists);
         while !manuscript.is_finished() {
             manuscript.advance().unwrap();
         }
@@ -261,28 +265,48 @@ fn a_project_gives_the_findings_the_library_review_does() {
     let read = |name: &str| std::fs::read_to_string(dir.join(name)).unwrap();
     let (source, config) = (read("chapter.md"), read("bluepencil.toml"));
 
-    let project = Project::load(Some(&dir.join("bluepencil.toml")), &dir).unwrap();
-    let analysis = project.config.analysis();
-    let mut engine =
-        AnalysisEngine::new("chapter.md", source.as_str(), Format::Markdown, analysis, project.lexicons.clone())
-            .unwrap();
-    while engine.pending() > 0 {
-        engine.advance(usize::MAX, &CancellationToken::default());
-    }
-    let dismissed = project.dismissals.within(engine.document());
-    let found = review::findings(&engine, &dismissed, None);
-    let expected = serde_json::to_value(views(engine.document(), engine.document().source_index(), &found)).unwrap();
-
-    let mut manuscript = analyzed(&source, Format::Markdown);
+    let rules = serde_json::to_string(&rule_names().collect::<Vec<_>>()).unwrap();
     let lists = list_files(&config).unwrap().into_iter().map(|name| (name.clone(), read(&name))).collect();
-    manuscript.configure(&config, &lists).unwrap();
+    let everything = format!("{EVERYTHING}\n{config}");
+    let mut manuscript = analyzed(&source, Format::Markdown);
+    let mut counts = Vec::new();
+    for config in [&config, &everything] {
+        let settings = Config::parse(config).unwrap();
+        let project = Project::new(settings, |path| std::fs::read_to_string(dir.join(path))).unwrap();
+        let analysis = project.config.analysis();
+        let mut engine =
+            AnalysisEngine::new("chapter.md", source.as_str(), Format::Markdown, analysis, project.lexicons.clone())
+                .unwrap();
+        while engine.pending() > 0 {
+            engine.advance(usize::MAX, &CancellationToken::default());
+        }
+        let doc = engine.document();
+        let dismissed = project.dismissals.within(doc);
+        let found = review::findings(&engine, &dismissed, project.config.review.confidence, None);
+        let expected = serde_json::to_value(views(doc, doc.source_index(), &found)).unwrap();
+
+        manuscript.configure(config, &lists).unwrap();
+        while !manuscript.is_finished() {
+            manuscript.advance().unwrap();
+        }
+        let length = manuscript.engine.document().source_index().length;
+        let shown = manuscript.visible(0, length, &rules).unwrap();
+        assert_eq!(serde_json::to_value(&shown.findings).unwrap(), expected);
+        assert!(shown.findings.iter().any(|finding| finding.rule == "subject-verb-agreement"));
+        counts.push(shown.findings.len());
+    }
+    assert!(counts[0] < counts[1], "{counts:?}");
+}
+
+#[test]
+fn a_confidence_must_be_a_percentage() {
+    let mut manuscript = analyzed("She was very tired.", Format::Plain);
+    assert!(manuscript.configure("[review]\nconfidence = 101", &HashMap::new()).is_err());
+    manuscript.configure("[review]\nconfidence = 100", &HashMap::new()).unwrap();
     while !manuscript.is_finished() {
         manuscript.advance().unwrap();
     }
-    let rules = serde_json::to_string(&rule_names().collect::<Vec<_>>()).unwrap();
-    let length = manuscript.engine.document().source_index().length;
-    let shown = manuscript.visible(0, length, &rules).unwrap();
-    assert_eq!(serde_json::to_value(&shown.findings).unwrap(), expected);
+    assert!(manuscript.rule_counts.is_empty());
 }
 
 #[test]

@@ -20,7 +20,8 @@ const TEXT: &str = include_str!("fixtures/agreement/chapter.md");
 /// Rule, what it says, and the lines and columns where it starts and ends, counted in characters.
 type Found = BTreeSet<(String, String, [usize; 4])>;
 
-fn library(dir: &Path, text: &str) -> Found {
+/// What a project shows by default, or every finding there is.
+fn library(dir: &Path, text: &str, all: bool) -> Found {
     let project = Project::load(Project::locate(dir).as_deref(), dir).unwrap();
     let config = project.config.analysis();
     let mut engine =
@@ -30,17 +31,19 @@ fn library(dir: &Path, text: &str) -> Found {
     }
     let doc = engine.document();
     let dismissed = project.dismissals.within(doc);
-    let found = review::findings(&engine, &dismissed, None).into_iter().map(|finding| {
+    let least = if all { 0 } else { project.config.review.confidence };
+    let found = review::findings(&engine, &dismissed, least, None).into_iter().map(|finding| {
         let (start, end) = (doc.position(finding.span.start), doc.position(finding.span.end));
         (finding.rule.to_owned(), finding.message.to_owned(), [start.line, start.column, end.line, end.column])
     });
     found.collect()
 }
 
-fn command_line(file: &Path) -> Found {
+fn command_line(file: &Path, all: bool) -> Found {
     let output = common::bluepencil()
         .current_dir(file.parent().unwrap())
         .args(["review", "--json"])
+        .args(all.then_some("--all"))
         .arg(file)
         .stdin(Stdio::null())
         .output()
@@ -181,10 +184,18 @@ fn the_cli_and_the_language_server_agree_through_edits_and_dismissals() {
     let file = dir.path().join("chapter.md");
     let uri = Url::from_file_path(&file).unwrap();
 
-    let expected = library(dir.path(), TEXT);
+    let expected = library(dir.path(), TEXT, true);
     let rules: BTreeSet<_> = expected.iter().map(|(rule, ..)| rule.as_str()).collect();
     assert!(rules.len() >= 15, "the fixture should exercise most rules: {rules:?}");
-    assert_eq!(command_line(&file), expected);
+    assert_eq!(command_line(&file, true), expected);
+
+    let expected = library(dir.path(), TEXT, false);
+    let rules: BTreeSet<_> = expected.iter().map(|(rule, ..)| rule.as_str()).collect();
+    for rule in ["subject-verb-agreement", "cliche-fiction", "intensifier", "tic"] {
+        assert!(rules.contains(rule), "{rule} should be shown: {rules:?}");
+    }
+    assert!(!rules.contains("echo") && !rules.contains("passive"), "{rules:?}");
+    assert_eq!(command_line(&file, false), expected);
     let mut server = Server::start();
     let opened = json!({ "uri": uri, "languageId": "markdown", "version": 1, "text": TEXT });
     server.notify("textDocument/didOpen", json!({ "textDocument": opened }));
@@ -200,8 +211,20 @@ fn the_cli_and_the_language_server_agree_through_edits_and_dismissals() {
         json!({ "textDocument": { "uri": uri, "version": 2 }, "contentChanges": [change] }),
     );
     std::fs::write(&file, &edited).unwrap();
-    let expected = library(dir.path(), &edited);
-    assert_eq!(command_line(&file), expected);
+    let shown = expected.len();
+    let expected = library(dir.path(), &edited, false);
+    assert_eq!(expected.len(), shown + 1);
+    assert_eq!(command_line(&file, false), expected);
+    server.publishes(&edited, &expected);
+
+    // The language server reads the project again when its configuration changes.
+    let config = dir.path().join("bluepencil.toml");
+    let settings = std::fs::read_to_string(&config).unwrap();
+    std::fs::write(&config, format!("[review]\nconfidence = 0\n\n{settings}")).unwrap();
+    let changed = json!({ "changes": [{ "uri": Url::from_file_path(&config).unwrap(), "type": 2 }] });
+    server.notify("workspace/didChangeWatchedFiles", changed);
+    let expected = library(dir.path(), &edited, false);
+    assert_eq!(expected, library(dir.path(), &edited, true));
     server.publishes(&edited, &expected);
 
     let dismissal = json!({ "uri": uri, "passage": "The letter was taken by the keeper.", "rule": "passive" });
@@ -209,8 +232,8 @@ fn the_cli_and_the_language_server_agree_through_edits_and_dismissals() {
     let id = server
         .request("workspace/executeCommand", json!({ "command": "bluepencil.dismiss", "arguments": [dismissal] }));
     server.until(|message| (message["id"] == id).then_some(()));
-    let expected = library(dir.path(), &edited);
+    let expected = library(dir.path(), &edited, false);
     assert_eq!(expected.len(), before - 1);
-    assert_eq!(command_line(&file), expected);
+    assert_eq!(command_line(&file, false), expected);
     server.publishes(&edited, &expected);
 }

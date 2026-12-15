@@ -19,6 +19,9 @@ pub struct Located {
     pub rule: &'static str,
     pub message: String,
     pub text: String,
+    /// How many findings like this one, in a hundred, an editor would mark. Present only in `review`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub confidence: Option<u8>,
     /// Present only with `--explain`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub note: Option<crate::explain::Note>,
@@ -36,6 +39,7 @@ pub fn locate(doc: &Document, f: &Finding) -> Located {
         rule: f.rule,
         message: f.message.clone(),
         text: doc.text(f.span).to_string(),
+        confidence: None,
         note: None,
     }
 }

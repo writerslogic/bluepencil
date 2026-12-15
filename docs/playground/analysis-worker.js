@@ -93,6 +93,7 @@ self.onmessage = async ({ data }) => {
     if (epoch !== initializing) return;
     manuscript?.free();
     manuscript = new Manuscript(data.text, data.format);
+    if (data.weaker) manuscript.configure("[review]\nconfidence = 0", {});
     for (const changes of pendingEdits) applyEdits(changes);
     pendingEdits = [];
     schedule();

@@ -140,7 +140,7 @@ pub(crate) fn list_command(ctx: &Context, args: &ListArgs, find: Finder, label: 
     let docs = if explaining { ctx.chaptered_documents(&args.input)? } else { ctx.mechanical_documents(&args.input)? };
     let per_doc: Vec<Vec<Finding>> =
         docs.iter().map(|d| ctx.dismissals.within(d).kept(find(d, &ctx.lexicons))).collect();
-    list_findings(ctx, args, &docs, &per_doc, label)
+    list_findings(ctx, args, &docs, &per_doc, &[], label)
 }
 
 /// Prints each document's findings, with notes when asked to explain them.
@@ -149,6 +149,7 @@ fn list_findings(
     args: &ListArgs,
     docs: &[Document],
     per_doc: &[Vec<Finding>],
+    confidence: &[u8],
     label: &str,
 ) -> Result<()> {
     let explaining = ctx.explain && !args.summary;
@@ -170,6 +171,9 @@ fn list_findings(
         let mut findings: Vec<_> = items.iter().map(|(d, f)| output::locate(d, f)).collect();
         for (located, note) in findings.iter_mut().zip(notes) {
             located.note = note;
+        }
+        for (located, &confidence) in findings.iter_mut().zip(confidence) {
+            located.confidence = Some(confidence);
         }
         return output::json::print(&ListOutput {
             total: all.len(),

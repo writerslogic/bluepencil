@@ -35,17 +35,16 @@ beforeEach(async () => {
   page.on("pageerror", (error) => errors.push(error.message));
   page.on("console", (message) => { if (message.type() === "error") errors.push(message.text()); });
   await page.goto(server.url);
-  await ready(124);
+  await ready(138);
 });
 afterEach(async () => { await context.close(); assert.deepEqual(errors, []); });
 
 test("inline colors open details, preserve editing, and support keyboard inspection", async () => {
   assert.equal(await page.locator("#findings").count(), 0);
   assert.equal(await page.locator(".finding-group").count(), 6);
-  const echo = page.locator('.cm-finding[data-rule="echo"]').first();
-  await echo.click();
+  await page.locator('.cm-finding[data-rule="cliche-fiction"]').first().click();
   await page.waitForFunction(() => document.getElementById("finding-panel").dataset.open === "true");
-  assert.match(await page.locator("#finding-explanation").textContent(), /word|phrase|narration/i);
+  assert.match(await page.locator("#finding-explanation").textContent(), /stock way/i);
   await page.locator("#close-finding").click();
   const content = page.locator(".cm-content");
   await content.focus();
@@ -63,7 +62,19 @@ test("inline colors open details, preserve editing, and support keyboard inspect
   assert.equal(await page.locator("#finding-panel").getAttribute("data-open"), "true");
 });
 
+test("only the strongest findings are listed until weaker ones are asked for", async () => {
+  assert.equal(await page.locator('.cm-finding[data-rule="echo"]').count(), 0);
+  assert.ok(await page.locator('.cm-finding[data-rule="subject-verb-agreement"]').count() > 0);
+  await page.locator("#weaker").check();
+  await page.waitForFunction(() => document.querySelector('.cm-finding[data-rule="echo"]'));
+  assert.ok(await page.locator('.cm-finding[data-rule="subject-verb-agreement"]').count() > 0);
+  await page.locator("#weaker").uncheck();
+  await page.waitForFunction(() => document.querySelector(".cm-finding") && !document.querySelector('.cm-finding[data-rule="echo"]'));
+});
+
 test("type switches only remove the chosen highlights", async () => {
+  await page.locator("#weaker").check();
+  await page.waitForFunction(() => document.querySelector('.cm-finding[data-rule="hedge"]'));
   await page.locator('[data-group="style"] > summary').click();
   await page.locator('input[data-rule="hedge"]').uncheck();
   await page.locator("#desk-title").click();
@@ -258,7 +269,7 @@ test("mobile import errors remain visible and charts fit the editor", async () =
   assert.match(await page.locator("#analysis-message").textContent(), /16 MiB/);
   await page.locator("#file-input").setInputFiles({ name: "invalid.txt", mimeType: "text/plain", buffer: Buffer.from([255]) });
   await page.waitForFunction(() => document.getElementById("analysis-message").textContent.includes("UTF-8"));
-  assert.match(await page.locator("#stats").textContent(), /^124 words/);
+  assert.match(await page.locator("#stats").textContent(), /^138 words/);
   await page.locator("#toggle-chart").click();
   await page.waitForFunction(() => document.querySelector(".chart-line"));
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth > innerWidth);
@@ -280,11 +291,11 @@ test("download preserves the document and replacing a sample can be undone", asy
   for await (const chunk of stream) chunks.push(chunk);
   assert.match(Buffer.concat(chunks).toString("utf8"), /Mara crossed the hotel lobby/);
   await page.locator('[data-sample="screenplay"]').click();
-  await ready(86);
+  await ready(93);
   await page.locator(".cm-content").focus();
   await page.keyboard.press("ControlOrMeta+Z");
   await page.locator("#format").selectOption("markdown");
-  await ready(124);
+  await ready(138);
 });
 
 test("editing sends no document requests", async () => {
@@ -318,7 +329,7 @@ test("the style layout places passages among the reference stories", async () =>
   await page.keyboard.press("ControlOrMeta+A");
   const sentences = ["Mara crossed the lobby with the letter.", "The clerk looked up, then down again, as if the paper weighed something.", "Rain hit the windows.", "She waited."];
   await page.keyboard.insertText(Array.from({ length: 24 }, (_, i) => `${sentences.join(" ")} Hour ${i + 1} passed.`).join("\n\n"));
-  await page.waitForFunction(() => !document.getElementById("stats").textContent.startsWith("124 words"));
+  await page.waitForFunction(() => !document.getElementById("stats").textContent.startsWith("138 words"));
   await ready();
   await page.locator("#toggle-chart").click();
   await page.locator('#chart-layout button[data-layout="style"]').click();

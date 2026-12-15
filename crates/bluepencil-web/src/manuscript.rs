@@ -257,7 +257,7 @@ impl BrowserManuscript {
             return Err("Choose available finding types.");
         }
         let enabled: Vec<String> = serde_json::from_str(enabled).map_err(|_| "Choose available finding types.")?;
-        if enabled.iter().any(|rule| priority(rule) == 0) {
+        if enabled.iter().any(|rule| !rule_names().any(|name| name == rule)) {
             return Err("Choose available finding types.");
         }
         let enabled: HashSet<_> = enabled.iter().map(String::as_str).collect();
@@ -278,7 +278,7 @@ impl BrowserManuscript {
 
     fn visit<'a>(&'a self, visible: Option<Span>, visit: impl FnMut(FindingRef<'a>)) {
         let dismissed = self.dismissed.get_or_init(|| self.project.dismissals.within(self.engine.document()));
-        review::visit(&self.engine, dismissed, visible, visit);
+        review::visit(&self.engine, dismissed, self.project.config.review.confidence, visible, visit);
     }
 
     fn build_chart(&self) -> ChartData {
@@ -348,29 +348,6 @@ pub fn rule_names() -> impl Iterator<Item = &'static str> {
     bluepencil::rules::RULES.iter().map(|(name, ..)| *name)
 }
 
-fn priority(rule: &str) -> u8 {
-    match rule {
-        "subject-verb-agreement" => 110,
-        "repeated-phrase" => 100,
-        "repeated-starter" => 95,
-        "echo" => 90,
-        "nominal" => 80,
-        "tense-drift" | "pov-drift" => 75,
-        "dialogue-beat" => 70,
-        "dialogue-tag" => 65,
-        "adverbial-tag" => 60,
-        "cliche" | "cliche-idiom" | "cliche-fiction" | "cliche-essay" | "redundancy" | "ai-prose" => 55,
-        "long-sentence" => 50,
-        "monotony" => 45,
-        "passive" => 35,
-        "filter" => 30,
-        "pacing" => 25,
-        "hedge" | "filler" | "intensifier" | "tic" => 20,
-        "adverb" => 10,
-        _ => 0,
-    }
-}
-
 fn views(doc: &Document, source_index: &SourceIndex, findings: &[FindingRef<'_>]) -> Vec<FindingView> {
     findings
         .iter()
@@ -392,7 +369,7 @@ fn views(doc: &Document, source_index: &SourceIndex, findings: &[FindingRef<'_>]
                 column: start.column,
                 start: start.utf16,
                 end: end.utf16,
-                priority: priority(finding.rule),
+                priority: review::confidence(doc, finding),
                 passage: dismiss::passage(doc, finding.span),
                 related: finding.related.map(|span| RangeView { start: utf16(span.start), end: utf16(span.end) }),
                 fix: fixes::fix(doc, finding).map(|fix| FixView {

@@ -6,6 +6,7 @@ import { MAX_INPUT_BYTES, groupFor, groups, rules } from "./review.js";
 const source = document.getElementById("source");
 const format = document.getElementById("format");
 const button = document.getElementById("analyze");
+const weaker = document.getElementById("weaker");
 const stats = document.getElementById("stats");
 const status = document.getElementById("viewport-summary");
 const notice = document.getElementById("analysis-notice");
@@ -34,7 +35,7 @@ Mara crossed the hotel lobby with the envelope against her ribs. The lobby smell
 
 She looked at the staircase. She looked at the empty chair beside it. She looked at the door that had not quite latched.
 
-The envelope was sealed with blue wax. She knew the name on it, though she had never seen the handwriting. When Ames reached for it, she pulled it away.
+The envelope was sealed with blue wax. The initials on the seal was hers, and a shiver ran down her spine. She knew the name beneath them, though she had never seen the handwriting. When Ames reached for it, she pulled it away.
 
 “I just need a minute,” she said quietly.
 
@@ -44,7 +45,7 @@ Outside, rain tapped the glass. The glass shivered in its frame. She waited for 
     format: "fountain",
     text: `INT. TRAIN STATION - NIGHT
 
-The departure board flickers. The departure board goes dark. MARA stands beneath it, holding a small blue suitcase.
+The departure board flickers. The departure board goes dark. The lights on the platform goes out. MARA stands beneath it, holding a small blue suitcase.
 
 AMES
 You missed the last train.
@@ -398,7 +399,7 @@ function run() {
         progress.value = data.completed;
         if (data.summary) {
           summary = data.summary;
-          stats.textContent = `${number(summary.words)} words · ${number(summary.total_findings)} observations so far`;
+          stats.textContent = `${number(summary.words)} words`;
           lastViewportKey = "";
           scheduleViewport();
         }
@@ -434,7 +435,7 @@ function run() {
       clearAnalysis("Your text is still in the editor.");
       showError("The local analysis engine could not finish. Try again or reload the page.");
     };
-    worker.postMessage({ type: "analyze", id, text, format: format.value });
+    worker.postMessage({ type: "analyze", id, text, format: format.value, weaker: weaker.checked });
   } catch {
     stopWorker();
     showError("The local analysis engine could not start. Try reloading this page in a current browser.");
@@ -513,6 +514,7 @@ async function openFile(file) {
 buildToggles();
 button.addEventListener("click", run);
 format.addEventListener("change", run);
+weaker.addEventListener("change", run);
 cancelButton.addEventListener("click", () => {
   clearTimeout(debounce);
   stopWorker();
