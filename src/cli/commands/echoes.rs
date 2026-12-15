@@ -28,7 +28,7 @@ pub struct EchoesFileOutput {
 }
 
 pub fn run(ctx: &Context, args: &EchoesArgs) -> Result<()> {
-    let docs = ctx.documents(&args.input)?;
+    let docs = ctx.chaptered_documents(&args.input)?;
     let cfg = &ctx.config.echoes;
     let window = args.window.unwrap_or(cfg.window);
     let min_length = args.min_length.unwrap_or(cfg.min_length);

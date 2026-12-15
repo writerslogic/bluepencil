@@ -17,6 +17,12 @@ impl Manuscript {
         Ok(Self { inner })
     }
 
+    /// Applies a `bluepencil.toml`; `lists` holds the contents of the files `listFiles` gives, by path.
+    pub fn configure(&mut self, config: &str, lists: JsValue) -> Result<(), JsValue> {
+        let lists = serde_wasm_bindgen::from_value(lists).map_err(js_error)?;
+        self.inner.configure(config, &lists).map_err(js_error)
+    }
+
     pub fn stages(&self) -> usize {
         self.inner.stages()
     }
@@ -95,6 +101,18 @@ fn analyze_with_limit(source: &str, format: &str, max_bytes: usize) -> Result<St
         manuscript.advance().map_err(js_error)?;
     }
     serialize(&manuscript.legacy_analysis())
+}
+
+/// The word-list files a `bluepencil.toml` names, relative to it.
+#[wasm_bindgen(js_name = listFiles)]
+pub fn list_files(config: &str) -> Result<Vec<String>, JsValue> {
+    manuscript::list_files(config).map_err(js_error)
+}
+
+/// What to append to the text of a `bluepencil.toml` to dismiss `rule` for `passage`.
+#[wasm_bindgen(js_name = dismissalAddition)]
+pub fn dismissal_addition(config: &str, passage: &str, rule: &str) -> Result<String, JsValue> {
+    bluepencil::config::dismissal_addition(config, passage, rule).map_err(js_error)
 }
 
 /// Every rule name that `Manuscript::visible` can be asked for.

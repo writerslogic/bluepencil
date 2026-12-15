@@ -1,8 +1,8 @@
 use anyhow::{Result, bail};
 
 use crate::cli::Genre;
-use crate::config::{FILE_NAME, TEMPLATE};
 use crate::exit::Status;
+use bluepencil::config::{FILE_NAME, TEMPLATE};
 
 /// The presets live in `templates/` so they ship inside the published crate; the example
 /// projects under `examples/<genre>/` carry byte-identical copies, and `tests/init.rs` fails

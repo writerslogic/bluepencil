@@ -17,7 +17,7 @@ pub struct ArcOutput {
 }
 
 pub fn run(ctx: &Context, input: &Input) -> Result<()> {
-    let docs = ctx.documents(input)?;
+    let docs = ctx.chaptered_documents(input)?;
     let per_doc: Vec<Vec<SectionArc>> = docs.iter().map(|d| arc(d, &ctx.lexicons)).collect();
 
     if ctx.json {

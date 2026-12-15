@@ -4,7 +4,7 @@ use std::time::Duration;
 use anyhow::{Context as _, Result, bail};
 use serde_json::{Value, json};
 
-use crate::config::{Model, ModelProvider};
+use bluepencil::config::{Model, ModelProvider};
 
 const MAX_REPLY_BYTES: u64 = 16 * 1024 * 1024;
 

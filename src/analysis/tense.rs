@@ -2,7 +2,7 @@ use schemars::JsonSchema;
 use serde::Serialize;
 
 use super::Finding;
-use super::drift::{DriftStream, Signal};
+use super::drift::{DriftStream, MIN_DOMINANCE, MIN_SENTENCES, Signal};
 use crate::document::Document;
 
 const PAST_AUX: &[&str] = &["was", "were", "had", "did"];
@@ -35,7 +35,7 @@ pub(crate) fn signal(word: &str) -> Option<usize> {
 
 /// Runs of classified narration sentences that differ from the dominant tense.
 pub fn tense(doc: &Document, run: usize) -> TenseResult {
-    let mut scan = DriftStream::new(Signal::Tense, run, 0, 0);
+    let mut scan = DriftStream::new(Signal::Tense, run, MIN_SENTENCES, MIN_DOMINANCE);
     let mut findings = Vec::new();
     while !scan.advance(doc, 4096, &mut findings) {}
     let [past_sentences, present_sentences, _] = scan.counts();
@@ -62,9 +62,8 @@ mod tests {
 
     #[test]
     fn flags_a_present_tense_run_in_a_past_tense_document() {
-        let d = doc("She walked home yesterday. She opened the door then. \
-             She is happy now. She is glad now. \
-             She had finished the letter. She had mailed it.");
+        let past = "She walked home yesterday. She opened the door then. ".repeat(5);
+        let d = doc(&format!("{past}She is happy now. She is glad now. {past}"));
         let r = tense(&d, 2);
         assert_eq!(r.dominant, Tense::Past);
         assert!(r.findings.iter().any(|f| f.rule == "tense-drift"));

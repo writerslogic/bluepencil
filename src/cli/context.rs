@@ -1,18 +1,19 @@
 use std::io::{IsTerminal, Read};
+use std::sync::Arc;
 
 use anyhow::{Context as _, Result, bail};
-use bluepencil::lexicon::{ClicheList, FilterKind, HedgeKind, Lexicons, TagRegister, WordSet, user};
+use bluepencil::config::{Config, Project};
+use bluepencil::dismiss::Dismissals;
+use bluepencil::lexicon::{Lexicons, WordSet};
 use bluepencil::{Document, Format};
 use clap::ValueEnum as _;
 
 use crate::cli::{Global, Input, InputFormat};
-use crate::config::{self, Config, Register};
-use crate::dismiss::Dismissals;
 use crate::glob;
 
 pub struct Context {
     pub config: Config,
-    pub lexicons: Lexicons,
+    pub lexicons: Arc<Lexicons>,
     pub dismissals: Dismissals,
     pub json: bool,
     pub limit: usize,
@@ -35,9 +36,9 @@ fn to_format(f: InputFormat) -> Option<Format> {
 
 impl Context {
     pub fn new(global: &Global) -> Result<Self> {
-        let config::Loaded { config, base, path } = config::load(global.config.as_deref())?;
-        let lexicons = build_lexicons(&config, &base)?;
-        let dismissals = Dismissals::new(&config.dismiss)?;
+        let cwd = std::env::current_dir()?;
+        let found = global.config.clone().or_else(|| Project::locate(&cwd));
+        let Project { config, lexicons, dismissals, base, path } = Project::load(found.as_deref(), &cwd)?;
         Ok(Self {
             config,
             lexicons,
@@ -56,6 +57,11 @@ impl Context {
 
     pub fn documents(&self, input: &Input) -> Result<Vec<Document>> {
         self.documents_with(input, Document::parse)
+    }
+
+    /// Documents with the names and dialogue the editors use, without speakers.
+    pub fn chaptered_documents(&self, input: &Input) -> Result<Vec<Document>> {
+        self.documents_with(input, Document::parse_by_chapter)
     }
 
     pub fn mechanical_documents(&self, input: &Input) -> Result<Vec<Document>> {
@@ -115,88 +121,6 @@ impl Context {
     pub fn echo_ignore(&self) -> WordSet {
         WordSet::from_list(self.config.echoes.ignore.iter().map(String::as_str))
     }
-}
-
-fn strs(v: &[String]) -> Vec<&str> {
-    v.iter().map(String::as_str).collect()
-}
-
-fn build_lexicons(config: &Config, base: &std::path::Path) -> Result<Lexicons> {
-    let mut lex = Lexicons::default();
-    let l = &config.lexicon;
-    lex.stopwords.extend(strs(&l.stopwords));
-    lex.not_adverbs.extend(strs(&l.not_adverbs));
-    lex.filter.extend(strs(&l.filter)).context("lexicon.filter")?;
-    lex.hedges.extend(strs(&l.hedges)).context("lexicon.hedges")?;
-    lex.cliches.extend(strs(&l.cliches)).context("lexicon.cliches")?;
-    lex.tics.extend(strs(&config.tics.words)).context("tics.words")?;
-
-    let f = &config.filter;
-    for (kind, enabled) in
-        [(FilterKind::Sensory, f.sensory), (FilterKind::Cognitive, f.cognitive), (FilterKind::Distancing, f.distancing)]
-    {
-        lex.filter.enable(kind, enabled);
-    }
-    lex.filter.in_quotes = f.in_quotes;
-    let h = &config.hedges;
-    for (kind, enabled) in [
-        (HedgeKind::Hedge, h.hedges),
-        (HedgeKind::Filler, h.filler),
-        (HedgeKind::Intensifier, h.intensifiers),
-        (HedgeKind::Pacing, h.pacing),
-    ] {
-        lex.hedges.enable(kind, enabled);
-    }
-    lex.hedges.in_quotes = h.in_quotes;
-    let c = &config.cliches;
-    for (list, enabled) in [
-        (ClicheList::Idioms, c.idioms),
-        (ClicheList::Fiction, c.fiction),
-        (ClicheList::EssayCorporate, c.essay_corporate),
-        (ClicheList::Redundancies, c.redundancies),
-        (ClicheList::AiSlop, c.ai_slop),
-    ] {
-        lex.cliches.enable(list, enabled);
-    }
-    lex.cliches.idioms_in_quotes = c.idioms_in_quotes;
-    let registers: Vec<TagRegister> = config
-        .tags
-        .flag
-        .iter()
-        .map(|register| match register {
-            Register::Core => TagRegister::Core,
-            Register::Neutral => TagRegister::Neutral,
-            Register::Delivery => TagRegister::Delivery,
-            Register::Emotion => TagRegister::Emotion,
-            Register::Phrasal => TagRegister::Phrasal,
-        })
-        .collect();
-    lex.tags.flag(&registers);
-    lex.tags.mild_bookisms = config.tags.mild_bookisms;
-
-    for (name, paths) in &l.files {
-        for path in paths {
-            let words = user::read_list(&base.join(path)).with_context(|| format!("reading {}", path.display()))?;
-            let words = strs(&words);
-            match name.as_str() {
-                "stopwords" => lex.stopwords.extend(words),
-                "not_adverbs" => lex.not_adverbs.extend(words),
-                "filter" => lex.filter.extend(words).with_context(|| format!("reading {}", path.display()))?,
-                "hedges" => lex.hedges.extend(words).with_context(|| format!("reading {}", path.display()))?,
-                "cliches" => lex.cliches.extend(words).with_context(|| format!("reading {}", path.display()))?,
-                "tics" => lex.tics.extend(words).with_context(|| format!("reading {}", path.display()))?,
-                other => bail!("unknown list `{other}` in lexicon.files"),
-            }
-        }
-    }
-
-    let ignore = strs(&l.ignore);
-    lex.filter.remove_all(ignore.iter().copied());
-    lex.hedges.remove_all(ignore.iter().copied());
-    lex.cliches.remove_all(ignore.iter().copied());
-    lex.tics.remove_all(ignore.iter().copied());
-    lex.not_adverbs.extend(ignore.iter().copied());
-    Ok(lex)
 }
 
 /// Applies `f` to every item on every core and keeps the results in order.

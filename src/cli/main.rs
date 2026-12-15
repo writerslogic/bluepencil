@@ -1,8 +1,6 @@
 mod cli;
 pub mod commands;
-mod config;
 mod context;
-mod dismiss;
 mod exit;
 mod explain;
 mod gitdiff;

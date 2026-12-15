@@ -1,5 +1,7 @@
 //! Retained, revisioned analysis. Work is resumed by the caller between editing events.
 use crate::analysis::{self, agreement, dialogue_tags, drift, echoes, repetition, rhythm, starters};
+#[cfg(feature = "graph")]
+use crate::evidence::Progress;
 use crate::{Document, Finding, Format, Lexicons, Span};
 pub use agreement::{
     AgreementController, AgreementExplanation, AgreementNumber, AgreementOutcome, AgreementPerson, AgreementReading,
@@ -94,6 +96,8 @@ pub struct AnalysisConfig {
     pub echo_window: usize,
     pub echo_min_length: usize,
     pub include_names: bool,
+    /// Words never reported as echoes.
+    pub echo_ignore: Vec<String>,
     pub repeat_min: usize,
     pub repeat_max: usize,
     pub repeat_count: usize,
@@ -126,6 +130,7 @@ impl Default for AnalysisConfig {
             echo_window: 50,
             echo_min_length: 4,
             include_names: false,
+            echo_ignore: Vec::new(),
             repeat_min: 4,
             repeat_max: 6,
             repeat_count: 3,
@@ -134,8 +139,8 @@ impl Default for AnalysisConfig {
             rhythm_tolerance: 3,
             starter_run: 3,
             drift_run: 3,
-            min_drift_sentences: 0,
-            min_dominance_percent: 0,
+            min_drift_sentences: drift::MIN_SENTENCES,
+            min_dominance_percent: drift::MIN_DOMINANCE,
             agreement_in_quotes: false,
             agreement_strategy: AgreementStrategy::default(),
             agreement_min_margin: 6,
@@ -251,6 +256,7 @@ pub struct WorkCounters {
     pub echo_paragraphs: usize,
     pub ngram_paragraphs: usize,
     pub repetition_selections_reused: usize,
+    /// Chapters read by Narrative Graph; unchanged chapters are reused from its cache.
     pub evidence_extractions: usize,
     pub agreement_words: usize,
     pub agreement_candidates: usize,
@@ -372,6 +378,7 @@ impl RepeatBatch {
 
 struct EchoScan {
     window: echoes::EchoWindow,
+    ignore: crate::lexicon::WordSet,
     output: Range<usize>,
     paragraph: usize,
     sentence: usize,
@@ -402,6 +409,7 @@ impl EchoScan {
         }
         Self {
             window: echoes::EchoWindow::new(config.echo_window, config.echo_min_length, config.include_names),
+            ignore: crate::lexicon::WordSet::from_list(config.echo_ignore.iter().map(String::as_str)),
             output,
             paragraph,
             sentence,
@@ -559,6 +567,8 @@ pub struct AnalysisEngine {
     echo_names: Option<std::collections::HashSet<String>>,
     #[cfg(feature = "graph")]
     retired_graph: Option<Arc<crate::narrative_graph::DocumentAnalysis>>,
+    #[cfg(feature = "graph")]
+    chapters: crate::evidence::ChapterReader,
 }
 
 impl AnalysisEngine {
@@ -621,6 +631,8 @@ impl AnalysisEngine {
             echo_names: None,
             #[cfg(feature = "graph")]
             retired_graph: None,
+            #[cfg(feature = "graph")]
+            chapters: Default::default(),
         };
         engine.requeue();
         Ok(engine)
@@ -692,6 +704,7 @@ impl AnalysisEngine {
                 && !self.config.extract_evidence;
             #[cfg(feature = "graph")]
             {
+                self.chapters.interrupt();
                 self.echo_names = previous_names.filter(|_| !self.doc.has_evidence() && !self.config.include_names);
                 if change.retired_graph.is_some() {
                     self.retired_graph = change.retired_graph;
@@ -844,8 +857,8 @@ impl AnalysisEngine {
         if old.extract_evidence && !config.extract_evidence && !self.doc.has_evidence() {
             dirty |= config.evidence_mask();
         }
-        if (old.echo_window, old.echo_min_length, old.include_names)
-            != (config.echo_window, config.echo_min_length, config.include_names)
+        if (old.echo_window, old.echo_min_length, old.include_names, &old.echo_ignore)
+            != (config.echo_window, config.echo_min_length, config.include_names, &config.echo_ignore)
         {
             dirty |= Diagnostic::Echoes.bit();
         }
@@ -1009,12 +1022,9 @@ impl AnalysisEngine {
                 Job::Evidence => {
                     #[cfg(feature = "graph")]
                     {
-                        self.doc.ensure_graph();
-                        self.counters.evidence_extractions += 1;
-                        if !self.doc.has_evidence() {
-                            // Queued before the refusal was known: withdraw what needs evidence, as a known refusal does.
-                            removed.extend(self.invalidate_mask(self.config.evidence_mask()));
-                            self.requeue();
+                        if let Progress::Extracted = self.chapters.advance(&mut self.doc) {
+                            self.counters.evidence_extractions += 1;
+                            self.queue.push_front(job);
                         } else if self.echo_names.take().is_some_and(|previous| previous != self.doc.names) {
                             removed.extend(self.invalidate_mask(Diagnostic::Echoes.bit()));
                             if self.queue.iter().any(|job| matches!(job, Job::Echo)) {
@@ -1394,7 +1404,6 @@ impl AnalysisEngine {
 
     fn advance_echo(&mut self, added: &mut Vec<TrackedFinding>) -> bool {
         let mut scan = self.echo_scan.take().expect("echo job has a scan");
-        let ignore = crate::lexicon::WordSet::default();
         let mut remaining = WORDS_PER_JOB;
         while remaining > 0 && scan.paragraph < scan.output.end {
             let p = &self.doc.paragraphs[scan.paragraph];
@@ -1403,7 +1412,7 @@ impl AnalysisEngine {
             let result = sentence
                 .words
                 .get(scan.word)
-                .and_then(|_| scan.window.observe(&self.doc, &self.lex, &ignore, p, scan.sentence, scan.word));
+                .and_then(|_| scan.window.observe(&self.doc, &self.lex, &scan.ignore, p, scan.sentence, scan.word));
             scan.word += 1;
             if scan.word >= sentence.words.len() {
                 scan.word = 0;
@@ -1465,8 +1474,6 @@ impl AnalysisEngine {
         }
         #[cfg(feature = "graph")]
         let evidence_missing = !self.doc.has_evidence();
-        #[cfg(feature = "graph")]
-        let evidence_refused = self.doc.graph_error.is_some();
         if !self.retired_repeats.is_empty() {
             self.queue.push_back(Job::ReleaseRepeats);
         }
@@ -1476,14 +1483,12 @@ impl AnalysisEngine {
         }
         #[cfg(not(feature = "graph"))]
         let evidence_missing = false;
-        #[cfg(not(feature = "graph"))]
-        let evidence_refused = false;
         let needs_evidence = self
             .config
             .diagnostics
             .iter()
             .any(|d| !d.local() && d.depth() <= self.config.depth && d.needs_evidence(&self.config));
-        if evidence_missing && !evidence_refused && needs_evidence && self.config.extract_evidence {
+        if evidence_missing && needs_evidence && self.config.extract_evidence {
             self.queue.push_back(Job::Evidence);
         }
         for depth in [Depth::Contextual, Depth::Global] {
@@ -1511,10 +1516,7 @@ impl AnalysisEngine {
                 {
                     continue;
                 }
-                if evidence_missing
-                    && (!self.config.extract_evidence || evidence_refused)
-                    && diagnostic.needs_evidence(&self.config)
-                {
+                if evidence_missing && !self.config.extract_evidence && diagnostic.needs_evidence(&self.config) {
                     if diagnostic == Diagnostic::Echoes {
                         self.echo_scan = None;
                     }

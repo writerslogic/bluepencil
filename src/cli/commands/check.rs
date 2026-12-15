@@ -10,11 +10,11 @@ use serde::Serialize;
 
 use super::report::{Metrics, measure};
 use crate::cli::CheckArgs;
-use crate::config::{Check, Severity};
 use crate::context::Context;
 use crate::exit::Status;
 use crate::gitdiff;
 use crate::output::json;
+use bluepencil::config::{Check, Severity};
 
 /// Rules that only make sense over the whole document -- there's no way to attribute
 /// a Flesch-Kincaid grade or a dialogue ratio to a handful of changed lines without
@@ -38,7 +38,7 @@ pub struct CheckOutput {
 }
 
 pub fn run(ctx: &Context, args: &CheckArgs) -> Result<Status> {
-    let docs = ctx.documents(&args.input)?;
+    let docs = ctx.chaptered_documents(&args.input)?;
     let limits = &ctx.config.check;
     let mut violations = Vec::new();
 

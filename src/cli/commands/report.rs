@@ -268,7 +268,7 @@ pub fn run(ctx: &Context, args: &ReportArgs) -> Result<()> {
         bail!("--trend-since needs --html to write the chart to");
     }
 
-    let docs = ctx.documents(&args.input)?;
+    let docs = ctx.chaptered_documents(&args.input)?;
     let readings = parallel(docs.iter().collect(), |doc| Reading::new(ctx, doc));
     let (total, files) = std::thread::scope(|scope| {
         let total = scope.spawn(|| summarize(ctx, &docs, &readings, "all files"));

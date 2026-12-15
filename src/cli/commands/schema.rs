@@ -8,7 +8,7 @@ use crate::exit::Status;
 pub fn run(command: &str) -> Result<Status> {
     let schema = match command {
         "count" => schemars::schema_for!(super::count::CountOutput),
-        "adverbs" | "cliches" | "filter" | "hedges" | "passive" | "tics" | "nominal" => {
+        "adverbs" | "cliches" | "filter" | "hedges" | "passive" | "tics" | "nominal" | "review" => {
             schemars::schema_for!(super::ListOutput)
         }
         "check" => schemars::schema_for!(super::check::CheckOutput),

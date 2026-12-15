@@ -124,6 +124,8 @@ pub enum Command {
     Arc(Input),
     /// Everything at a glance
     Report(ReportArgs),
+    /// Every finding the editors show, in reading order
+    Review(ListArgs),
     /// Fail when configured thresholds are exceeded (for CI and hooks)
     Check(CheckArgs),
     /// Write a starter bluepencil.toml

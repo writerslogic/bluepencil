@@ -76,7 +76,7 @@ fn oversized_text_records_graph_error_and_analysis_still_completes() {
     assert!(doc.graph.is_none());
     assert!(doc.graph_error.is_some());
 
-    // A mechanical document has no recorded error, so the queue is built with
+    // A retained engine reads chapters, which stay under the limit.
     let config = AnalysisConfig { extract_evidence: true, ..AnalysisConfig::default() };
     let mut engine =
         AnalysisEngine::from_document(Document::mechanical("big", source, Format::Plain), config, Lexicons::shared())
@@ -86,8 +86,7 @@ fn oversized_text_records_graph_error_and_analysis_still_completes() {
         engine.advance(64, &token);
     }
     assert!(engine.document().graph.is_none());
-    assert!(engine.document().graph_error.is_some());
-    assert_eq!(engine.counters().evidence_extractions, 1);
+    assert!(engine.document().has_evidence() && engine.document().graph_error.is_none());
     let findings = engine.findings(None);
     assert!(findings.iter().any(|f| f.finding.rule == "adverb"), "no mechanical findings");
 }
@@ -157,4 +156,88 @@ fn evidence_free_analyses_match_without_extraction() {
         };
         assert_eq!(snapshot(&full), snapshot(&bare), "{format:?}");
     }
+}
+
+fn finish(engine: &mut AnalysisEngine) {
+    while engine.pending() > 0 {
+        assert!(!engine.advance(16, &CancellationToken::default()).resource_limited);
+    }
+}
+
+/// Distinct paragraphs, so that no chapter is cached by accident of repetition.
+fn chaptered_novel(paragraphs: usize) -> String {
+    let names = ["Mara", "Ames", "Dorothea", "Celia", "Thomas"];
+    let mut source = String::new();
+    for i in 0..paragraphs {
+        if i % 60 == 0 {
+            source.push_str(&format!("# Chapter {}\n\n", i / 60 + 1));
+        }
+        let (a, b) = (names[i % 5], names[(i / 5) % 5]);
+        source.push_str(&format!(
+            "{a} counted {i} lanterns along the harbor wall before dusk. “I saw the lantern, {b},” {a} said. \
+             The lantern swung above Harrow Creek, and {b} looked at number {i} again.\n\n"
+        ));
+    }
+    source
+}
+
+#[test]
+fn an_edit_extracts_only_the_chapters_it_touches() {
+    let source = chaptered_novel(600);
+    let config = AnalysisConfig::default();
+    let mut engine =
+        AnalysisEngine::new("novel", source.clone(), Format::Markdown, config.clone(), Lexicons::shared()).unwrap();
+    finish(&mut engine);
+    let all = engine.counters().evidence_extractions;
+    assert!(all >= 6, "{all} chapters");
+
+    let edits: [(&str, &str); 6] = [
+        ("counted 300 lanterns", "counted 300 small lanterns"),
+        ("number 10 again.", "number 10 again.\n\nEdith waited for “the last boat” with Mara."),
+        ("# Chapter 4", "Chapter 4"),
+        ("“I saw the lantern, Mara,” Celia said", "“I saw the lantern, Mara, Celia said"),
+        ("Dorothea counted 2 lanterns", "He counted 2 lanterns"),
+        ("number 599 again.", ""),
+    ];
+    for (from, to) in edits {
+        let at = engine.document().source.find(from).expect(from);
+        let before = engine.counters().evidence_extractions;
+        engine.replace(engine.revision(), Span::new(at, at + from.len()), to).unwrap();
+        finish(&mut engine);
+        let read = engine.counters().evidence_extractions - before;
+        assert!((1..=3).contains(&read), "{from:?} read {read} of {all} chapters");
+
+        let text = engine.document().source.clone();
+        let mut fresh =
+            AnalysisEngine::new("novel", text.clone(), Format::Markdown, config.clone(), Lexicons::shared()).unwrap();
+        finish(&mut fresh);
+        let findings = |e: &AnalysisEngine| -> Vec<_> {
+            e.findings(None).into_iter().map(|f| (f.finding.rule, f.finding.message, f.finding.span)).collect()
+        };
+        assert_eq!(findings(&engine), findings(&fresh), "{from:?}");
+        let parsed = Document::parse_by_chapter("novel", text, Format::Markdown);
+        assert_eq!(engine.document().dialogue, parsed.dialogue, "{from:?}");
+    }
+
+    let before = engine.counters().evidence_extractions;
+    let moved = "Celia arrived early.\n\n";
+    engine.replace(engine.revision(), Span::new(0, 0), moved).unwrap();
+    finish(&mut engine);
+    assert!(engine.counters().evidence_extractions - before <= 2, "later chapters moved but did not change");
+}
+
+#[test]
+fn an_edit_during_the_chapter_pass_restarts_it_at_the_new_offsets() {
+    let source = chaptered_novel(300);
+    let config = AnalysisConfig { diagnostics: vec![bluepencil::Diagnostic::Echoes], ..Default::default() };
+    let mut engine =
+        AnalysisEngine::new("novel", source, Format::Markdown, config.clone(), Lexicons::shared()).unwrap();
+    engine.advance(2, &CancellationToken::default());
+    assert!(!engine.document().has_evidence(), "the pass is under way");
+    engine.replace(0, Span::new(0, 0), "Mara waited.\n\n").unwrap();
+    finish(&mut engine);
+    let text = engine.document().source.clone();
+    let parsed = Document::parse_by_chapter("novel", text, Format::Markdown);
+    assert!(!parsed.dialogue.is_empty());
+    assert_eq!(engine.document().dialogue, parsed.dialogue);
 }

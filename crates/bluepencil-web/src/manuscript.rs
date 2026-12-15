@@ -1,13 +1,18 @@
 mod chart;
 
 use chart::{Chart, ChartData};
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::io;
+use std::sync::OnceLock;
 
 use bluepencil::analysis::counts::Counts;
+use bluepencil::config::{Config, Project};
+use bluepencil::dismiss::{self, Dismissed};
 use bluepencil::engine::FindingRef;
+use bluepencil::fixes;
 use bluepencil::location::SourceIndex;
 use bluepencil::text::normalize::visible;
-use bluepencil::{AnalysisConfig, AnalysisEngine, CancellationToken, Document, Format, Lexicons, Span};
+use bluepencil::{AnalysisConfig, AnalysisEngine, CancellationToken, Document, Format, Span, review};
 use serde::Serialize;
 
 pub const BROWSER_INPUT_BYTES: usize = 16 * 1024 * 1024;
@@ -23,8 +28,28 @@ pub struct FindingView {
     start: usize,
     end: usize,
     priority: u8,
+    /// The sentence a dismissal quotes; empty when there is none.
+    passage: String,
     #[serde(skip_serializing_if = "Option::is_none")]
-    replacement: Option<String>,
+    related: Option<RangeView>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    fix: Option<FixView>,
+}
+
+#[derive(Serialize)]
+pub struct RangeView {
+    start: usize,
+    end: usize,
+}
+
+/// Replace `start..end` with `text`.
+#[derive(Serialize)]
+pub struct FixView {
+    title: String,
+    start: usize,
+    end: usize,
+    text: String,
+    correction: bool,
 }
 
 #[derive(Serialize)]
@@ -71,8 +96,11 @@ pub struct BrowserManuscript {
     rule_counts: BTreeMap<&'static str, usize>,
     counts: Counts,
     stage: usize,
-    chart_data: std::sync::OnceLock<ChartData>,
+    chart_data: OnceLock<ChartData>,
     finished: bool,
+    project: Project,
+    dismissed: OnceLock<Dismissed>,
+    max_bytes: usize,
 }
 
 pub fn parse_format(format: &str) -> Result<Format, &'static str> {
@@ -92,26 +120,41 @@ fn validate_size(bytes: usize, max_bytes: usize) -> Result<(), String> {
 impl BrowserManuscript {
     pub fn new(source: &str, format: Format, max_bytes: usize) -> Result<Self, String> {
         validate_size(source.len(), max_bytes)?;
+        let project = project(Config::default(), &HashMap::new())?;
+        let config = AnalysisConfig { max_source_bytes: max_bytes, ..project.config.analysis() };
         Ok(Self {
-            engine: AnalysisEngine::new(
-                "Your manuscript",
-                source,
-                format,
-                AnalysisConfig {
-                    min_drift_sentences: 12,
-                    min_dominance_percent: 80,
-                    max_source_bytes: max_bytes,
-                    ..Default::default()
-                },
-                Lexicons::shared(),
-            )
-            .map_err(str::to_owned)?,
+            engine: AnalysisEngine::new("Your manuscript", source, format, config, project.lexicons.clone())
+                .map_err(str::to_owned)?,
             rule_counts: BTreeMap::new(),
             counts: Counts::default(),
             stage: 0,
-            chart_data: Default::default(),
+            chart_data: OnceLock::new(),
             finished: false,
+            project,
+            dismissed: OnceLock::new(),
+            max_bytes,
         })
+    }
+
+    /// Applies the text of a `bluepencil.toml`, with the contents of the files it lists by path.
+    /// Nothing changes when the configuration is wrong.
+    pub fn configure(&mut self, config: &str, lists: &HashMap<String, String>) -> Result<(), String> {
+        let mut next = project(Config::parse(config).map_err(|err| err.to_string())?, lists)?;
+        next.share_lexicons(&self.project);
+        let visible = self.engine.config().visible;
+        let config = AnalysisConfig { max_source_bytes: self.max_bytes, visible, ..next.config.analysis() };
+        self.engine.configure(config).map_err(str::to_owned)?;
+        self.engine.set_lexicons(next.lexicons.clone());
+        self.project = next;
+        self.restart();
+        Ok(())
+    }
+
+    fn restart(&mut self) {
+        self.chart_data.take();
+        self.dismissed.take();
+        self.finished = false;
+        self.stage = 0;
     }
 
     pub fn is_finished(&self) -> bool {
@@ -163,9 +206,7 @@ impl BrowserManuscript {
         let start = doc.source_index().checked_byte(&doc.source, from).ok_or("edit splits a UTF-16 surrogate pair")?;
         let end = doc.source_index().checked_byte(&doc.source, to).ok_or("edit splits a UTF-16 surrogate pair")?;
         self.engine.replace(self.engine.revision(), Span::new(start, end), replacement).map_err(str::to_owned)?;
-        self.chart_data.take();
-        self.finished = false;
-        self.stage = 0;
+        self.restart();
         Ok(())
     }
 
@@ -235,17 +276,9 @@ impl BrowserManuscript {
         Ok(VisibleReview { findings, total, truncated: total > 1000, rule_counts, complete: self.is_finished() })
     }
 
-    fn visit<'a>(&'a self, visible: Option<Span>, mut visit: impl FnMut(FindingRef<'a>)) {
-        let doc = self.engine.document();
-        let mut tags = HashSet::new();
-        self.engine.visit_findings(visible, |finding| {
-            if browser_finding(doc, &finding)
-                && (!matches!(finding.rule, "dialogue-tag" | "dialogue-beat" | "adverbial-tag")
-                    || tags.insert((finding.span, finding.rule)))
-            {
-                visit(finding);
-            }
-        });
+    fn visit<'a>(&'a self, visible: Option<Span>, visit: impl FnMut(FindingRef<'a>)) {
+        let dismissed = self.dismissed.get_or_init(|| self.project.dismissals.within(self.engine.document()));
+        review::visit(&self.engine, dismissed, visible, visit);
     }
 
     fn build_chart(&self) -> ChartData {
@@ -271,7 +304,7 @@ impl BrowserManuscript {
 
     /// Each passage of about 500 words placed among human and AI-written reference stories.
     pub fn style_chart(&self) -> bluepencil::analysis::stylometry::StyleChart {
-        bluepencil::analysis::stylometry::chart(std::slice::from_ref(self.engine.document()), &Lexicons::shared())
+        bluepencil::analysis::stylometry::chart(std::slice::from_ref(self.engine.document()), &self.project.lexicons)
     }
 
     pub fn legacy_analysis(&self) -> LegacyAnalysis {
@@ -296,29 +329,23 @@ impl BrowserManuscript {
     }
 }
 
-fn browser_finding(doc: &Document, finding: &FindingRef<'_>) -> bool {
-    match finding.rule {
-        "echo" | "tense-drift" | "pov-drift" => !crosses_heading(doc, finding.span),
-        "monotony" | "repeated-starter" => !overlaps_dialogue(doc, finding.span) && !crosses_heading(doc, finding.span),
-        "filter" => (doc.format == Format::Fountain || doc.has_evidence()) && !doc.in_dialogue(finding.span),
-        "dialogue-tag" | "dialogue-beat" | "adverbial-tag" => doc.format != Format::Fountain,
-        _ => true,
-    }
+fn project(config: Config, lists: &HashMap<String, String>) -> Result<Project, String> {
+    let read = |path: &std::path::Path| {
+        let found = path.to_str().and_then(|path| lists.get(path));
+        found.cloned().ok_or_else(|| io::ErrorKind::NotFound.into())
+    };
+    Project::new(config, read).map_err(|err| err.to_string())
 }
 
-fn crosses_heading(doc: &Document, span: Span) -> bool {
-    let next = doc.headings.partition_point(|heading| heading.span.start <= span.start);
-    doc.headings.get(next).is_some_and(|heading| heading.span.start < span.end)
+/// The word-list files a `bluepencil.toml` names, relative to it.
+pub fn list_files(config: &str) -> Result<Vec<String>, String> {
+    let config = Config::parse(config).map_err(|err| err.to_string())?;
+    Ok(config.lexicon.files.values().flatten().map(|path| path.to_string_lossy().into_owned()).collect())
 }
 
-fn overlaps_dialogue(doc: &Document, span: Span) -> bool {
-    let next = doc.dialogue.partition_point(|dialogue| dialogue.end <= span.start);
-    doc.dialogue.get(next).is_some_and(|dialogue| dialogue.start < span.end)
-}
-
-/// The rules this engine reports. Personal tics need a configuration, which it does not read.
+/// The rules this engine reports.
 pub fn rule_names() -> impl Iterator<Item = &'static str> {
-    bluepencil::rules::RULES.iter().map(|(name, ..)| *name).filter(|name| *name != "tic")
+    bluepencil::rules::RULES.iter().map(|(name, ..)| *name)
 }
 
 fn priority(rule: &str) -> u8 {
@@ -338,7 +365,7 @@ fn priority(rule: &str) -> u8 {
         "passive" => 35,
         "filter" => 30,
         "pacing" => 25,
-        "hedge" | "filler" | "intensifier" => 20,
+        "hedge" | "filler" | "intensifier" | "tic" => 20,
         "adverb" => 10,
         _ => 0,
     }
@@ -350,6 +377,7 @@ fn views(doc: &Document, source_index: &SourceIndex, findings: &[FindingRef<'_>]
         .map(|finding| {
             let start = source_index.position(&doc.source, finding.span.start);
             let end = source_index.position(&doc.source, finding.span.end);
+            let utf16 = |byte| source_index.position(&doc.source, byte).utf16;
             let paragraph = doc.paragraphs.get(doc.paragraphs.partition_point(|p| p.span.end <= finding.span.start));
             let sentence = paragraph
                 .and_then(|p| p.sentences.get(p.sentences.partition_point(|s| s.span.end <= finding.span.start)));
@@ -365,7 +393,15 @@ fn views(doc: &Document, source_index: &SourceIndex, findings: &[FindingRef<'_>]
                 start: start.utf16,
                 end: end.utf16,
                 priority: priority(finding.rule),
-                replacement: finding.replacement.map(str::to_owned),
+                passage: dismiss::passage(doc, finding.span),
+                related: finding.related.map(|span| RangeView { start: utf16(span.start), end: utf16(span.end) }),
+                fix: fixes::fix(doc, finding).map(|fix| FixView {
+                    title: fix.title,
+                    start: utf16(fix.span.start),
+                    end: utf16(fix.span.end),
+                    text: fix.text,
+                    correction: fix.correction,
+                }),
             }
         })
         .collect()

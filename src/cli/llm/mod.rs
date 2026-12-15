@@ -5,8 +5,8 @@ pub mod claude;
 
 use anyhow::{Context as _, Result, bail};
 
-use crate::config::ModelProvider;
 use crate::context::Context;
+use bluepencil::config::ModelProvider;
 
 fn validate_base_url(base_url: &str) -> Result<String> {
     let parsed = url::Url::parse(base_url).context("model.base_url must be an absolute URL")?;

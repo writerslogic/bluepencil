@@ -28,7 +28,7 @@ pub struct StylometryOutput {
 }
 
 pub fn run(ctx: &Context, args: &StylometryArgs) -> Result<()> {
-    let docs = ctx.documents(&args.input)?;
+    let docs = ctx.chaptered_documents(&args.input)?;
     let options =
         Options { top: args.top, min_words: args.min_words, window: args.window, features: args.features.into() };
     let (files, total, comparison) = std::thread::scope(|scope| {

@@ -27,6 +27,7 @@ mod progress;
 mod readability;
 mod repeats;
 pub mod report;
+mod review;
 mod rhythm;
 mod schema;
 mod speakers;
@@ -100,6 +101,7 @@ pub fn run(cli: Cli) -> Result<Status> {
         Command::Arc(a) => arc::run(&ctx, &a),
         Command::Config => config::run(&ctx),
         Command::Report(a) => report::run(&ctx, &a),
+        Command::Review(a) => review::run(&ctx, &a),
         Command::Check(a) => return check::run(&ctx, &a),
         Command::Init { .. } | Command::Completions { .. } | Command::Schema { .. } => unreachable!(),
     }?;
@@ -117,6 +119,7 @@ fn supports_explain(command: &Command) -> bool {
             | Command::Passive(_)
             | Command::Nominal(_)
             | Command::Echoes(_)
+            | Command::Review(_)
     )
 }
 
@@ -134,13 +137,25 @@ pub struct ListOutput {
 pub(crate) fn list_command(ctx: &Context, args: &ListArgs, find: Finder, label: &str) -> Result<()> {
     // Only `--explain` reads dialogue evidence; the lists themselves are mechanical.
     let explaining = ctx.explain && !args.summary;
-    let docs = if explaining { ctx.documents(&args.input)? } else { ctx.mechanical_documents(&args.input)? };
+    let docs = if explaining { ctx.chaptered_documents(&args.input)? } else { ctx.mechanical_documents(&args.input)? };
     let per_doc: Vec<Vec<Finding>> =
         docs.iter().map(|d| ctx.dismissals.within(d).kept(find(d, &ctx.lexicons))).collect();
+    list_findings(ctx, args, &docs, &per_doc, label)
+}
+
+/// Prints each document's findings, with notes when asked to explain them.
+fn list_findings(
+    ctx: &Context,
+    args: &ListArgs,
+    docs: &[Document],
+    per_doc: &[Vec<Finding>],
+    label: &str,
+) -> Result<()> {
+    let explaining = ctx.explain && !args.summary;
     let total_words: usize = docs.iter().map(Document::word_count).sum();
     let all: Vec<Finding> = per_doc.iter().flatten().cloned().collect();
     let items: Vec<(&Document, &Finding)> =
-        docs.iter().zip(&per_doc).flat_map(|(d, fs)| fs.iter().map(move |f| (d, f))).collect();
+        docs.iter().zip(per_doc).flat_map(|(d, fs)| fs.iter().map(move |f| (d, f))).collect();
     let notes = if explaining {
         let targets: Vec<_> = items
             .iter()

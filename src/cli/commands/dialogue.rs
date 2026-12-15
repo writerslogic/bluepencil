@@ -24,7 +24,7 @@ pub struct DialogueOutput {
 }
 
 pub fn run(ctx: &Context, input: &Input) -> Result<()> {
-    let docs = ctx.documents(input)?;
+    let docs = ctx.chaptered_documents(input)?;
     if ctx.json {
         let out: Vec<_> = docs
             .iter()

@@ -5,9 +5,9 @@ use anyhow::Result;
 use schemars::JsonSchema;
 use serde::Serialize;
 
-use crate::config::Config;
 use crate::context::Context;
 use crate::output::json;
+use bluepencil::config::Config;
 
 #[derive(Serialize, JsonSchema)]
 pub struct ConfigOutput<'a> {

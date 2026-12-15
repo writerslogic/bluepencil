@@ -1,11 +1,18 @@
 //! Text analysis engine behind the `bluepencil` CLI.
 
 pub mod analysis;
+#[cfg(feature = "config")]
+pub mod config;
+pub mod dismiss;
 pub mod document;
 pub mod engine;
+#[cfg(feature = "graph")]
+mod evidence;
+pub mod fixes;
 pub mod lexicon;
 pub mod location;
 pub mod parse;
+pub mod review;
 pub mod rules;
 pub mod span;
 pub mod stats;

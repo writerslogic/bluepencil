@@ -105,6 +105,11 @@ impl Paragraph {
         if self.protected_block { self.quote_entry } else { self.quotes.exit(self.quote_entry) }
     }
 
+    #[cfg(feature = "graph")]
+    pub(crate) fn opens_outside_quotes(&self) -> bool {
+        self.quote_entry == Default::default()
+    }
+
     fn metrics(&self, prose: &str) -> &ParagraphMetrics {
         self.metrics.get_or_init(|| {
             let mut metrics =
@@ -149,6 +154,9 @@ impl ParagraphMetrics {
 struct VocabularyEntry {
     lower: Arc<String>,
     count: usize,
+    /// Uses after the first word of a sentence, where a capital suggests a name.
+    inside: usize,
+    capitalized_inside: usize,
     syllables: OnceLock<usize>,
     stem: OnceLock<Arc<String>>,
 }
@@ -223,6 +231,19 @@ impl Document {
         let mut doc = Self::mechanical(name, source, format);
         #[cfg(feature = "graph")]
         doc.ensure_graph();
+        doc
+    }
+
+    /// Parses and reads names and dialogue chapter by chapter, exactly as [`crate::AnalysisEngine`]
+    /// does. Leaves `graph` and speakers empty; use [`Document::parse`] when those are needed.
+    pub fn parse_by_chapter(name: impl Into<String>, source: impl Into<String>, format: Format) -> Self {
+        #[allow(unused_mut)]
+        let mut doc = Self::mechanical(name, source, format);
+        #[cfg(feature = "graph")]
+        {
+            let mut reader = crate::evidence::ChapterReader::default();
+            while let crate::evidence::Progress::Extracted = reader.advance(&mut doc) {}
+        }
         doc
     }
 
@@ -516,18 +537,24 @@ impl Document {
                 if !p.sentences.is_empty() {
                     self.token_bytes += token_bytes(p);
                 }
-                for word in p.sentences.iter_mut().flat_map(|s| &mut s.words) {
+                for (index, word) in p.sentences.iter_mut().flat_map(|s| s.words.iter_mut().enumerate()) {
                     let entry = self.vocabulary.entry(word.lower.clone()).or_insert_with(|| {
                         self.vocabulary_bytes += spelling_bytes(&word.lower);
                         VocabularyEntry {
                             lower: word.lower.clone(),
                             count: 0,
+                            inside: 0,
+                            capitalized_inside: 0,
                             syllables: OnceLock::new(),
                             stem: OnceLock::new(),
                         }
                     });
                     word.lower = entry.lower.clone();
                     entry.count += 1;
+                    if index > 0 {
+                        entry.inside += 1;
+                        entry.capitalized_inside += usize::from(capitalized(prose, word.span.start));
+                    }
                     self.total_words += 1;
                     change.retokenized_words += 1;
                 }
@@ -561,9 +588,13 @@ impl Document {
                 total.subtract(*p.readability.get().expect("aggregate readability caches all paragraphs"));
             }
             change.removed.push(p.id);
-            for w in p.sentences.iter().flat_map(|s| &s.words) {
+            for (index, w) in p.sentences.iter().flat_map(|s| s.words.iter().enumerate()) {
                 let entry = self.vocabulary.get_mut(&w.lower).unwrap();
                 entry.count -= 1;
+                if index > 0 {
+                    entry.inside -= 1;
+                    entry.capitalized_inside -= usize::from(capitalized(old_prose, w.span.start - old_origin));
+                }
                 self.total_words -= 1;
                 if entry.count == 0 {
                     self.vocabulary_bytes -= spelling_bytes(&entry.lower);
@@ -730,15 +761,9 @@ impl Document {
     /// Only words usually capitalized inside a sentence, or never seen there, remain names.
     #[cfg(feature = "graph")]
     fn retain_capitalized(&self, names: &mut std::collections::HashSet<String>) {
-        let mut balance = std::collections::HashMap::<&str, isize>::new();
-        for word in self.sentences().flat_map(|s| s.words.iter().skip(1)) {
-            if names.contains(word.lower.as_str()) {
-                let capitalized = self.prose[word.span.start..].starts_with(char::is_uppercase);
-                *balance.entry(word.lower.as_str()).or_default() += if capitalized { 1 } else { -1 };
-            }
-        }
         names.retain(|name| {
-            !matches!(name.split(['\'', '’']).next(), Some("i")) && balance.get(name.as_str()).is_none_or(|&n| n > 0)
+            !matches!(name.split(['\'', '’']).next(), Some("i"))
+                && self.vocabulary.get(name).is_none_or(|e| e.inside == 0 || 2 * e.capitalized_inside > e.inside)
         });
     }
 
@@ -777,6 +802,29 @@ impl Document {
         self.part_speakers = Vec::new();
         self.read_in_parts = false;
         Ok(())
+    }
+
+    /// Takes names and dialogue from graphs that each read the prose from an offset on. Speakers need
+    /// the whole document, so none are recorded.
+    #[cfg(feature = "graph")]
+    pub(crate) fn set_chapters<'a>(
+        &mut self,
+        chapters: impl Iterator<Item = (&'a narrative_graph::DocumentAnalysis, usize)>,
+    ) {
+        let mut names = std::collections::HashSet::new();
+        let mut dialogue = Vec::new();
+        for (graph, offset) in chapters {
+            self.mentioned_names(graph, offset, &mut names);
+            let spoken = graph.dialogue.lines.iter().flat_map(|line| &line.spoken_spans);
+            dialogue.extend(spoken.map(|&[a, b]| Span::new(a + offset, b + offset)));
+        }
+        self.retain_capitalized(&mut names);
+        self.names = names;
+        if self.format != Format::Fountain {
+            dialogue.sort_unstable();
+            self.dialogue = dialogue;
+        }
+        self.read_in_parts = true;
     }
 
     /// Collects the words of every name mentioned in `graph`, which read the prose from `offset` on.
@@ -914,6 +962,10 @@ fn shift_paragraph(p: &mut Paragraph, delta: isize) {
             shift(&mut w.span);
         }
     }
+}
+
+fn capitalized(prose: &str, at: usize) -> bool {
+    prose[at..].starts_with(char::is_uppercase)
 }
 
 fn token_bytes(p: &Paragraph) -> usize {

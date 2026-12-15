@@ -1,47 +1,61 @@
 //! Findings the writer has read and decided to keep, listed as `[[dismiss]]` in bluepencil.toml.
 
-use anyhow::{Result, bail};
-use bluepencil::analysis::repetition::Repeat;
-use bluepencil::{Document, Finding, Span, rules};
+use std::sync::Arc;
 
-use crate::config::Dismissal;
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+
+use crate::analysis::repetition::Repeat;
+use crate::{Document, Finding, Span, rules};
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Dismissal {
+    /// The text as it stands in the manuscript. The findings return when it changes.
+    pub passage: String,
+    /// Rule names as printed beside each finding. Every rule when empty.
+    #[serde(default)]
+    pub rules: Vec<String>,
+}
 
 /// A finding is dismissed while the quoted passage still reads as it did. Changing the sentence
 /// brings the finding back.
+#[derive(Debug, Clone, Default)]
 pub struct Dismissals {
-    entries: Vec<(String, Vec<String>)>,
+    entries: Vec<(String, Arc<[String]>)>,
 }
 
-/// The dismissed places in one document.
-pub struct Dismissed<'a> {
-    places: Vec<(Span, &'a [String])>,
+/// The dismissed places in one revision of a document.
+#[derive(Debug, Clone, Default)]
+pub struct Dismissed {
+    places: Vec<(Span, Arc<[String]>)>,
 }
 
 impl Dismissals {
-    pub fn new(config: &[Dismissal]) -> Result<Self> {
+    pub fn new(config: &[Dismissal]) -> Result<Self, String> {
         let mut entries = Vec::with_capacity(config.len());
         for Dismissal { passage, rules } in config {
             if let Some(unknown) = rules.iter().find(|rule| rules::describe(rule).is_none()) {
                 let known: Vec<_> = rules::RULES.iter().map(|(name, ..)| *name).collect();
-                bail!("dismiss.rules: unknown rule `{unknown}` (known rules: {})", known.join(", "));
+                return Err(format!("dismiss.rules: unknown rule `{unknown}` (known rules: {})", known.join(", ")));
             }
             let passage = fold(passage.trim()).0;
             if passage.is_empty() {
-                bail!("dismiss.passage is empty");
+                return Err("dismiss.passage is empty".to_owned());
             }
-            entries.push((passage, rules.clone()));
+            entries.push((passage, rules.as_slice().into()));
         }
         Ok(Self { entries })
     }
 
-    pub fn within(&self, doc: &Document) -> Dismissed<'_> {
+    pub fn within(&self, doc: &Document) -> Dismissed {
         let mut places = Vec::new();
         if !self.entries.is_empty() {
             let (text, offsets) = fold(doc.readable());
             for (passage, rules) in &self.entries {
                 places.extend(text.match_indices(passage.as_str()).map(|(at, _)| {
                     let end = offsets.get(at + passage.len()).copied().unwrap_or(doc.readable().len());
-                    (Span::new(offsets[at], end), rules.as_slice())
+                    (Span::new(offsets[at], end), rules.clone())
                 }));
             }
         }
@@ -49,7 +63,11 @@ impl Dismissals {
     }
 }
 
-impl Dismissed<'_> {
+impl Dismissed {
+    pub fn is_empty(&self) -> bool {
+        self.places.is_empty()
+    }
+
     /// A finding belongs to the passage it begins in, so quoting the first sentence of a long
     /// run is enough to dismiss the run.
     pub fn covers(&self, rule: &str, span: Span) -> bool {
@@ -82,6 +100,16 @@ impl Dismissed<'_> {
     }
 }
 
+/// The sentence a finding begins in, to quote in a [`Dismissal`]. Empty when it begins in none.
+pub fn passage(doc: &Document, finding: Span) -> String {
+    let sentence = doc
+        .paragraphs
+        .get(doc.paragraphs.partition_point(|p| p.span.end <= finding.start))
+        .and_then(|p| p.sentences.get(p.sentences.partition_point(|s| s.span.end <= finding.start)))
+        .filter(|s| s.span.start <= finding.start);
+    sentence.map_or_else(String::new, |s| s.span.slice(doc.readable()).split_whitespace().collect::<Vec<_>>().join(" "))
+}
+
 /// Text with case, typographic quotes, emphasis marks, and runs of whitespace evened out, and for each of its
 /// bytes the offset it came from.
 fn fold(text: &str) -> (String, Vec<usize>) {
@@ -108,7 +136,7 @@ fn fold(text: &str) -> (String, Vec<usize>) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bluepencil::Format;
+    use crate::Format;
 
     fn dismissed(passage: &str, rules: &[&str], text: &str, rule: &str, at: &str) -> bool {
         let rules = rules.iter().map(|r| r.to_string()).collect();

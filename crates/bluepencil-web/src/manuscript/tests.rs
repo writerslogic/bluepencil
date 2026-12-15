@@ -29,7 +29,7 @@ fn visible_agreement_replacement_uses_source_utf16_offsets() {
     let manuscript = analyzed(source, Format::Markdown);
     let findings = for_rule(&manuscript, "subject-verb-agreement");
     assert_eq!(findings.total, 1);
-    assert_eq!(findings.findings[0].replacement.as_deref(), Some("are"));
+    assert_eq!(findings.findings[0].fix.as_ref().unwrap().text, "are");
     assert_eq!(selected_text(source, &findings.findings[0]), "is");
 }
 
@@ -227,6 +227,31 @@ fn viewport_queries_include_overlapping_patterns_and_only_enabled_word_findings(
     assert!(manuscript.visible(0, source.len() + 1, "[]").is_err());
     assert!(manuscript.visible(0, source.len(), r#"["unknown"]"#).is_err());
     assert!(manuscript.visible(0, source.len(), "null").is_err());
+}
+
+#[test]
+fn a_configuration_changes_the_findings_and_a_broken_one_does_not() {
+    let source = "She walked very slowly to the door. Perhaps the door was locked by the guard.";
+    let mut manuscript = analyzed(source, Format::Markdown);
+    let mut rules = |config: &str, lists: &[(&str, &str)]| {
+        let lists = lists.iter().map(|(path, text)| ((*path).to_owned(), (*text).to_owned())).collect();
+        let result = manuscript.configure(config, &lists);
+        while !manuscript.is_finished() {
+            manuscript.advance().unwrap();
+        }
+        (result, manuscript.rule_counts.keys().copied().collect::<Vec<_>>())
+    };
+    let all = ["adverb", "echo", "hedge", "intensifier", "passive"];
+    assert_eq!(rules("", &[]), (Ok(()), all.to_vec()));
+    let passage = "[[dismiss]]\npassage = \"She walked very slowly to the door.\"\n[hedges]\nhedges = false";
+    assert_eq!(rules(passage, &[]), (Ok(()), vec!["echo", "passive"]));
+    let (broken, kept) = rules("[hedges]\nhedge = false", &[]);
+    assert!(broken.is_err());
+    assert_eq!(kept, ["echo", "passive"]);
+    let listed = "[lexicon.files]\ntics = [\"mine.txt\"]";
+    assert_eq!(list_files(listed).unwrap(), ["mine.txt"]);
+    assert!(rules(listed, &[]).0.is_err());
+    assert_eq!(rules(listed, &[("mine.txt", "guard")]).1, ["adverb", "echo", "hedge", "intensifier", "passive", "tic"]);
 }
 
 #[test]

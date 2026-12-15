@@ -13,6 +13,11 @@ struct Run {
     span: Span,
 }
 
+/// A document with fewer classified sentences than this, or a smaller share of them in its main tense
+/// or person, has no baseline to drift from.
+pub(crate) const MIN_SENTENCES: usize = 12;
+pub(crate) const MIN_DOMINANCE: usize = 80;
+
 pub(crate) struct DriftStream {
     signal: Signal,
     min_run: usize,

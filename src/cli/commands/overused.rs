@@ -14,14 +14,14 @@ pub struct OverusedOutput {
 }
 
 pub fn run(ctx: &Context, args: &OverusedArgs) -> Result<()> {
-    let docs = ctx.documents(&args.input)?;
+    let docs = ctx.chaptered_documents(&args.input)?;
     let rows = if args.author_reference.is_empty() {
         overused(&docs, &ctx.lexicons, args.min_ratio, args.min_count)
     } else {
         if args.author_reference.iter().any(|path| path == "-") {
             anyhow::bail!("author references must be files");
         }
-        let references = ctx.documents(&Input { files: args.author_reference.clone() })?;
+        let references = ctx.chaptered_documents(&Input { files: args.author_reference.clone() })?;
         let profile = AuthorBaseline::fit(&references, &ctx.lexicons).map_err(anyhow::Error::msg)?;
         profile.overused(&docs, &ctx.lexicons, args.min_ratio, args.min_count)
     };

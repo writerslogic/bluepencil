@@ -11,6 +11,8 @@ export interface AnalysisConfig {
   echo_window?: number;
   echo_min_length?: number;
   include_names?: boolean;
+  /** Words never reported as echoes. */
+  echo_ignore?: string[];
   repeat_min?: number;
   repeat_max?: number;
   repeat_count?: number;
