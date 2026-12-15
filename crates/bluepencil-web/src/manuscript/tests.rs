@@ -254,6 +254,37 @@ fn a_configuration_changes_the_findings_and_a_broken_one_does_not() {
     assert_eq!(rules(listed, &[("mine.txt", "guard")]).1, ["adverb", "echo", "hedge", "intensifier", "passive", "tic"]);
 }
 
+/// The repository's `tests/agreement.rs` holds the CLI and the language server to the same fixture.
+#[test]
+fn a_project_gives_the_findings_the_library_review_does() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/agreement");
+    let read = |name: &str| std::fs::read_to_string(dir.join(name)).unwrap();
+    let (source, config) = (read("chapter.md"), read("bluepencil.toml"));
+
+    let project = Project::load(Some(&dir.join("bluepencil.toml")), &dir).unwrap();
+    let analysis = project.config.analysis();
+    let mut engine =
+        AnalysisEngine::new("chapter.md", source.as_str(), Format::Markdown, analysis, project.lexicons.clone())
+            .unwrap();
+    while engine.pending() > 0 {
+        engine.advance(usize::MAX, &CancellationToken::default());
+    }
+    let dismissed = project.dismissals.within(engine.document());
+    let found = review::findings(&engine, &dismissed, None);
+    let expected = serde_json::to_value(views(engine.document(), engine.document().source_index(), &found)).unwrap();
+
+    let mut manuscript = analyzed(&source, Format::Markdown);
+    let lists = list_files(&config).unwrap().into_iter().map(|name| (name.clone(), read(&name))).collect();
+    manuscript.configure(&config, &lists).unwrap();
+    while !manuscript.is_finished() {
+        manuscript.advance().unwrap();
+    }
+    let rules = serde_json::to_string(&rule_names().collect::<Vec<_>>()).unwrap();
+    let length = manuscript.engine.document().source_index().length;
+    let shown = manuscript.visible(0, length, &rules).unwrap();
+    assert_eq!(serde_json::to_value(&shown.findings).unwrap(), expected);
+}
+
 #[test]
 fn every_listed_rule_can_be_requested_and_explained() {
     let manuscript = analyzed("The keys to the cabinet is missing.", Format::Plain);

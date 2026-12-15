@@ -103,6 +103,11 @@ name = "library"
 path = "tests/library/main.rs"
 
 [[test]]
+name = "agreement"
+path = "tests/agreement.rs"
+required-features = ["cli", "lsp"]
+
+[[test]]
 name = "graph_evidence"
 path = "tests/graph_evidence.rs"
 required-features = ["graph"]

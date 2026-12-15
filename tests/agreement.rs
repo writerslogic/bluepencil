@@ -1,0 +1,216 @@
+//! The CLI and the language server list what the library's review does, for one project.
+//! `bluepencil-web` holds the browser and VS Code engine to the same fixture.
+#[path = "common/mod.rs"]
+mod common;
+
+use std::collections::BTreeSet;
+use std::io::{BufRead, BufReader, Read, Write};
+use std::path::Path;
+use std::process::{Child, ChildStdin, Command, Stdio};
+use std::sync::mpsc::{Receiver, channel};
+use std::time::Duration;
+
+use bluepencil::config::Project;
+use bluepencil::{AnalysisEngine, CancellationToken, Format, review};
+use serde_json::{Value, json};
+use tower_lsp::lsp_types::Url;
+
+const TEXT: &str = include_str!("fixtures/agreement/chapter.md");
+
+/// Rule, what it says, and the lines and columns where it starts and ends, counted in characters.
+type Found = BTreeSet<(String, String, [usize; 4])>;
+
+fn library(dir: &Path, text: &str) -> Found {
+    let project = Project::load(Project::locate(dir).as_deref(), dir).unwrap();
+    let config = project.config.analysis();
+    let mut engine =
+        AnalysisEngine::new("chapter.md", text, Format::Markdown, config, project.lexicons.clone()).unwrap();
+    while engine.pending() > 0 {
+        engine.advance(usize::MAX, &CancellationToken::default());
+    }
+    let doc = engine.document();
+    let dismissed = project.dismissals.within(doc);
+    let found = review::findings(&engine, &dismissed, None).into_iter().map(|finding| {
+        let (start, end) = (doc.position(finding.span.start), doc.position(finding.span.end));
+        (finding.rule.to_owned(), finding.message.to_owned(), [start.line, start.column, end.line, end.column])
+    });
+    found.collect()
+}
+
+fn command_line(file: &Path) -> Found {
+    let output = common::bluepencil()
+        .current_dir(file.parent().unwrap())
+        .args(["review", "--json"])
+        .arg(file)
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    let output: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let text = |value: &Value| value.as_str().unwrap().to_owned();
+    let at = |value: &Value| value.as_u64().unwrap() as usize;
+    let found = output["findings"].as_array().unwrap().iter().map(|f| {
+        let place = ["line", "column", "end_line", "end_column"].map(|key| at(&f[key]));
+        (text(&f["rule"]), text(&f["message"]), place)
+    });
+    found.collect()
+}
+
+struct Server {
+    process: Child,
+    input: ChildStdin,
+    messages: Receiver<Value>,
+    sent: u64,
+}
+
+impl Server {
+    fn start() -> Self {
+        let mut process = Command::new(env!("CARGO_BIN_EXE_bluepencil-lsp"))
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let input = process.stdin.take().unwrap();
+        let mut output = BufReader::new(process.stdout.take().unwrap());
+        let (sender, messages) = channel();
+        std::thread::spawn(move || {
+            loop {
+                let mut length = 0;
+                loop {
+                    let mut header = String::new();
+                    if output.read_line(&mut header).unwrap_or(0) == 0 {
+                        return;
+                    }
+                    match header.trim().split_once(": ") {
+                        Some(("Content-Length", value)) => length = value.parse().unwrap(),
+                        Some(_) => {}
+                        None => break,
+                    }
+                }
+                let mut body = vec![0; length];
+                output.read_exact(&mut body).unwrap();
+                if sender.send(serde_json::from_slice(&body).unwrap()).is_err() {
+                    return;
+                }
+            }
+        });
+        let mut server = Self { process, input, messages, sent: 0 };
+        let id = server.request("initialize", json!({ "capabilities": {} }));
+        server.until(|message| (message["id"] == id).then_some(()));
+        server.notify("initialized", json!({}));
+        server
+    }
+
+    fn send(&mut self, message: &Value) {
+        let body = message.to_string();
+        write!(self.input, "Content-Length: {}\r\n\r\n{body}", body.len()).unwrap();
+        self.input.flush().unwrap();
+    }
+
+    fn notify(&mut self, method: &str, params: Value) {
+        self.send(&json!({ "jsonrpc": "2.0", "method": method, "params": params }));
+    }
+
+    fn request(&mut self, method: &str, params: Value) -> u64 {
+        self.sent += 1;
+        self.send(&json!({ "jsonrpc": "2.0", "id": self.sent, "method": method, "params": params }));
+        self.sent
+    }
+
+    /// The first value `pick` finds in a message.
+    fn until<T>(&self, mut pick: impl FnMut(&Value) -> Option<T>) -> T {
+        loop {
+            let message = self.messages.recv_timeout(Duration::from_secs(30)).expect("the server stopped answering");
+            if let Some(picked) = pick(&message) {
+                return picked;
+            }
+        }
+    }
+
+    /// Reads diagnostics for `text` until they are `expected`; partial results may come first.
+    fn publishes(&self, text: &str, expected: &Found) {
+        let mut last = Found::new();
+        loop {
+            let Ok(message) = self.messages.recv_timeout(Duration::from_secs(30)) else {
+                assert_eq!(&last, expected);
+                return;
+            };
+            if message["method"] == "textDocument/publishDiagnostics" {
+                last =
+                    message["params"]["diagnostics"].as_array().unwrap().iter().map(|d| diagnostic(text, d)).collect();
+                if &last == expected {
+                    return;
+                }
+            }
+        }
+    }
+}
+
+impl Drop for Server {
+    fn drop(&mut self) {
+        let _ = self.process.kill();
+        let _ = self.process.wait();
+    }
+}
+
+fn diagnostic(text: &str, diagnostic: &Value) -> (String, String, [usize; 4]) {
+    let rule = diagnostic["code"].as_str().unwrap();
+    let (label, why) = bluepencil::rules::describe(rule).unwrap();
+    let message = diagnostic["message"].as_str().unwrap();
+    let message =
+        message.strip_prefix(&format!("{label}: ")).and_then(|m| m.strip_suffix(&format!("\n{why}"))).unwrap();
+    let place = |end: &str| {
+        let position = &diagnostic["range"][end];
+        let line = position["line"].as_u64().unwrap() as usize;
+        let units = position["character"].as_u64().unwrap() as usize;
+        let before: Vec<u16> = text.lines().nth(line).unwrap_or("").encode_utf16().take(units).collect();
+        [line + 1, String::from_utf16(&before).unwrap().chars().count() + 1]
+    };
+    let ([line, column], [end_line, end_column]) = (place("start"), place("end"));
+    (rule.to_owned(), message.to_owned(), [line, column, end_line, end_column])
+}
+
+#[test]
+fn the_cli_and_the_language_server_agree_through_edits_and_dismissals() {
+    let dir = tempfile::tempdir().unwrap();
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/agreement");
+    std::fs::create_dir(dir.path().join("lists")).unwrap();
+    for name in ["bluepencil.toml", "lists/tics.txt", "chapter.md"] {
+        std::fs::copy(fixture.join(name), dir.path().join(name)).unwrap();
+    }
+    let file = dir.path().join("chapter.md");
+    let uri = Url::from_file_path(&file).unwrap();
+
+    let expected = library(dir.path(), TEXT);
+    let rules: BTreeSet<_> = expected.iter().map(|(rule, ..)| rule.as_str()).collect();
+    assert!(rules.len() >= 15, "the fixture should exercise most rules: {rules:?}");
+    assert_eq!(command_line(&file), expected);
+    let mut server = Server::start();
+    let opened = json!({ "uri": uri, "languageId": "markdown", "version": 1, "text": TEXT });
+    server.notify("textDocument/didOpen", json!({ "textDocument": opened }));
+    server.publishes(TEXT, &expected);
+
+    let line = TEXT.lines().position(|line| line.starts_with('😀')).unwrap();
+    let start = json!({ "line": line, "character": 3 });
+    let inserted = "The keys to the cabinet is missing. ";
+    let change = json!({ "range": { "start": start, "end": start }, "text": inserted });
+    let edited = TEXT.replace("😀 ", &format!("😀 {inserted}"));
+    server.notify(
+        "textDocument/didChange",
+        json!({ "textDocument": { "uri": uri, "version": 2 }, "contentChanges": [change] }),
+    );
+    std::fs::write(&file, &edited).unwrap();
+    let expected = library(dir.path(), &edited);
+    assert_eq!(command_line(&file), expected);
+    server.publishes(&edited, &expected);
+
+    let dismissal = json!({ "uri": uri, "passage": "The letter was taken by the keeper.", "rule": "passive" });
+    let before = expected.len();
+    let id = server
+        .request("workspace/executeCommand", json!({ "command": "bluepencil.dismiss", "arguments": [dismissal] }));
+    server.until(|message| (message["id"] == id).then_some(()));
+    let expected = library(dir.path(), &edited);
+    assert_eq!(expected.len(), before - 1);
+    assert_eq!(command_line(&file), expected);
+    server.publishes(&edited, &expected);
+}

@@ -1,0 +1,19 @@
+[repeats]
+min = 3
+count = 2
+
+[hedges]
+in_quotes = true
+
+[cliches]
+redundancies = false
+
+[lexicon]
+ignore = ["slowly"]
+
+[lexicon.files]
+tics = ["lists/tics.txt"]
+
+[[dismiss]]
+passage = "The lamp was lit by the keeper."
+rules = ["passive"]
