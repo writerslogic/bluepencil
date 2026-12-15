@@ -153,8 +153,12 @@ export function activate(context: vscode.ExtensionContext): void {
 
     context.subscriptions.push(vscode.workspace.onDidChangeTextDocument(({ document, contentChanges }) => {
         if (!isSupportedDocument(document) || isLspRunning()) return;
-        // The CLI reads the saved file, so it runs on save.
-        if (usesCli(document)) return;
+        // The CLI reads the saved file, so it runs on save. A session from before the switch to it
+        // would go on offering edits at positions that have moved.
+        if (usesCli(document)) {
+            closeSession(document.uri.toString());
+            return;
+        }
         diagnostics.delete(document.uri);
         const session = sessions.get(document.uri.toString());
         if (!session) {
@@ -388,6 +392,7 @@ function bundledDiagnostic(doc: vscode.TextDocument, finding: BundledFinding): v
 }
 
 function provideCodeActions(doc: vscode.TextDocument, at: vscode.Range): vscode.CodeAction[] {
+    if (isLspRunning()) return [];
     const shown = sessions.get(doc.uri.toString())?.shown ?? [];
     const touched = shown.filter(({ diagnostic }) => diagnostic.range.intersection(at));
     const edits = touched.flatMap(({ finding: { fix }, diagnostic }) => {
@@ -439,6 +444,7 @@ function runBundledCheck(doc: vscode.TextDocument): void { ensureSession(doc); }
 async function runCheck(doc: vscode.TextDocument): Promise<void> {
     if (!isSupportedDocument(doc)) return;
     if (usesCli(doc)) {
+        closeSession(doc.uri.toString());
         await runCliCheck(doc);
     } else {
         runBundledCheck(doc);
