@@ -436,7 +436,7 @@ impl<'a> Site<'a> {
                 lattice.keep(AgreementRole::Unresolved, 20);
             }
             if self.completes_phrase(doc, words, index)
-                || nominal && relation == AgreementRelation::Subject && self.ends_compound(doc, words, start, index)
+                || nominal && relation == AgreementRelation::Subject && self.ends_compound(doc, words, start)
             {
                 lattice.keep(AgreementRole::Noun, 22);
             }
@@ -513,6 +513,16 @@ impl<'a> Site<'a> {
         let lexical = matches!(self.verb, Verb::Lexical(_));
         let direct = relation == AgreementRelation::Subject;
         let joined = self.at.checked_sub(1).map_or("", |at| lower(&words[at]));
+        // "I like computer games"
+        let between = words.get(index + 1..self.at).unwrap_or_default();
+        if direct
+            && lexical
+            && pronoun(word).is_some()
+            && !between.iter().any(|w| matches!(lower(w), "and" | "but" | "or" | "then"))
+            && between.iter().any(|w| tags(lower(w)) & super::FINITE != 0)
+        {
+            return true;
+        }
         // "Inside there were insects"
         if direct && joined == "there" && index + 1 != self.at {
             return true;
@@ -772,20 +782,11 @@ impl<'a> Site<'a> {
 
     /// The target may close a compound with the noun before it: "one city block", "the delivery
     /// man outfit he wore". Only a word without evidence of use as a verb is taken for a noun.
-    fn ends_compound(&self, doc: &Document, words: &[Word], start: usize, head: usize) -> bool {
+    fn ends_compound(&self, doc: &Document, words: &[Word], start: usize) -> bool {
         let Some(previous) = self.at.checked_sub(1).map(|at| lower(&words[at])) else { return false };
         let next = words.get(self.at + 1).filter(|next| gap(doc, self.target, next) == Some(""));
         // "A spotlight worry Jason"
         let named = next.is_some_and(|next| super::title_case(doc.text(next.span)) && lower(next) != "i");
-        // "Lots of computer games"
-        if self.flags & THIRD_VERB != 0 {
-            let base = self.verb.form(lower(self.target), Person::Other);
-            return head + 1 != self.at
-                && pronoun(previous).is_none()
-                && tags(previous) & SINGULAR != 0
-                && (self.flags & PLURAL != 0 || tags(base) & SINGULAR != 0)
-                && !unambiguous_object(doc, words, self.at);
-        }
         if self.flags & (super::FINITE | THIRD_VERB) != 0
             || pronoun(previous).is_some()
             || tags(previous) & SINGULAR == 0

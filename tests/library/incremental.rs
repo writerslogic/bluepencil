@@ -459,6 +459,8 @@ fn agreement_leaves_literary_syntax_alone() {
         "The handcuffs were too tight.",
         "My brother quit last year.",
         "The station broadcast the warning twice.",
+        "I like computer games.",
+        "I like playing games.",
     ] {
         let mut analyzer = agreement_engine(text, Format::Plain);
         finish(&mut analyzer);
@@ -475,6 +477,7 @@ fn agreement_leaves_literary_syntax_alone() {
         "Public transport pollute less than cars.",
         "His victim lie still.",
         "The boy flirt.",
+        "He still throw the ball.",
         "A spotlight worry Jason.",
     ] {
         let mut analyzer = agreement_engine(text, Format::Plain);
