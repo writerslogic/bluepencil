@@ -8,6 +8,14 @@ Without default features the library excludes the CLI, network access, document 
 
 Narrative Graph extracts entities and dialogue; BluePencil measures. With the `graph` feature, pass an existing `Arc<narrative_graph::DocumentAnalysis>` to `Document::with_graph`. Evidence must be extracted from the masked prose returned by `parse::parse`, using UTF-8 byte offsets. Without `graph`, only explicitly structured Fountain dialogue is available.
 
+## Word lists and rules
+
+`Lexicons` holds the built-in lists. `extend` on `PhraseSet`, `Cliches`, `Filters` and `Hedges` reads each entry as a [pattern](lexicons.md#phrase-syntax). For phrases typed by a writer, use `extend_literal`, or `PhraseSet::from_literal` for a new set: no character has a special meaning, so `really?` matches the word and its question mark. Punctuation before the first word is dropped. Case, apostrophes, hyphens, and dashes still match loosely, and only whole words match. An entry without a letter or digit is an error.
+
+`TagLexicon::speech_register` says whether a word is a speech verb, and how marked it is. It accepts every form of a listed verb ("whisper", "whispering") and listed phrases ("chimed in"), and returns `None` for anything else.
+
+`Diagnostic::rules` lists the rule names that a check can report. Every rule belongs to exactly one check.
+
 ## Retained sessions
 
 For continuous analysis, retain an `AnalysisEngine`.

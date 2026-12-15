@@ -4,6 +4,7 @@ mod pattern;
 pub mod user;
 
 use std::collections::{HashMap, HashSet};
+use std::sync::OnceLock;
 
 use crate::document::Sentence;
 use crate::span::Span;
@@ -132,17 +133,50 @@ impl PhraseSet {
         self.extend_group(items, 0)
     }
 
+    /// Phrases to match as written, for text that did not come from someone who knows the pattern
+    /// syntax. `really?` matches "Really?" and `well...` matches "well…", and neither matches without
+    /// its punctuation.
+    ///
+    /// # Errors
+    /// Returns the first entry without a letter or digit.
+    pub fn from_literal<'a>(items: impl IntoIterator<Item = &'a str>) -> Result<Self, PatternError> {
+        let mut set = Self::default();
+        set.extend_literal(items)?;
+        Ok(set)
+    }
+
+    /// Adds phrases as [`PhraseSet::from_literal`] reads them.
+    ///
+    /// # Errors
+    /// Returns the first entry without a letter or digit; earlier entries have been added.
+    pub fn extend_literal<'a>(&mut self, items: impl IntoIterator<Item = &'a str>) -> Result<(), PatternError> {
+        self.extend_literal_group(items, 0)
+    }
+
     fn extend_group<'a>(&mut self, items: impl IntoIterator<Item = &'a str>, group: u8) -> Result<(), PatternError> {
         for item in items {
-            let pattern = Pattern::parse(item)?;
-            self.ignored.remove(&pattern.source);
-            if self.entries.iter().any(|e| e.group == group && e.pattern.source == pattern.source) {
-                continue;
-            }
+            self.add(Pattern::parse(item)?, group);
+        }
+        Ok(())
+    }
+
+    fn extend_literal_group<'a>(
+        &mut self,
+        items: impl IntoIterator<Item = &'a str>,
+        group: u8,
+    ) -> Result<(), PatternError> {
+        for item in items {
+            self.add(Pattern::literal(item)?, group);
+        }
+        Ok(())
+    }
+
+    fn add(&mut self, pattern: Pattern, group: u8) {
+        self.ignored.remove(&pattern.source);
+        if !self.entries.iter().any(|e| e.group == group && e.pattern == pattern) {
             self.index(self.entries.len(), &pattern);
             self.entries.push(Entry { pattern, group });
         }
-        Ok(())
     }
 
     /// Entries grouped by the first word of the `# --- Heading ---` above them.
@@ -193,6 +227,10 @@ impl PhraseSet {
     pub fn is_empty(&self) -> bool {
         self.entries.is_empty()
     }
+
+    fn lists(&self, phrase: &str) -> bool {
+        self.entries.iter().any(|entry| entry.pattern.source == phrase)
+    }
 }
 
 /// The lists behind the cliche rules. Each can be switched off on its own.
@@ -211,7 +249,7 @@ impl ClicheList {
     const ALL: [Self; 6] =
         [Self::Custom, Self::Idioms, Self::Fiction, Self::EssayCorporate, Self::Redundancies, Self::AiSlop];
 
-    pub fn rule(self) -> &'static str {
+    pub const fn rule(self) -> &'static str {
         match self {
             Self::Custom => "cliche",
             Self::Idioms => "cliche-idiom",
@@ -257,6 +295,14 @@ impl Cliches {
         self.set.extend_group(items, ClicheList::Custom as u8)
     }
 
+    /// Adds phrases as [`PhraseSet::from_literal`] reads them.
+    ///
+    /// # Errors
+    /// Returns the first entry without a letter or digit.
+    pub fn extend_literal<'a>(&mut self, items: impl IntoIterator<Item = &'a str>) -> Result<(), PatternError> {
+        self.set.extend_literal_group(items, ClicheList::Custom as u8)
+    }
+
     pub fn remove_all<'a>(&mut self, items: impl IntoIterator<Item = &'a str>) {
         self.set.remove_all(items);
     }
@@ -286,6 +332,9 @@ pub struct Filters {
 }
 
 impl Filters {
+    /// Outside the built-in groups, so no toggle hides a word the author asked for.
+    const CUSTOM: u8 = FilterKind::Distancing as u8 + 1;
+
     fn builtin() -> Result<Self, PatternError> {
         let set = PhraseSet::from_sections(embedded::FILTER_WORDS, |heading| match heading {
             "Cognitive" => FilterKind::Cognitive as u8,
@@ -302,8 +351,15 @@ impl Filters {
     /// # Errors
     /// Returns the first entry that is not a valid phrase.
     pub fn extend<'a>(&mut self, items: impl IntoIterator<Item = &'a str>) -> Result<(), PatternError> {
-        // Outside the built-in groups, so no toggle hides a word the author asked for.
-        self.set.extend_group(items, FilterKind::Distancing as u8 + 1)
+        self.set.extend_group(items, Self::CUSTOM)
+    }
+
+    /// Adds phrases as [`PhraseSet::from_literal`] reads them.
+    ///
+    /// # Errors
+    /// Returns the first entry without a letter or digit.
+    pub fn extend_literal<'a>(&mut self, items: impl IntoIterator<Item = &'a str>) -> Result<(), PatternError> {
+        self.set.extend_literal_group(items, Self::CUSTOM)
     }
 
     pub fn remove_all<'a>(&mut self, items: impl IntoIterator<Item = &'a str>) {
@@ -369,6 +425,14 @@ impl Hedges {
         self.set.extend(items)
     }
 
+    /// Adds phrases as [`PhraseSet::from_literal`] reads them.
+    ///
+    /// # Errors
+    /// Returns the first entry without a letter or digit.
+    pub fn extend_literal<'a>(&mut self, items: impl IntoIterator<Item = &'a str>) -> Result<(), PatternError> {
+        self.set.extend_literal(items)
+    }
+
     pub fn remove_all<'a>(&mut self, items: impl IntoIterator<Item = &'a str>) {
         self.set.remove_all(items);
     }
@@ -423,6 +487,8 @@ pub struct TagLexicon {
     pub thought: PhraseSet,
     pub beats: PhraseSet,
     flagged: u8,
+    /// Every form of every speech verb and phrase, for `speech_register`.
+    registers: OnceLock<HashMap<String, TagRegister>>,
 }
 
 impl TagLexicon {
@@ -456,7 +522,35 @@ impl TagLexicon {
             thought: PhraseSet::from_list(lines(THOUGHT_TAGS))?,
             beats: PhraseSet::from_list(lines(DIALOGUE_TAGS_INVALID_BEATS))?,
             flagged: 0,
+            registers: OnceLock::new(),
         })
+    }
+
+    /// How marked a speech verb is, or `None` for a word that is not one. Any form will do
+    /// ("whisper", "whispering"), as will a listed phrase ("chimed in").
+    pub fn speech_register(&self, verb: &str) -> Option<TagRegister> {
+        let registers = self.registers.get_or_init(|| {
+            let listed = self
+                .speech
+                .entries
+                .iter()
+                .map(|entry| (entry.pattern.source.as_str(), TagRegister::ALL[entry.group as usize]));
+            let mut registers: HashMap<String, TagRegister> =
+                listed.clone().map(|(verb, register)| (verb.to_owned(), register)).collect();
+            for (entry, register) in listed {
+                let (verb, rest) = entry.split_at(entry.find(' ').unwrap_or(entry.len()));
+                let forms: Vec<_> =
+                    pattern::inflections(verb).into_iter().skip(1).map(|form| format!("{form}{rest}")).collect();
+                // The list holds inflected verbs too, and those have no forms of their own.
+                if forms.iter().any(|form| self.speech.lists(form)) {
+                    for form in forms {
+                        registers.entry(form).or_insert(register);
+                    }
+                }
+            }
+            registers
+        });
+        registers.get(&pattern::normalize(verb)).copied()
     }
 
     /// Reports every tag in these registers as showy, beyond the said-bookisms.
@@ -558,5 +652,25 @@ impl Lexicons {
             nominalizations: NominalizationSet::from_tsv(NOMINALIZATIONS)?,
             english_frequency: EnglishFrequency::default(),
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn speech_verbs_are_known_in_every_form() {
+        let tags = &Lexicons::default().tags;
+        let register = |verb| tags.speech_register(verb);
+        assert_eq!(register("Said"), Some(TagRegister::Core));
+        assert_eq!(register("speaking"), Some(TagRegister::Core));
+        for form in ["whisper", "whispers", "whispered", "whispering"] {
+            assert_eq!(register(form), Some(TagRegister::Delivery), "{form}");
+        }
+        assert_eq!(register("chiming in"), Some(TagRegister::Phrasal));
+        for other in ["door", "spokes", "singed", "told her", ""] {
+            assert_eq!(register(other), None, "{other}");
+        }
     }
 }

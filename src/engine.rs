@@ -53,6 +53,47 @@ impl Diagnostic {
         Self::DialogueTags,
         Self::Agreement,
     ];
+    /// The rule names its findings can carry.
+    pub const fn rules(self) -> &'static [&'static str] {
+        use crate::lexicon::{ClicheList, HedgeKind};
+        match self {
+            Self::Adverbs => &["adverb"],
+            Self::Filter => &["filter"],
+            Self::Hedges => {
+                const {
+                    &[
+                        HedgeKind::Hedge.rule(),
+                        HedgeKind::Filler.rule(),
+                        HedgeKind::Intensifier.rule(),
+                        HedgeKind::Pacing.rule(),
+                    ]
+                }
+            }
+            Self::Cliches => {
+                const {
+                    &[
+                        ClicheList::Custom.rule(),
+                        ClicheList::Idioms.rule(),
+                        ClicheList::Fiction.rule(),
+                        ClicheList::EssayCorporate.rule(),
+                        ClicheList::Redundancies.rule(),
+                        ClicheList::AiSlop.rule(),
+                    ]
+                }
+            }
+            Self::Tics => &["tic"],
+            Self::Passive => &["passive"],
+            Self::Nominalizations => &["nominal"],
+            Self::Rhythm => &["monotony", "long-sentence"],
+            Self::Starters => &["repeated-starter"],
+            Self::Echoes => &["echo"],
+            Self::Repetition => &["repeated-phrase"],
+            Self::Tense => &["tense-drift"],
+            Self::Pov => &["pov-drift"],
+            Self::DialogueTags => &["dialogue-tag", "dialogue-beat", "adverbial-tag"],
+            Self::Agreement => &[agreement::RULE],
+        }
+    }
     fn bit(self) -> u16 {
         1 << self as u8
     }

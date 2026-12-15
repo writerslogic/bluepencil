@@ -94,6 +94,7 @@ const IRREGULAR: &[(&str, &str, &str)] = &[
     ("shake", "shook", "shaken"),
     ("shed", "shed", "shed"),
     ("shoot", "shot", "shot"),
+    ("sing", "sang", "sung"),
     ("sink", "sank", "sunk"),
     ("sit", "sat", "sat"),
     ("sleep", "slept", "slept"),
@@ -124,10 +125,12 @@ enum Node {
     Whose,
     Filler(usize),
     Pause,
+    /// Punctuation that must be there, from a phrase taken literally.
+    Mark(char),
 }
 
 /// A compiled phrase.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Pattern {
     pub source: String,
     nodes: Vec<Node>,
@@ -158,6 +161,31 @@ impl Pattern {
     pub fn parse(entry: &str) -> Result<Self, PatternError> {
         let source = normalize(entry);
         let nodes = parse(&source).map_err(|reason| PatternError { pattern: source.clone(), reason })?;
+        Ok(Self { source, nodes })
+    }
+
+    /// Takes an entry as it is written, with no special characters. Punctuation before the first word
+    /// is dropped, and spacing, hyphens and apostrophes count for no more than in a pattern.
+    pub fn literal(entry: &str) -> Result<Self, PatternError> {
+        let source = normalize(entry);
+        let mut nodes = Vec::new();
+        let mut rest = &source[source.find(char::is_alphanumeric).unwrap_or(source.len())..];
+        while let Some(c) = rest.chars().next() {
+            let length = if c.is_alphanumeric() {
+                let end = word_end(rest);
+                nodes.push(Node::Words(vec![vec![rest[..end].to_owned()]]));
+                end
+            } else if let Some((mark, length)) = mark(rest) {
+                nodes.push(Node::Mark(mark));
+                length
+            } else {
+                c.len_utf8()
+            };
+            rest = &rest[length..];
+        }
+        if nodes.is_empty() {
+            return Err(PatternError { pattern: source, reason: "a phrase needs a word" });
+        }
         Ok(Self { source, nodes })
     }
 
@@ -384,6 +412,14 @@ fn advance(nodes: &[Node], text: Text<'_>, from: usize, pause: bool) -> Option<u
     let allowed = |token: &Token<'_>, pause: bool| pause || !token.paused;
     match node {
         Node::Pause => advance(rest, text, from, true),
+        Node::Mark(expected) => {
+            let after = text.prose.get(from..text.limit)?;
+            let skipped =
+                after.trim_start_matches(|c: char| c.is_whitespace() || is_apostrophe(c) || PADS.contains(&c));
+            let (found, length) = mark(skipped)?;
+            let end = text.limit - skipped.len() + length;
+            if found == *expected { advance(rest, text, end, false) } else { None }
+        }
         Node::Filler(max) => {
             let mut at = from;
             let mut open = pause;
@@ -446,6 +482,20 @@ fn word_end(text: &str) -> usize {
     end
 }
 
+/// The punctuation at the start of `text`, with typographic forms made equal, and its length.
+fn mark(text: &str) -> Option<(char, usize)> {
+    let c = text.chars().next()?;
+    let hyphens = text.len() - text.trim_start_matches('-').len();
+    match c {
+        '-' if hyphens > 1 => Some(('—', hyphens)),
+        '.' if text.starts_with("...") => Some(('…', 3)),
+        _ if c.is_alphanumeric() || c.is_whitespace() || is_hyphen(c) || is_apostrophe(c) => None,
+        '–' | '―' => Some(('—', c.len_utf8())),
+        '“' | '”' | '„' | '«' | '»' => Some(('"', c.len_utf8())),
+        _ => Some((c, c.len_utf8())),
+    }
+}
+
 fn is_apostrophe(c: char) -> bool {
     matches!(c, '\'' | '\u{2019}' | '\u{2018}' | '\u{02BC}')
 }
@@ -477,6 +527,37 @@ mod tests {
                 let start = token.end - token.text.len();
                 pattern.match_end(text, start, text.len()).map(|end| &text[start..end])
             })
+    }
+
+    #[test]
+    fn a_literal_phrase_gives_no_character_a_special_meaning() {
+        fn matches<'a>(phrase: &str, prose: &'a str) -> Option<&'a str> {
+            let pattern = Pattern::literal(phrase).unwrap();
+            let start = prose.find(char::is_alphanumeric).unwrap();
+            pattern.match_end(prose, start, prose.len()).map(|end| &prose[start..end])
+        }
+        for (phrase, prose, expected) in [
+            ("really?", "Really? Yes", Some("Really?")),
+            ("really?", "Really good", None),
+            ("really?", "reall", None),
+            ("well...", "Well… no", Some("Well…")),
+            ("well...", "Well of course not", None),
+            ("well, actually", "Well, actually", Some("Well, actually")),
+            ("well, actually", "Well actually", None),
+            ("wait -- what", "Wait—what", Some("Wait—what")),
+            ("wait -- what", "Wait what", None),
+            ("{sigh}", "sigh} now", Some("sigh}")),
+            ("so | and", "so and", None),
+            ("e.g.", "e.g. this", Some("e.g.")),
+            ("don’t even", "Don't even", Some("Don't even")),
+            ("cutting edge", "cutting-edge", Some("cutting-edge")),
+            ("cutting edge", "cutting edge-case", None),
+            ("cold", "colder", None),
+        ] {
+            assert_eq!(matches(phrase, prose), expected, "{phrase:?} in {prose:?}");
+        }
+        assert_eq!(Pattern::literal("at the end of").unwrap(), Pattern::parse("at the end of").unwrap());
+        assert!(Pattern::literal("{ ?").is_err());
     }
 
     #[test]

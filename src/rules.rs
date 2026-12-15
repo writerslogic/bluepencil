@@ -92,6 +92,15 @@ mod tests {
     use super::*;
 
     #[test]
+    fn every_rule_belongs_to_one_diagnostic() {
+        let mut claimed: Vec<_> = crate::Diagnostic::ALL.iter().flat_map(|d| d.rules()).copied().collect();
+        let mut described: Vec<_> = RULES.iter().map(|(rule, ..)| *rule).collect();
+        claimed.sort_unstable();
+        described.sort_unstable();
+        assert_eq!(claimed, described);
+    }
+
+    #[test]
     fn the_browser_explains_every_rule_it_can_receive() {
         // The playground keeps wording specific to its fixed settings; its rule names must match.
         let Ok(browser) = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/playground/review.js"))

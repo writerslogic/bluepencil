@@ -662,3 +662,24 @@ fn agreement_quantity_evidence_stays_within_the_sentence() {
     assert_eq!(normalized(&engine), normalized(&fresh));
     assert_eq!(engine.findings(None)[0].id, findings[0].id);
 }
+
+#[test]
+fn a_diagnostic_reports_only_the_rules_it_names() {
+    let quoted = "“Stop,” she exclaimed. “No,” he shrugged. “Wait,” she said softly.\n\n";
+    let run = "She really walked very slowly to the door. She felt the door was locked by the guard. \
+               She had to make a decision at the end of the day. The men was late.\n\n";
+    let source = format!("{quoted}{}", run.repeat(4));
+    let mut seen = std::collections::HashSet::new();
+    for diagnostic in Diagnostic::ALL {
+        let config = AnalysisConfig { diagnostics: vec![diagnostic], long_sentence: 5, ..Default::default() };
+        let mut engine = AnalysisEngine::new("t", source.as_str(), Format::Plain, config, Lexicons::shared()).unwrap();
+        while engine.pending() > 0 {
+            engine.advance(usize::MAX, &CancellationToken::default());
+        }
+        for found in engine.findings(None) {
+            assert!(diagnostic.rules().contains(&found.finding.rule), "{diagnostic:?} reported {}", found.finding.rule);
+            seen.insert(diagnostic);
+        }
+    }
+    assert!(seen.len() >= 8, "{seen:?}");
+}
