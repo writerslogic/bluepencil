@@ -16,9 +16,9 @@
 
 use std::io::{Cursor, Read};
 
-use anyhow::{Context as _, Result};
+use anyhow::{Context as _, Result, bail};
 use quick_xml::Reader;
-use quick_xml::events::Event;
+use quick_xml::events::{BytesRef, Event};
 
 /// Caps the decompressed size of `word/document.xml` read from an untrusted archive.
 const MAX_DOCUMENT_XML_BYTES: u64 = 64 * 1024 * 1024;
@@ -27,7 +27,10 @@ pub fn extract(bytes: &[u8]) -> Result<String> {
     let mut archive = zip::ZipArchive::new(Cursor::new(bytes)).context("not a valid .docx (zip) archive")?;
     let mut entry = archive.by_name("word/document.xml").context("missing word/document.xml in .docx archive")?;
     let mut xml = String::new();
-    entry.by_ref().take(MAX_DOCUMENT_XML_BYTES).read_to_string(&mut xml).context("reading word/document.xml")?;
+    entry.by_ref().take(MAX_DOCUMENT_XML_BYTES + 1).read_to_string(&mut xml).context("reading word/document.xml")?;
+    if xml.len() as u64 > MAX_DOCUMENT_XML_BYTES {
+        bail!("word/document.xml exceeds the 64 MiB import limit");
+    }
     render(&xml)
 }
 
@@ -69,6 +72,15 @@ fn render(xml: &str) -> Result<String> {
                     && let Some(p) = para.as_mut()
                 {
                     p.text.push_str(t.as_ref());
+                }
+            }
+            Event::GeneralRef(reference) => {
+                if in_run_text
+                    && !skip_text
+                    && table_depth == 0
+                    && let Some(p) = para.as_mut()
+                {
+                    p.text.push_str(&xml_reference(&reference)?);
                 }
             }
             Event::End(e) => match e.local_name().as_ref() {
@@ -132,17 +144,47 @@ fn format_paragraph(p: Paragraph) -> String {
     if text.is_empty() {
         return String::new();
     }
+    let text = escape_markdown(text);
     if let Some(prefix) = p.style.as_deref().and_then(heading_prefix) {
         return format!("{prefix} {text}");
     }
     if p.is_list_item {
         return format!("- {text}");
     }
-    // A body paragraph starting with `#` would be re-parsed as an ATX heading.
-    if let Some(rest) = text.strip_prefix('#') {
-        return format!("\\#{rest}");
+    text
+}
+
+#[doc(hidden)]
+/// Escapes what the Markdown parser would read as markup in text that has none.
+pub fn escape_markdown(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    if text.starts_with(['#', '>', '-', '+', '|', '=', '~']) {
+        out.push('\\');
     }
-    text.to_string()
+    for c in text.chars() {
+        if matches!(c, '*' | '_' | '`' | '[' | '<' | '\\') {
+            out.push('\\');
+        }
+        out.push(c);
+    }
+    out
+}
+
+#[doc(hidden)]
+/// The character or predefined entity an XML reference stands for.
+pub fn xml_reference(reference: &BytesRef<'_>) -> Result<String> {
+    if let Some(character) = reference.resolve_char_ref().context("invalid XML character reference")? {
+        return Ok(character.to_string());
+    }
+    let value = match reference.as_ref() {
+        "amp" => "&",
+        "lt" => "<",
+        "gt" => ">",
+        "quot" => "\"",
+        "apos" => "'",
+        other => bail!("unsupported XML entity &{other};"),
+    };
+    Ok(value.to_string())
 }
 
 #[cfg(test)]
@@ -242,6 +284,17 @@ mod tests {
         let bytes = build_docx(&xml);
         let text = extract(&bytes).unwrap();
         assert_eq!(text, "\\#1 bestseller");
+    }
+
+    #[test]
+    fn entities_are_kept_and_markup_characters_escaped() {
+        let xml = wrap_body(
+            r#"<w:p><w:r><w:t>Tom &amp; Jerry &lt;left&gt; *no* _really_ &#x2019;</w:t></w:r></w:p><w:p><w:r><w:t>- not a list</w:t></w:r></w:p>"#,
+        );
+        assert_eq!(
+            extract(&build_docx(&xml)).unwrap(),
+            "Tom & Jerry \\<left> \\*no\\* \\_really\\_ \u{2019}\n\n\\- not a list"
+        );
     }
 
     #[test]
