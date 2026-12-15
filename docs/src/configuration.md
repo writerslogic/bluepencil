@@ -34,4 +34,10 @@ passage = "She was taken from them in the night."
 rules = ["passive"]
 ```
 
-Every command that lists or counts findings then skips the ones that begin in that passage, wherever it appears. Case, line breaks, emphasis marks, and straight or curly quotation marks don't matter. If you rewrite the passage, the findings come back. Leave out `rules` to dismiss everything in the passage. Rule names are the ones printed beside each finding. Editors and the browser do not read this file.
+Every command that lists or counts findings then skips the ones that begin in that passage, wherever it appears. Case, line breaks, emphasis marks, and straight or curly quotation marks don't matter. If you rewrite the passage, the findings come back. Leave out `rules` to dismiss everything in the passage. Rule names are the ones printed beside each finding.
+
+In VS Code, or an editor that runs `bluepencil-lsp`, the quick fix **Dismiss … in this sentence** adds the entry for you. It uses the nearest `bluepencil.toml`, or creates one in the workspace folder.
+
+## Editors
+
+VS Code and `bluepencil-lsp` start from the folder of the document, not the current directory, and use the first `bluepencil.toml` there or above. They read it again when it changes. VS Code also watches the files in `[lexicon.files]`; other editors read those again when `bluepencil.toml` changes. While the file has a mistake in it, editors report the mistake and keep the last settings that worked. A document that has never been saved gets the defaults, and so does the browser playground.

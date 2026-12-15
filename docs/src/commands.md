@@ -169,7 +169,7 @@ Flesch reading ease, Flesch-Kincaid, Gunning Fog, Coleman-Liau, and ARI per sect
 
 ## repeats
 
-Repeated phrases; shorter phrases inside a longer repeat are folded in.
+Phrases of four to six words that appear at least three times; shorter phrases inside a longer repeat are folded in. The flags below, or `[repeats]` in `bluepencil.toml`, change the limits.
 
 ```sh
 bluepencil repeats --min 2 --max 5 --count 2 --locations
@@ -184,6 +184,16 @@ bluepencil report --html report.html --trend-since v1.0
 ```
 
 `--html` writes a self-contained page. `--trend-since` adds a trend chart sampled from git history (`--trend-points`, default 8).
+
+## review
+
+Every finding the editors show, in reading order, from the same engine, settings, and dismissals. Use it to see in a terminal or a script what VS Code and the language server list.
+
+```sh
+bluepencil review chapters/one.md --json
+```
+
+It leaves out what rarely helps while writing, such as echoes across a heading and repeated openers in dialogue, so counts can be lower than those of the separate commands.
 
 ## rhythm
 

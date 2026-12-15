@@ -98,14 +98,9 @@
             "type": "string"
           },
           "default": [
-            "adverbs",
-            "passive",
-            "cliches",
-            "filter",
-            "hedges",
-            "tics"
+            "review"
           ],
-          "description": "bluepencil subcommands to run on save for inline diagnostics. Each must support --json with a findings array carrying file/line/column (the 'list' style commands: adverbs, passive, cliches, filter, hedges, tics, nominal, overused, etc.). Commands with a different JSON shape (e.g. echoes) are not supported here."
+          "description": "bluepencil subcommands to run on save, in the file's folder, for inline diagnostics. `review` lists the same findings as the bundled engine. Any command whose --json output has a findings array with file, line and column works too: adverbs, passive, cliches, filter, hedges, tics, nominal, and others. A command with another JSON shape, such as echoes, does not."
         }
       }
     }
