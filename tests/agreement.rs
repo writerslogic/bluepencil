@@ -15,7 +15,11 @@ use bluepencil::{AnalysisEngine, CancellationToken, Format, review};
 use serde_json::{Value, json};
 use tower_lsp::lsp_types::Url;
 
+/// The last section is adapted from *The Time Machine* (1895), long enough to have habits.
 const TEXT: &str = include_str!("fixtures/agreement/chapter.md");
+
+/// Dismisses the habit "dryly" at its last use, and a rule often enough to rank it out of sight.
+const DISMISSALS: &str = include_str!("fixtures/agreement/dismissals.toml");
 
 /// Rule, what it says, and the lines and columns where it starts and ends, counted in characters.
 type Found = BTreeSet<(String, String, [usize; 4])>;
@@ -191,7 +195,7 @@ fn the_cli_and_the_language_server_agree_through_edits_and_dismissals() {
 
     let expected = library(dir.path(), TEXT, false);
     let rules: BTreeSet<_> = expected.iter().map(|(rule, ..)| rule.as_str()).collect();
-    for rule in ["subject-verb-agreement", "cliche-fiction", "intensifier", "tic"] {
+    for rule in ["subject-verb-agreement", "cliche-fiction", "intensifier", "tic", "habit", "adverbial-tag"] {
         assert!(rules.contains(rule), "{rule} should be shown: {rules:?}");
     }
     assert!(!rules.contains("echo") && !rules.contains("passive"), "{rules:?}");
@@ -222,7 +226,7 @@ fn the_cli_and_the_language_server_agree_through_edits_and_dismissals() {
     let settings = std::fs::read_to_string(&config).unwrap();
     std::fs::write(&config, format!("[review]\nconfidence = 0\n\n{settings}")).unwrap();
     let changed = json!({ "changes": [{ "uri": Url::from_file_path(&config).unwrap(), "type": 2 }] });
-    server.notify("workspace/didChangeWatchedFiles", changed);
+    server.notify("workspace/didChangeWatchedFiles", changed.clone());
     let expected = library(dir.path(), &edited, false);
     assert_eq!(expected, library(dir.path(), &edited, true));
     server.publishes(&edited, &expected);
@@ -234,6 +238,15 @@ fn the_cli_and_the_language_server_agree_through_edits_and_dismissals() {
     server.until(|message| (message["id"] == id).then_some(()));
     let expected = library(dir.path(), &edited, false);
     assert_eq!(expected.len(), before - 1);
+    assert_eq!(command_line(&file, false), expected);
+    server.publishes(&edited, &expected);
+
+    std::fs::write(&config, format!("{settings}\n{DISMISSALS}")).unwrap();
+    server.notify("workspace/didChangeWatchedFiles", changed);
+    let expected = library(dir.path(), &edited, false);
+    let habits: Vec<_> = expected.iter().filter(|(rule, ..)| rule == "habit").map(|(_, message, _)| message).collect();
+    assert!(matches!(habits[..], [habit] if habit.starts_with("\"perhaps\"")), "{habits:?}");
+    assert!(expected.iter().all(|(rule, ..)| rule != "adverbial-tag"));
     assert_eq!(command_line(&file, false), expected);
     server.publishes(&edited, &expected);
 }

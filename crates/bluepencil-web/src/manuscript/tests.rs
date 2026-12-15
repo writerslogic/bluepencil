@@ -268,9 +268,10 @@ fn a_project_gives_the_findings_the_library_review_does() {
     let rules = serde_json::to_string(&rule_names().collect::<Vec<_>>()).unwrap();
     let lists = list_files(&config).unwrap().into_iter().map(|name| (name.clone(), read(&name))).collect();
     let everything = format!("{EVERYTHING}\n{config}");
+    let dismissing = format!("{config}\n{}", read("dismissals.toml"));
     let mut manuscript = analyzed(&source, Format::Markdown);
     let mut counts = Vec::new();
-    for config in [&config, &everything] {
+    for config in [&dismissing, &config, &everything] {
         let settings = Config::parse(config).unwrap();
         let project = Project::new(settings, |path| std::fs::read_to_string(dir.join(path))).unwrap();
         let analysis = project.config.analysis();
@@ -293,9 +294,12 @@ fn a_project_gives_the_findings_the_library_review_does() {
         let shown = manuscript.visible(0, length, &rules).unwrap();
         assert_eq!(serde_json::to_value(&shown.findings).unwrap(), expected);
         assert!(shown.findings.iter().any(|finding| finding.rule == "subject-verb-agreement"));
-        counts.push(shown.findings.len());
+        counts.push(["habit", "adverbial-tag", "echo"].map(|rule| shown.rule_counts.get(rule).copied().unwrap_or(0)));
     }
-    assert!(counts[0] < counts[1], "{counts:?}");
+    let [dismissing, shown, all] = counts[..] else { panic!("{counts:?}") };
+    assert_eq!(dismissing, [1, 0, 0]);
+    assert!(shown[0] == 2 && shown[1] > 0 && shown[2] == 0, "{shown:?}");
+    assert!(all[0] == 2 && all[2] > 0, "{all:?}");
 }
 
 #[test]
