@@ -105,7 +105,7 @@ export function activate(context: vscode.ExtensionContext): void {
     context.subscriptions.push(vscode.workspace.onDidChangeTextDocument(({ document, contentChanges }) => {
         if (!isSupportedDocument(document) || isLspRunning()) return;
         const key = document.uri.toString();
-        if (!vscode.workspace.getConfiguration("bluepencil", document.uri).get<boolean>("cli.enable", false)) {
+        if (!usesCli(document)) {
             const session = sessions.get(key);
             diagnostics.delete(document.uri);
             if (session) {
@@ -142,7 +142,7 @@ export function activate(context: vscode.ExtensionContext): void {
     );
 
     context.subscriptions.push(vscode.window.onDidChangeTextEditorVisibleRanges(({ textEditor }) => {
-        if (!isSupportedDocument(textEditor.document) || isLspRunning()) return;
+        if (!isSupportedDocument(textEditor.document) || isLspRunning() || usesCli(textEditor.document)) return;
         if (!sessions.has(textEditor.document.uri.toString())) runBundledCheck(textEditor.document);
         const session = sessions.get(textEditor.document.uri.toString());
         session?.worker.postMessage({ type: "visible", viewport: viewportFor(textEditor.document) });
@@ -166,6 +166,11 @@ export async function deactivate(): Promise<void> {
 
 function isLspRunning(): boolean {
     return client !== undefined && client.state === State.Running;
+}
+
+/** The CLI reads files from disk, so unsaved documents always use the bundled engine. */
+function usesCli(doc: vscode.TextDocument): boolean {
+    return doc.uri.scheme === "file" && vscode.workspace.getConfiguration("bluepencil", doc.uri).get<boolean>("cli.enable", false);
 }
 
 function isSupportedDocument(doc: vscode.TextDocument): boolean {
@@ -318,7 +323,7 @@ function runBundledCheck(doc: vscode.TextDocument): void { ensureSession(doc); }
 
 async function runCheck(doc: vscode.TextDocument): Promise<void> {
     if (!isSupportedDocument(doc)) return;
-    if (doc.uri.scheme === "file" && vscode.workspace.getConfiguration("bluepencil", doc.uri).get<boolean>("cli.enable", false)) {
+    if (usesCli(doc)) {
         await runCliCheck(doc);
     } else {
         runBundledCheck(doc);
@@ -327,10 +332,6 @@ async function runCheck(doc: vscode.TextDocument): Promise<void> {
 
 async function runCliCheck(doc: vscode.TextDocument): Promise<void> {
     const config = vscode.workspace.getConfiguration("bluepencil", doc.uri);
-    if (doc.uri.scheme !== "file") {
-        return;
-    }
-
     const cliPath = config.get<string>("cli.path", "bluepencil");
     const commands = config.get<string[]>("cli.commands", [
         "adverbs",
@@ -414,7 +415,7 @@ async function runReportCommand(): Promise<void> {
         return;
     }
     const config = vscode.workspace.getConfiguration("bluepencil", editor.document.uri);
-    if (!config.get<boolean>("cli.enable", false)) {
+    if (!usesCli(editor.document)) {
         try {
             const analysis = await bundledAnalysis(editor.document);
             output.clear();

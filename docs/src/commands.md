@@ -183,7 +183,7 @@ Every metric in one summary, with a per-file table for several inputs.
 bluepencil report --html report.html --trend-since v1.0
 ```
 
-`--html` writes a self-contained page. `--trend-since` adds a trend chart sampled from git history (`--trend-points`, default 8). Results are cached per file in `.bluepencil-cache/`, keyed on content and settings; `--no-cache` skips it.
+`--html` writes a self-contained page. `--trend-since` adds a trend chart sampled from git history (`--trend-points`, default 8).
 
 ## rhythm
 

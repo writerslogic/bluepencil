@@ -1,7 +1,7 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::document::Document;
+use crate::document::{Document, Paragraph};
 
 #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, JsonSchema)]
 pub struct DialogueRatio {
@@ -23,19 +23,15 @@ impl DialogueRatio {
 }
 
 pub fn ratio(doc: &Document) -> DialogueRatio {
-    let d = doc.words().filter(|w| doc.in_dialogue(w.span)).count();
-    DialogueRatio::new(d, doc.word_count() - d)
+    of(doc, &doc.paragraphs)
 }
 
 pub fn by_section(doc: &Document) -> Vec<(String, DialogueRatio)> {
-    let mut out: Vec<(Option<usize>, DialogueRatio)> = Vec::new();
-    for p in &doc.paragraphs {
-        let d = p.sentences.iter().flat_map(|s| &s.words).filter(|w| doc.in_dialogue(w.span)).count();
-        let r = DialogueRatio::new(d, p.word_count() - d);
-        match out.last_mut() {
-            Some((sec, acc)) if *sec == p.section => *acc = acc.merge(r),
-            _ => out.push((p.section, r)),
-        }
-    }
-    out.into_iter().map(|(sec, r)| (doc.section_title(sec).to_string(), r)).collect()
+    doc.sections().map(|(section, run)| (doc.section_title(section).to_string(), of(doc, run))).collect()
+}
+
+pub(crate) fn of(doc: &Document, paragraphs: &[Paragraph]) -> DialogueRatio {
+    let words = || paragraphs.iter().flat_map(|p| &p.sentences).flat_map(|s| &s.words);
+    let spoken = words().filter(|w| doc.in_dialogue(w.span)).count();
+    DialogueRatio::new(spoken, words().count() - spoken)
 }

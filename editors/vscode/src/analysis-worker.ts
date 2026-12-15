@@ -1,7 +1,7 @@
 import { parentPort } from "node:worker_threads";
-import { Manuscript, ruleNote } from "../engine/bluepencil_web";
+import { Manuscript, ruleNames, ruleNote } from "../engine/bluepencil_web";
 
-const rules = JSON.stringify(["adverb", "filter", "hedge", "filler", "intensifier", "pacing", "cliche-idiom", "cliche-fiction", "cliche-essay", "redundancy", "ai-prose", "nominal", "passive", "echo", "repeated-phrase", "repeated-starter", "monotony", "long-sentence", "tense-drift", "pov-drift", "dialogue-tag", "dialogue-beat", "adverbial-tag"]);
+const rules = JSON.stringify(ruleNames());
 
 function explain(finding: { rule: string; message: string }): { rule: string; message: string } {
     const note = ruleNote(finding.rule);

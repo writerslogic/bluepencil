@@ -1,10 +1,10 @@
 use schemars::JsonSchema;
 use serde::Serialize;
 
-use super::{adverbs, passive};
-use crate::document::Document;
+use super::{dialogue, style};
+use crate::Diagnostic;
+use crate::document::{Document, Paragraph};
 use crate::lexicon::Lexicons;
-use crate::span::Span;
 use crate::stats::per_thousand;
 
 /// A section's pacing profile: the density signals a reader would feel as rhythm, not just
@@ -21,72 +21,29 @@ pub struct SectionArc {
     pub passive_per_1k: f64,
 }
 
-#[derive(Default)]
-struct Bucket {
-    words: usize,
-    dialogue_words: usize,
-    sentences: usize,
-    adverbs: usize,
-    passive: usize,
-}
-
 /// The manuscript's pacing shape, one row per section (chapter, if you use headings for
 /// them). Unlike a whole-document `report`, this shows where the rhythm changes: a slow,
 /// adverb-heavy stretch between two brisk, dialogue-driven ones is invisible in an
 /// aggregate but obvious chapter by chapter.
 pub fn arc(doc: &Document, lex: &Lexicons) -> Vec<SectionArc> {
-    let mut buckets: Vec<(Option<usize>, Bucket)> = Vec::new();
-    for p in &doc.paragraphs {
-        let bucket = match buckets.last_mut() {
-            Some((sec, b)) if *sec == p.section => b,
-            _ => {
-                buckets.push((p.section, Bucket::default()));
-                &mut buckets.last_mut().unwrap().1
-            }
-        };
-        for s in &p.sentences {
-            bucket.sentences += 1;
-            bucket.words += s.words.len();
-            bucket.dialogue_words += s.words.iter().filter(|w| doc.in_dialogue(w.span)).count();
-        }
-    }
-
-    let section_of = |span: Span| {
-        doc.paragraphs
-            .get(doc.paragraphs.partition_point(|p| p.span.end < span.end))
-            .filter(|p| p.span.contains(span))
-            .and_then(|p| p.section)
-    };
-    let bucket_index: std::collections::HashMap<_, _> = buckets.iter().enumerate().map(|(i, (s, _))| (*s, i)).collect();
-    for f in adverbs::find(doc, lex) {
-        let sec = section_of(f.span);
-        if let Some(&index) = bucket_index.get(&sec) {
-            let b = &mut buckets[index].1;
-            b.adverbs += 1;
-        }
-    }
-    for f in passive::find(doc, lex) {
-        let sec = section_of(f.span);
-        if let Some(&index) = bucket_index.get(&sec) {
-            let b = &mut buckets[index].1;
-            b.passive += 1;
-        }
-    }
-
-    buckets
-        .into_iter()
-        .map(|(sec, b)| {
-            let mean = if b.sentences == 0 { 0.0 } else { b.words as f64 / b.sentences as f64 };
-            let dialogue_ratio = if b.words == 0 { 0.0 } else { b.dialogue_words as f64 / b.words as f64 };
+    doc.sections()
+        .map(|(section, paragraphs)| {
+            let words = paragraphs.iter().map(Paragraph::word_count).sum();
+            let sentences: usize = paragraphs.iter().map(|p| p.sentences.len()).sum();
+            let mask = 1 << Diagnostic::Adverbs as u8 | 1 << Diagnostic::Passive as u8;
+            let findings: Vec<_> =
+                paragraphs.iter().flat_map(|p| style::find_paragraph(&doc.prose, p, lex, mask)).collect();
+            let adverbs = findings.iter().filter(|finding| finding.rule == "adverb").count();
+            let passive = findings.len() - adverbs;
             SectionArc {
-                section: doc.section_title(sec).to_string(),
-                words: b.words,
-                dialogue_ratio,
-                sentence_words_mean: mean,
-                adverbs: b.adverbs,
-                adverbs_per_1k: per_thousand(b.adverbs, b.words),
-                passive: b.passive,
-                passive_per_1k: per_thousand(b.passive, b.words),
+                section: doc.section_title(section).to_string(),
+                words,
+                dialogue_ratio: dialogue::of(doc, paragraphs).ratio,
+                sentence_words_mean: if sentences == 0 { 0.0 } else { words as f64 / sentences as f64 },
+                adverbs,
+                adverbs_per_1k: per_thousand(adverbs, words),
+                passive,
+                passive_per_1k: per_thousand(passive, words),
             }
         })
         .collect()

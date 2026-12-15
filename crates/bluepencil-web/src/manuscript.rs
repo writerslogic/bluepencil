@@ -76,14 +76,7 @@ pub struct BrowserManuscript {
 }
 
 pub fn parse_format(format: &str) -> Result<Format, &'static str> {
-    match format {
-        "markdown" => Ok(Format::Markdown),
-        "fountain" => Ok(Format::Fountain),
-        "plain" => Ok(Format::Plain),
-        "html" => Ok(Format::Html),
-        "latex" => Ok(Format::Latex),
-        _ => Err("Choose Markdown, Fountain, HTML, LaTeX, or plain text."),
-    }
+    Format::from_name(format).ok_or("Choose Markdown, Fountain, HTML, LaTeX, or plain text.")
 }
 
 fn validate_size(bytes: usize, max_bytes: usize) -> Result<(), String> {
@@ -307,11 +300,7 @@ fn browser_finding(doc: &Document, finding: &FindingRef<'_>) -> bool {
     match finding.rule {
         "echo" | "tense-drift" | "pov-drift" => !crosses_heading(doc, finding.span),
         "monotony" | "repeated-starter" => !overlaps_dialogue(doc, finding.span) && !crosses_heading(doc, finding.span),
-        "filter" => {
-            (doc.format == Format::Fountain || doc.has_evidence())
-                && !doc.in_dialogue(finding.span)
-                && !sensory_description(doc, finding)
-        }
+        "filter" => (doc.format == Format::Fountain || doc.has_evidence()) && !doc.in_dialogue(finding.span),
         "dialogue-tag" | "dialogue-beat" | "adverbial-tag" => doc.format != Format::Fountain,
         _ => true,
     }
@@ -327,12 +316,9 @@ fn overlaps_dialogue(doc: &Document, span: Span) -> bool {
     doc.dialogue.get(next).is_some_and(|dialogue| dialogue.start < span.end)
 }
 
-fn sensory_description(doc: &Document, finding: &FindingRef<'_>) -> bool {
-    if !matches!(finding.message, "smell" | "smells" | "smelled" | "smelt" | "taste" | "tastes" | "tasted") {
-        return false;
-    }
-    let next = doc.prose[finding.span.end..].split_whitespace().next().unwrap_or_default();
-    next.eq_ignore_ascii_case("of") || next.eq_ignore_ascii_case("like")
+/// The rules this engine reports. Personal tics need a configuration, which it does not read.
+pub fn rule_names() -> impl Iterator<Item = &'static str> {
+    bluepencil::rules::RULES.iter().map(|(name, ..)| *name).filter(|name| *name != "tic")
 }
 
 fn priority(rule: &str) -> u8 {

@@ -97,6 +97,12 @@ fn analyze_with_limit(source: &str, format: &str, max_bytes: usize) -> Result<St
     serialize(&manuscript.legacy_analysis())
 }
 
+/// Every rule name that `Manuscript::visible` can be asked for.
+#[wasm_bindgen(js_name = ruleNames)]
+pub fn rule_names() -> Vec<String> {
+    manuscript::rule_names().map(str::to_owned).collect()
+}
+
 /// The label and explanation for a rule name, or nothing for an unknown one.
 #[wasm_bindgen(js_name = ruleNote)]
 pub fn rule_note(rule: &str) -> Option<Vec<String>> {

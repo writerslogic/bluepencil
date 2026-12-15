@@ -4,6 +4,8 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.5.0]
+
 ### Added
 
 - `[[dismiss]]` in `bluepencil.toml` hides findings in a quoted passage until the passage changes.
@@ -32,9 +34,17 @@ All notable changes to this project are documented here. The format follows [Kee
 - The report lists the best example of each kind first, from the passages with the most findings and from different parts of the manuscript.
 - `--explain` sends the surrounding passage and facts about the manuscript with each finding, and samples a long list evenly instead of stopping at the beginning.
 - Language server and VS Code diagnostics name the kind of finding and say why it matters.
+- `report` measures each file once and runs about three times faster, so it no longer writes `.bluepencil-cache/` or touches `.gitignore`. `--no-cache` is still accepted and does nothing. `repeats` runs about five times faster and `continuity` twice as fast on two dozen novels.
+- Files from writing apps are parsed several at once, and commands that do not need names or dialogue skip that work for them too.
+- The Node package keeps the built-in word lists between calls instead of rebuilding them each time.
+- Rust: `Format::from_name` reads a format name such as `markdown`.
+- Rust: `analysis::style::diagnostic` names the rule family of a finding and `analysis::ranked` adds up and orders counts. `PhraseSet::find`, `NominalizationSet::find`, and `PhraseMatch` are gone; use `analysis::style::find`.
 
 ### Fixed
 
+- The VS Code extension's bundled engine shows subject–verb agreement findings, as the language server and playground do. With `bluepencil.cli.enable` set, scrolling no longer replaces the CLI's findings with the bundled engine's.
+- Word imports keep text stored in CDATA sections.
+- Markdown lines with more than one HTML comment no longer count the later comments as prose, and long runs of unclosed brackets, or of notes in Fountain, are read in milliseconds instead of seconds.
 - Word imports keep characters written as XML entities, such as `&`, `<`, and `>`, and treat `*`, `_`, and `<` in the text as prose instead of markup. Documents over 64 MiB are rejected instead of cut off.
 - Commands that do not use character names or dialogue, such as `count`, `readability`, `profile`, `rhythm`, and the word lists, run about ten times faster on long manuscripts. Other commands read several files at once, and `report` also measures them at once.
 - The editor engine no longer leaves echoes marked incomplete forever after an edit discards evidence that was supplied while extraction is off. When Narrative Graph refuses a text for a reason other than its length, the rules that need its evidence are now withdrawn, as they are when the refusal is already known.
@@ -42,7 +52,8 @@ All notable changes to this project are documented here. The format follows [Kee
 - `tense` and `pov` ignore every quotation, not only the ones attributed as dialogue.
 - Scrivener imports keep curly quotes, dashes, and paragraph breaks. Before, `\'92` and the like were lost, and dialogue with them.
 - Narration is recognized as first person when a tenth of its classified sentences are, so first-person novels no longer report their third-person sentences as drift.
-- `report` no longer shows numbers cached by an earlier version.
+- `report` adds up a phrase repeated in several files instead of listing it once per file.
+- `stylometry` prints the same digits on every run.
 - Report excerpts keep the flagged words when a long sentence is shortened, and no longer cut words in half.
 - Sentence openings such as "The" and "When" no longer count as character names.
 - Subject–verb agreement makes far fewer wrong suggestions in literary prose.
@@ -123,6 +134,9 @@ All notable changes to this project are documented here. The format follows [Kee
 - Commands: `nominal`, `tags`, `speakers`, `cast`, `tense`, `pov`, `arc`, `progress`, `config`, `schema`.
 - Model-backed commands `facts` (continuity ledger), `voice` (character voice consistency), and `scenes` (scene audit), and an `--explain` flag on the word-list commands and `echoes`. Each sends the text to the Claude API, is off unless asked for, and pins every cited quote back to a real `file:line:column`. Configured under `[model]`.
 
-[Unreleased]: https://github.com/writerslogic/bluepencil/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/writerslogic/bluepencil/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/writerslogic/bluepencil/releases/tag/v0.5.0
+[0.4.0]: https://github.com/writerslogic/bluepencil/releases/tag/v0.4.0
+[0.3.1]: https://github.com/writerslogic/bluepencil/releases/tag/v0.3.1
 [0.2.0]: https://github.com/writerslogic/bluepencil/releases/tag/v0.2.0
 [0.1.0]: https://github.com/writerslogic/bluepencil/releases/tag/v0.1.0

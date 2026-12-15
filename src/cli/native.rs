@@ -6,12 +6,15 @@ use std::io::{Cursor, Read};
 use std::path::Path;
 
 use anyhow::{Context as _, Result, bail};
-use bluepencil::parse::docx::{escape_markdown, xml_reference};
-use bluepencil::{Document, Format};
+use bluepencil::Format;
+use bluepencil::parse::docx::{escape_markdown, push_text};
 use quick_xml::Reader;
-use quick_xml::events::{BytesStart, BytesText, Event};
+use quick_xml::events::{BytesStart, Event};
 
 use crate::cli::InputFormat;
+
+/// A document's name, its text, and how to read it.
+pub type Source = (String, String, Format);
 
 const MAX_XML_BYTES: usize = 64 * 1024 * 1024;
 const MAX_ITEM_DEPTH: usize = 256;
@@ -56,12 +59,13 @@ fn rtf_markdown(bytes: &[u8]) -> Result<String> {
     Ok(rtf::paragraphs(bytes)?.iter().map(render).collect::<Vec<_>>().join("\n\n"))
 }
 
-pub fn load(path: &Path) -> Result<Option<Vec<Document>>> {
+/// The documents of a writing app's file, unparsed.
+pub fn load(path: &Path) -> Result<Option<Vec<Source>>> {
     let name = crate::glob::display(path);
     let docs = match extension(path).as_str() {
-        "fdx" => vec![Document::parse(name, fdx(&read_limited(path)?)?, Format::Fountain)],
+        "fdx" => vec![(name, fdx(&read_limited(path)?)?, Format::Fountain)],
         "tbx" => tbx(&name, &read_limited(path)?)?,
-        "ulyz" => vec![Document::parse(name, ulyz(&read_limited(path)?)?, Format::Markdown)],
+        "ulyz" => vec![(name, ulyz(&read_limited(path)?)?, Format::Markdown)],
         "ulysses" if path.is_dir() => {
             let sheet = ["Content.xml", "Contents.xml"]
                 .into_iter()
@@ -69,7 +73,7 @@ pub fn load(path: &Path) -> Result<Option<Vec<Document>>> {
                 .find(|file| file.is_file())
                 .context("Ulysses package has no Content.xml sheet")?;
             let xml = read_limited(&sheet)?;
-            vec![Document::parse(name, ulysses(&xml)?, Format::Markdown)]
+            vec![(name, ulysses(&xml)?, Format::Markdown)]
         }
         "scriv" if path.is_dir() => scrivener(path, &name)?,
         "pages" => vec![pages(path, &name)?],
@@ -100,10 +104,6 @@ fn attr(e: &BytesStart<'_>, key: &str) -> Result<Option<String>> {
     Ok(None)
 }
 
-fn xml_text(t: &BytesText<'_>) -> Result<String> {
-    Ok(quick_xml::escape::unescape(t.as_ref()).context("invalid XML text entity")?.into_owned())
-}
-
 fn fdx(bytes: &[u8]) -> Result<String> {
     let xml = std::str::from_utf8(bytes).context("Final Draft file is not UTF-8 XML")?;
     let mut reader = Reader::from_str(xml);
@@ -120,21 +120,6 @@ fn fdx(bytes: &[u8]) -> Result<String> {
                 "Text" if paragraph.is_some() => in_text = true,
                 _ => {}
             },
-            Event::Text(t) if in_text => {
-                if let Some((_, text)) = paragraph.as_mut() {
-                    text.push_str(&xml_text(&t)?);
-                }
-            }
-            Event::GeneralRef(reference) if in_text => {
-                if let Some((_, text)) = paragraph.as_mut() {
-                    text.push_str(&xml_reference(&reference)?);
-                }
-            }
-            Event::CData(text) if in_text => {
-                if let Some((_, body)) = paragraph.as_mut() {
-                    body.push_str(text.as_ref());
-                }
-            }
             Event::End(e) => match e.local_name().as_ref() {
                 "Text" => in_text = false,
                 "Paragraph" => {
@@ -152,7 +137,11 @@ fn fdx(bytes: &[u8]) -> Result<String> {
                 "Content" => in_content = false,
                 _ => {}
             },
-            _ => {}
+            other => {
+                if let Some((_, text)) = paragraph.as_mut().filter(|_| in_text) {
+                    push_text(&other, text)?;
+                }
+            }
         }
     }
     if out.trim().is_empty() {
@@ -174,7 +163,7 @@ enum Field {
     Text,
 }
 
-fn tbx(name: &str, bytes: &[u8]) -> Result<Vec<Document>> {
+fn tbx(name: &str, bytes: &[u8]) -> Result<Vec<Source>> {
     let xml = std::str::from_utf8(bytes).context("Tinderbox file is not UTF-8 XML")?;
     let mut reader = Reader::from_str(xml);
     let mut stack = Vec::<Note>::new();
@@ -207,36 +196,6 @@ fn tbx(name: &str, bytes: &[u8]) -> Result<Vec<Document>> {
                     _ => {}
                 }
             }
-            Event::Text(t) => {
-                if let (Some(note), Some((field, field_depth))) = (stack.last_mut(), field)
-                    && depth == field_depth
-                {
-                    match field {
-                        Field::Name => note.name.push_str(&xml_text(&t)?),
-                        Field::Text => note.text.push_str(&xml_text(&t)?),
-                    }
-                }
-            }
-            Event::GeneralRef(reference) => {
-                if let (Some(note), Some((field, field_depth))) = (stack.last_mut(), field)
-                    && depth == field_depth
-                {
-                    match field {
-                        Field::Name => note.name.push_str(&xml_reference(&reference)?),
-                        Field::Text => note.text.push_str(&xml_reference(&reference)?),
-                    }
-                }
-            }
-            Event::CData(text) => {
-                if let (Some(note), Some((field, field_depth))) = (stack.last_mut(), field)
-                    && depth == field_depth
-                {
-                    match field {
-                        Field::Name => note.name.push_str(text.as_ref()),
-                        Field::Text => note.text.push_str(text.as_ref()),
-                    }
-                }
-            }
             Event::End(e) => {
                 match e.local_name().as_ref() {
                     "attribute" | "text" if field.is_some_and(|(_, field_depth)| field_depth == depth) => {
@@ -256,18 +215,28 @@ fn tbx(name: &str, bytes: &[u8]) -> Result<Vec<Document>> {
                 }
                 depth = depth.checked_sub(1).context("unbalanced Tinderbox XML")?;
             }
-            _ => {}
+            other => {
+                if let (Some(note), Some((field, field_depth))) = (stack.last_mut(), field)
+                    && depth == field_depth
+                {
+                    let target = match field {
+                        Field::Name => &mut note.name,
+                        Field::Text => &mut note.text,
+                    };
+                    push_text(&other, target)?;
+                }
+            }
         }
     }
     if depth != 0 || !stack.is_empty() {
         bail!("incomplete Tinderbox XML");
     }
-    fn collect(note: Note, path: &str, docs: &mut Vec<Document>) {
+    fn collect(note: Note, path: &str, docs: &mut Vec<Source>) {
         let title = if note.name.trim().is_empty() { "Untitled" } else { note.name.trim() };
         let path = format!("{path}/{title}");
         if !note.text.trim().is_empty() {
             let text = note.text.replace("\r\n", "\n").replace('\r', "\n");
-            docs.push(Document::parse(path.clone(), text, Format::Plain));
+            docs.push((path.clone(), text, Format::Plain));
         }
         for child in note.children {
             collect(child, &path, docs);
@@ -329,21 +298,6 @@ fn ulysses(bytes: &[u8]) -> Result<String> {
                     p.push(' ');
                 }
             }
-            Event::Text(t) => {
-                if let Some(p) = paragraph.as_mut() {
-                    p.push_str(&xml_text(&t)?);
-                }
-            }
-            Event::GeneralRef(reference) => {
-                if let Some(p) = paragraph.as_mut() {
-                    p.push_str(&xml_reference(&reference)?);
-                }
-            }
-            Event::CData(text) => {
-                if let Some(p) = paragraph.as_mut() {
-                    p.push_str(text.as_ref());
-                }
-            }
             Event::End(e) => match e.local_name().as_ref() {
                 "p" => {
                     if let Some(p) = paragraph.take() {
@@ -353,7 +307,11 @@ fn ulysses(bytes: &[u8]) -> Result<String> {
                 "string" => in_string = false,
                 _ => {}
             },
-            _ => {}
+            other => {
+                if let Some(p) = paragraph.as_mut() {
+                    push_text(&other, p)?;
+                }
+            }
         }
     }
     if out.iter().all(|p| p.trim().is_empty()) {
@@ -362,7 +320,7 @@ fn ulysses(bytes: &[u8]) -> Result<String> {
     Ok(out.join("\n\n"))
 }
 
-fn pages(path: &Path, name: &str) -> Result<Document> {
+fn pages(path: &Path, name: &str) -> Result<Source> {
     #[cfg(target_os = "macos")]
     {
         let dir = tempfile::tempdir().context("creating temporary Pages export directory")?;
@@ -394,7 +352,7 @@ end run"#;
         }
         let docx = read_limited(&output)?;
         let text = bluepencil::parse::docx::extract(&docx).context("reading Pages export")?;
-        Ok(Document::parse(name, text, Format::Markdown))
+        Ok((name.to_owned(), text, Format::Markdown))
     }
     #[cfg(not(target_os = "macos"))]
     {
@@ -411,7 +369,7 @@ struct BinderItem {
     children: Vec<BinderItem>,
 }
 
-fn scrivener(path: &Path, name: &str) -> Result<Vec<Document>> {
+fn scrivener(path: &Path, name: &str) -> Result<Vec<Source>> {
     let manifest = std::fs::read_dir(path)
         .with_context(|| format!("reading Scrivener project {}", path.display()))?
         .collect::<std::io::Result<Vec<_>>>()
@@ -443,21 +401,6 @@ fn scrivener(path: &Path, name: &str) -> Result<Vec<Document>> {
                 "Title" if !stack.is_empty() => in_title = true,
                 _ => {}
             },
-            Event::Text(t) if in_title => {
-                if let Some(item) = stack.last_mut() {
-                    item.title.push_str(&xml_text(&t)?);
-                }
-            }
-            Event::GeneralRef(reference) if in_title => {
-                if let Some(item) = stack.last_mut() {
-                    item.title.push_str(&xml_reference(&reference)?);
-                }
-            }
-            Event::CData(text) if in_title => {
-                if let Some(item) = stack.last_mut() {
-                    item.title.push_str(text.as_ref());
-                }
-            }
             Event::End(e) => match e.local_name().as_ref() {
                 "Title" => in_title = false,
                 "BinderItem" => {
@@ -471,10 +414,14 @@ fn scrivener(path: &Path, name: &str) -> Result<Vec<Document>> {
                 }
                 _ => {}
             },
-            _ => {}
+            other => {
+                if let Some(item) = stack.last_mut().filter(|_| in_title) {
+                    push_text(&other, &mut item.title)?;
+                }
+            }
         }
     }
-    fn collect(item: BinderItem, project: &Path, prefix: &str, in_draft: bool, docs: &mut Vec<Document>) -> Result<()> {
+    fn collect(item: BinderItem, project: &Path, prefix: &str, in_draft: bool, docs: &mut Vec<Source>) -> Result<()> {
         let draft = in_draft || item.kind == "DraftFolder";
         let title = if item.title.trim().is_empty() { "Untitled" } else { item.title.trim() };
         let title = title.replace(['/', '\\', ':'], " ");
@@ -489,7 +436,7 @@ fn scrivener(path: &Path, name: &str) -> Result<Vec<Document>> {
                     .with_context(|| format!("extracting Scrivener text from {}", file.display()))?;
                 if !paragraphs.is_empty() {
                     let text = paragraphs.into_iter().map(|p| p.text).collect::<Vec<_>>().join("\n\n");
-                    docs.push(Document::parse(label.clone(), text, Format::Plain));
+                    docs.push((label.clone(), text, Format::Plain));
                 }
             }
         }
@@ -526,8 +473,8 @@ mod tests {
         let xml = br#"<tinderbox><item><attribute name="Name">Chapter</attribute><item><attribute name="Name">Scene</attribute><text>She walked home.</text></item></item></tinderbox>"#;
         let docs = tbx("story.tbx", xml).unwrap();
         assert_eq!(docs.len(), 1);
-        assert_eq!(docs[0].name, "story.tbx/Chapter/Scene");
-        assert_eq!(docs[0].word_count(), 3);
+        assert_eq!(docs[0].0, "story.tbx/Chapter/Scene");
+        assert_eq!(docs[0].1.split_whitespace().count(), 3);
     }
 
     #[test]
@@ -535,8 +482,8 @@ mod tests {
         let xml = br#"<tinderbox><item><attribute name="Name">Chapter</attribute><adornment><attribute name="Name">Map label</attribute><text>Decoration</text></adornment><item><attribute name="Name">Scene</attribute><text>First line.&#13;&#13;Second line.</text></item></item></tinderbox>"#;
         let docs = tbx("story.tbx", xml).unwrap();
         assert_eq!(docs.len(), 1);
-        assert_eq!(docs[0].name, "story.tbx/Chapter/Scene");
-        assert_eq!(docs[0].source, "First line.\n\nSecond line.");
+        assert_eq!(docs[0].0, "story.tbx/Chapter/Scene");
+        assert_eq!(docs[0].1, "First line.\n\nSecond line.");
     }
 
     #[test]
@@ -579,8 +526,8 @@ mod tests {
         std::fs::write(project.join("Files/Data/TWO/content.rtf"), br#"{\rtf1\ansi Secret research.}"#).unwrap();
         let docs = scrivener(&project, "story.scriv").unwrap();
         assert_eq!(docs.len(), 1);
-        assert_eq!(docs[0].name, "story.scriv/Draft/Chapter One");
-        assert_eq!(docs[0].word_count(), 3);
+        assert_eq!(docs[0].0, "story.scriv/Draft/Chapter One");
+        assert_eq!(docs[0].1.split_whitespace().count(), 3);
     }
 
     #[test]

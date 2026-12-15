@@ -1,6 +1,6 @@
 use anyhow::Result;
 use bluepencil::Span;
-use bluepencil::analysis::echoes::echoes;
+use bluepencil::analysis::{self, echoes::echoes};
 use schemars::JsonSchema;
 use serde::Serialize;
 
@@ -93,12 +93,7 @@ pub fn run(ctx: &Context, args: &EchoesArgs) -> Result<()> {
         total += es.len();
         file_banner(&docs, doc);
         if args.summary {
-            let mut tally = std::collections::HashMap::<&str, usize>::new();
-            for e in es {
-                *tally.entry(e.word.as_str()).or_default() += 1;
-            }
-            let mut rows: Vec<(String, usize)> = tally.into_iter().map(|(k, v)| (k.to_string(), v)).collect();
-            rows.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+            let rows = analysis::ranked(es.iter().map(|echo| (echo.word.as_str(), 1)));
             ranked(&rows, "word", ctx.limit, None);
             continue;
         }

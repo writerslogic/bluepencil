@@ -1689,15 +1689,8 @@ fn forget_local(messages: &mut HashSet<Arc<str>>, finding: &RelativeFinding) -> 
 
 fn diagnostic_for(rule: &str) -> Diagnostic {
     match rule {
-        "adverb" => Diagnostic::Adverbs,
-        "filter" => Diagnostic::Filter,
-        rule if analysis::hedges::is_hedge(rule) => Diagnostic::Hedges,
-        rule if analysis::style::is_cliche(rule) => Diagnostic::Cliches,
-        "tic" => Diagnostic::Tics,
-        "passive" => Diagnostic::Passive,
-        "nominal" => Diagnostic::Nominalizations,
         "echo" => Diagnostic::Echoes,
         agreement::RULE => Diagnostic::Agreement,
-        _ => unreachable!("only local rules are cached by paragraph"),
+        rule => analysis::style::diagnostic(rule).expect("only local rules are cached by paragraph"),
     }
 }

@@ -65,24 +65,6 @@ fn render(xml: &str) -> Result<String> {
                 apply_paragraph_markup(&e, para.as_mut());
             }
             Event::Empty(e) => apply_paragraph_markup(&e, para.as_mut()),
-            Event::Text(t) => {
-                if in_run_text
-                    && !skip_text
-                    && table_depth == 0
-                    && let Some(p) = para.as_mut()
-                {
-                    p.text.push_str(t.as_ref());
-                }
-            }
-            Event::GeneralRef(reference) => {
-                if in_run_text
-                    && !skip_text
-                    && table_depth == 0
-                    && let Some(p) = para.as_mut()
-                {
-                    p.text.push_str(&xml_reference(&reference)?);
-                }
-            }
             Event::End(e) => match e.local_name().as_ref() {
                 "tbl" => table_depth = table_depth.saturating_sub(1),
                 "p" => {
@@ -94,7 +76,15 @@ fn render(xml: &str) -> Result<String> {
                 "instrText" | "delText" => skip_text = false,
                 _ => {}
             },
-            _ => {}
+            other => {
+                if in_run_text
+                    && !skip_text
+                    && table_depth == 0
+                    && let Some(p) = para.as_mut()
+                {
+                    push_text(&other, &mut p.text)?;
+                }
+            }
         }
     }
 
@@ -171,8 +161,19 @@ pub fn escape_markdown(text: &str) -> String {
 }
 
 #[doc(hidden)]
+/// Adds the characters an XML event stands for, if it holds any.
+pub fn push_text(event: &Event<'_>, out: &mut String) -> Result<()> {
+    match event {
+        Event::Text(text) => out.push_str(text.as_ref()),
+        Event::CData(text) => out.push_str(text.as_ref()),
+        Event::GeneralRef(reference) => out.push_str(&xml_reference(reference)?),
+        _ => {}
+    }
+    Ok(())
+}
+
 /// The character or predefined entity an XML reference stands for.
-pub fn xml_reference(reference: &BytesRef<'_>) -> Result<String> {
+fn xml_reference(reference: &BytesRef<'_>) -> Result<String> {
     if let Some(character) = reference.resolve_char_ref().context("invalid XML character reference")? {
         return Ok(character.to_string());
     }
@@ -289,7 +290,7 @@ mod tests {
     #[test]
     fn entities_are_kept_and_markup_characters_escaped() {
         let xml = wrap_body(
-            r#"<w:p><w:r><w:t>Tom &amp; Jerry &lt;left&gt; *no* _really_ &#x2019;</w:t></w:r></w:p><w:p><w:r><w:t>- not a list</w:t></w:r></w:p>"#,
+            r#"<w:p><w:r><w:t>Tom &amp; <![CDATA[Jerry]]> &lt;left&gt; *no* _really_ &#x2019;</w:t></w:r></w:p><w:p><w:r><w:t>- not a list</w:t></w:r></w:p>"#,
         );
         assert_eq!(
             extract(&build_docx(&xml)).unwrap(),

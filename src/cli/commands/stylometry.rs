@@ -6,7 +6,7 @@ use schemars::JsonSchema;
 use serde::Serialize;
 
 use crate::cli::StylometryArgs;
-use crate::context::Context;
+use crate::context::{Context, parallel};
 use crate::output::human::thousands;
 use crate::output::json;
 use crate::output::table::{Align, Table};
@@ -29,14 +29,17 @@ pub struct StylometryOutput {
 
 pub fn run(ctx: &Context, args: &StylometryArgs) -> Result<()> {
     let docs = ctx.documents(&args.input)?;
-    let files: Vec<_> = docs
-        .iter()
-        .map(|d| FileStylometry { file: d.name.clone(), style: measure(std::slice::from_ref(d), &ctx.lexicons) })
-        .collect();
-    let total = measure(&docs, &ctx.lexicons);
     let options =
         Options { top: args.top, min_words: args.min_words, window: args.window, features: args.features.into() };
-    let comparison = compare(&docs, &options);
+    let (files, total, comparison) = std::thread::scope(|scope| {
+        let total = scope.spawn(|| measure(&docs, &ctx.lexicons));
+        let comparison = scope.spawn(|| compare(&docs, &options));
+        let files = parallel(docs.iter().collect(), |doc| FileStylometry {
+            file: doc.name.clone(),
+            style: measure(std::slice::from_ref(doc), &ctx.lexicons),
+        });
+        (files, total.join().expect("measuring does not panic"), comparison.join().expect("comparing does not panic"))
+    });
     let chart = args.chart.then(|| chart(&docs, &ctx.lexicons));
     if ctx.json {
         return json::print(&StylometryOutput { files, total, comparison, chart });

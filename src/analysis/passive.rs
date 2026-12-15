@@ -22,23 +22,7 @@ fn is_participle(word: &str, lex: &Lexicons) -> bool {
 /// Participles that usually name a state are skipped unless a `by` clause follows, and
 /// intransitive ones ("was gone") are not listed as participles at all; the remaining ambiguity needs a part-of-speech tagger to resolve.
 pub fn find(doc: &Document, lex: &Lexicons) -> Vec<Finding> {
-    find_sentences(doc.sentences(), lex)
-}
-
-pub(crate) fn find_sentences<'a>(sentences: impl Iterator<Item = &'a crate::Sentence>, lex: &Lexicons) -> Vec<Finding> {
-    let mut out = Vec::new();
-    for sentence in sentences {
-        let mut i = 0;
-        while i < sentence.words.len() {
-            if let Some((finding, end)) = match_at(&sentence.words, i, lex) {
-                out.push(finding);
-                i = end;
-            } else {
-                i += 1;
-            }
-        }
-    }
-    out
+    super::style::find(doc, lex, &[crate::Diagnostic::Passive])
 }
 
 pub(crate) fn match_at(words: &[crate::Word], i: usize, lex: &Lexicons) -> Option<(Finding, usize)> {

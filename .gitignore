@@ -8,6 +8,7 @@
 /docs/playground/node_modules
 *.vsix
 /report.html
+# Written by releases up to 0.4.0.
 .bluepencil-cache
 
 **/node_modules/

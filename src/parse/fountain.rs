@@ -1,4 +1,4 @@
-use super::{Mask, Parsed, lines};
+use super::{Ahead, Mask, Parsed, lines};
 use crate::document::Heading;
 use crate::span::Span;
 
@@ -131,28 +131,18 @@ fn emphasis(source: &str, mask: &mut Mask, start: usize, end: usize) {
 
 /// Blanks `open..close` spans. An unclosed note ends at the next blank line, so a stray `[[`
 /// cannot hide the rest of the script; an unclosed boneyard runs to the end, as the format specifies.
-fn blank_between(source: &str, mask: &mut Mask, open: &str, close: &str, ends_at_blank_line: bool) {
+fn blank_between<'a>(source: &'a str, mask: &mut Mask, open: &str, close: &'a str, ends_at_blank_line: bool) {
+    let mut closes = Ahead::new(source, close);
+    let mut blank_lines = ["\n\n", "\n\r\n"].map(|pattern| Ahead::new(source, pattern));
     let mut from = 0;
     while let Some(i) = source[from..].find(open) {
         let s = from + i;
-        let closed = source[s..].find(close).map(|j| s + j + close.len());
-        let blank = if ends_at_blank_line { first_blank_line(&source[s..]).map(|j| s + j) } else { None };
-        let e = match (closed, blank) {
-            (Some(c), Some(b)) => c.min(b),
-            (Some(e), None) | (None, Some(e)) => e,
-            (None, None) => source.len(),
-        };
+        let closed = closes.find(s).map(|at| at + close.len());
+        let blank = blank_lines.iter_mut().filter(|_| ends_at_blank_line).filter_map(|lines| lines.find(s)).min();
+        let e = closed.into_iter().chain(blank).min().unwrap_or(source.len());
         mask.blank(s, e);
         from = e;
     }
-}
-
-/// Offset of the newline that ends the first paragraph of `text`.
-fn first_blank_line(text: &str) -> Option<usize> {
-    text.match_indices('\n').map(|(i, _)| i).find(|&i| {
-        let rest = &text[i + 1..];
-        rest.starts_with('\n') || rest.starts_with("\r\n")
-    })
 }
 
 #[cfg(test)]

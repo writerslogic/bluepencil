@@ -25,7 +25,8 @@ pub fn repeats(doc: &Document, lex: &Lexicons, min: usize, max: usize, min_count
     if min == 0 || min > max {
         return Vec::new();
     }
-    select_repeats(min, max, min_count, lex, |n| ngram::collect(doc.sentences().map(|s| s.words.as_slice()), n))
+    let mut levels = ngram::frequent(doc.sentences().map(|s| s.words.as_slice()), min, max, min_count);
+    select_repeats(min, max, min_count, lex, |_| levels.pop().expect("one level per phrase length"))
 }
 
 fn select_repeats(
@@ -33,7 +34,7 @@ fn select_repeats(
     max: usize,
     min_count: usize,
     lex: &Lexicons,
-    mut grams: impl FnMut(usize) -> HashMap<String, Vec<Span>>,
+    mut grams: impl FnMut(usize) -> Vec<(String, Vec<Span>)>,
 ) -> Vec<Repeat> {
     let mut found: Vec<Repeat> = Vec::new();
     let mut covered = Coverage::default();

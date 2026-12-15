@@ -1,9 +1,7 @@
-use std::collections::HashMap;
-
 use schemars::JsonSchema;
 use serde::Serialize;
 
-use super::Finding;
+use super::{Finding, ranked};
 use crate::document::Document;
 use crate::span::Span;
 
@@ -14,33 +12,27 @@ pub struct Starters {
     pub findings: Vec<Finding>,
 }
 
-fn ranked(map: HashMap<String, usize>) -> Vec<(String, usize)> {
-    let mut v: Vec<_> = map.into_iter().collect();
-    v.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
-    v
+fn opening(sentence: &crate::Sentence) -> Option<(&str, usize)> {
+    sentence.words.first().map(|word| (word.lower.as_str(), 1))
 }
 
 /// Opening words of sentences and paragraphs, plus runs of `run`+ consecutive sentences
 /// that open with the same word.
 pub fn starters(doc: &Document, run: usize) -> Starters {
-    let mut sentence = HashMap::new();
-    let mut paragraph = HashMap::new();
     let mut findings = Vec::new();
     let mut stream = StarterStream::new(run);
     for p in &doc.paragraphs {
-        if let Some(w) = p.sentences.first().and_then(|s| s.words.first()) {
-            *paragraph.entry(w.lower.as_str().to_owned()).or_default() += 1;
-        }
-        for (index, s) in p.sentences.iter().enumerate() {
-            if let Some(w) = s.words.first() {
-                *sentence.entry(w.lower.as_str().to_owned()).or_default() += 1;
-            }
+        for index in 0..p.sentences.len() {
             stream.observe(p, index, &mut findings);
         }
     }
     stream.finish(&mut findings);
 
-    Starters { sentence: ranked(sentence), paragraph: ranked(paragraph), findings }
+    Starters {
+        sentence: ranked(doc.sentences().filter_map(opening)),
+        paragraph: ranked(doc.paragraphs.iter().filter_map(|p| p.sentences.first()).filter_map(opening)),
+        findings,
+    }
 }
 
 pub(crate) struct StarterStream {

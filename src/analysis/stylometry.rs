@@ -266,10 +266,7 @@ fn measure_parts(parts: &[Part], lex: &Lexicons) -> Stylometry {
         return Stylometry::default();
     }
     let share = |count: usize, of: usize| if of == 0 { 0.0 } else { count as f64 / of as f64 };
-    let mut counts = HashMap::<&str, usize>::new();
-    for word in &words {
-        *counts.entry(word).or_default() += 1;
-    }
+    let counts = frequencies(words.iter().copied());
     let sentences: Vec<usize> = sentences(parts).map(|s| s.words.len()).filter(|&n| n > 0).collect();
     let paragraphs: Vec<usize> = paragraphs(parts).map(|(_, p)| p.word_count()).filter(|&n| n > 0).collect();
     let sentence_words = Summary::of(&sentences);
@@ -284,8 +281,8 @@ fn measure_parts(parts: &[Part], lex: &Lexicons) -> Stylometry {
         function_words: share(words.iter().filter(|w| lex.stopwords.contains(w)).count(), words.len()),
         contractions: per_thousand(words.iter().filter(|w| contraction(w)).count(), words.len()),
         mtld: mtld(&words),
-        yule_k: yule_k(counts.values().copied(), words.len()),
-        hdd: hdd(counts.values().copied(), words.len()),
+        yule_k: yule_k(&counts, words.len()),
+        hdd: hdd(&counts, words.len()),
         dialogue: share(quoted, words.len()),
         narration_voice: voices[0].finish(),
         dialogue_voice: voices[1].finish(),
@@ -299,12 +296,24 @@ fn measure_parts(parts: &[Part], lex: &Lexicons) -> Stylometry {
     }
 }
 
-fn vocabulary(words: &[&str], counts: &HashMap<&str, usize>) -> Vocabulary {
+/// How often each distinct item occurs, rarest first: a fixed order, so that sums over it do not
+/// change in their last digits from run to run.
+fn frequencies<T: Eq + std::hash::Hash>(items: impl Iterator<Item = T>) -> Vec<usize> {
+    let mut counts = HashMap::<T, usize>::new();
+    for item in items {
+        *counts.entry(item).or_default() += 1;
+    }
+    let mut counts: Vec<usize> = counts.into_values().collect();
+    counts.sort_unstable();
+    counts
+}
+
+fn vocabulary(words: &[&str], counts: &[usize]) -> Vocabulary {
     let n = words.len() as f64;
     let v = counts.len() as f64;
-    let once = counts.values().filter(|&&c| c == 1).count() as f64;
-    let twice = counts.values().filter(|&&c| c == 2).count() as f64;
-    let pairs: f64 = counts.values().map(|&c| (c * c.saturating_sub(1)) as f64).sum();
+    let once = counts.iter().filter(|&&c| c == 1).count() as f64;
+    let twice = counts.iter().filter(|&&c| c == 2).count() as f64;
+    let pairs: f64 = counts.iter().map(|&c| (c * c.saturating_sub(1)) as f64).sum();
     Vocabulary {
         types: counts.len(),
         ttr: v / n,
@@ -318,17 +327,17 @@ fn vocabulary(words: &[&str], counts: &HashMap<&str, usize>) -> Vocabulary {
         brunet_w: n.powf(v.powf(-BRUNET_A)),
         hapax: once / v,
         dis_legomena: twice / v,
-        entropy: entropy(counts.values().copied()),
+        entropy: entropy(counts),
     }
 }
 
 /// Shannon entropy in bits of a distribution given by counts.
-fn entropy(counts: impl Iterator<Item = usize> + Clone) -> f64 {
-    let total = counts.clone().sum::<usize>() as f64;
-    if total == 0.0 {
+fn entropy(counts: &[usize]) -> f64 {
+    if counts.is_empty() {
         return 0.0;
     }
-    -counts.filter(|&c| c > 0).map(|c| c as f64 / total).map(|p| p * p.log2()).sum::<f64>()
+    let total = counts.iter().sum::<usize>() as f64;
+    -counts.iter().map(|&c| c as f64 / total).map(|p| p * p.log2()).sum::<f64>()
 }
 
 fn word_lengths(words: &[&str]) -> [f64; 15] {
@@ -341,15 +350,11 @@ fn word_lengths(words: &[&str]) -> [f64; 15] {
 
 fn characters(parts: &[Part]) -> Characters {
     let [mut total, mut letters, mut upper, mut digits, mut marks] = [0usize; 5];
-    let mut alphabet = HashMap::<char, usize>::new();
     for c in prose_chars(parts).filter(|c| !c.is_whitespace()) {
         total += 1;
         if c.is_alphabetic() {
             letters += 1;
             upper += usize::from(c.is_uppercase());
-            for lower in c.to_lowercase() {
-                *alphabet.entry(lower).or_default() += 1;
-            }
         } else if c.is_numeric() {
             digits += 1;
         } else {
@@ -362,7 +367,9 @@ fn characters(parts: &[Part]) -> Characters {
         uppercase: share(upper),
         digits: share(digits),
         punctuation: share(marks),
-        letter_entropy: entropy(alphabet.values().copied()),
+        letter_entropy: entropy(&frequencies(
+            prose_chars(parts).filter(|c| c.is_alphabetic()).flat_map(char::to_lowercase),
+        )),
     }
 }
 
@@ -540,15 +547,15 @@ fn contraction(word: &str) -> bool {
 }
 
 /// Yule's K, with frequencies given per word type.
-fn yule_k(counts: impl Iterator<Item = usize>, words: usize) -> f64 {
-    let squares: f64 = counts.map(|n| (n * n) as f64).sum();
+fn yule_k(counts: &[usize], words: usize) -> f64 {
+    let squares: f64 = counts.iter().map(|n| (n * n) as f64).sum();
     let n = words as f64;
     10_000.0 * (squares - n) / (n * n)
 }
 
 /// HD-D as a share of the sample: for each word type, the chance that a random sample of 42 words
-/// without replacement contains it, summed and divided by 42.
-fn hdd(counts: impl Iterator<Item = usize>, words: usize) -> f64 {
+/// without replacement contains it, summed and divided by 42. `counts` must be sorted.
+fn hdd(counts: &[usize], words: usize) -> f64 {
     let draws = HDD_DRAWS.min(words);
     if draws == 0 {
         return 0.0;
@@ -559,7 +566,8 @@ fn hdd(counts: impl Iterator<Item = usize>, words: usize) -> f64 {
         }
         (0..draws).map(|i| (words - count - i) as f64 / (words - i) as f64).product::<f64>()
     };
-    counts.map(|count| 1.0 - absent(count)).sum::<f64>() / draws as f64
+    counts.chunk_by(|a, b| a == b).map(|equal| equal.len() as f64 * (1.0 - absent(equal[0]))).sum::<f64>()
+        / draws as f64
 }
 
 fn mtld(words: &[&str]) -> f64 {
@@ -946,13 +954,11 @@ fn lines(doc: &Document, paragraphs: &[Paragraph]) -> Option<[usize; 2]> {
 }
 
 fn sections<'a>(doc: &'a Document, names: &HashSet<&str>) -> Vec<Unit<'a>> {
-    doc.paragraphs
-        .chunk_by(|a, b| a.section == b.section)
-        .map(|run| unit(doc, run, doc.section_title(run[0].section).to_string(), lines(doc, run), names))
+    doc.sections()
+        .map(|(section, run)| unit(doc, run, doc.section_title(section).to_string(), lines(doc, run), names))
         .collect()
 }
 
-/// Runs of whole paragraphs, as many as fit `size` words each, of about equal length.
 fn windows<'a>(doc: &'a Document, size: usize, names: &HashSet<&str>) -> Vec<Unit<'a>> {
     window_bounds(doc, size)
         .into_iter()
@@ -1191,14 +1197,14 @@ mod tests {
     #[test]
     fn richness_follows_the_published_formulas() {
         // Three types with counts 2, 1, 1 in four words: 10,000 * (6 - 4) / 16.
-        close(yule_k([2, 1, 1].into_iter(), 4), 1250.0);
+        close(yule_k(&[1, 1, 2], 4), 1250.0);
         // The ratio first falls below 0.72 at the sixth word; the rest is one whole word of no repeats.
         let words = ["of", "the", "people", "by", "the", "people", "for"];
         close(mtld_pass(words.iter().copied(), words.len()), 7.0);
         close(mtld(&["a", "b", "c"]), 3.0);
         // lexicalrichness 0.5.1, hdd(draws=42), on the same counts.
-        let counts = [50, 30, 10].into_iter().chain([1; 10]);
-        close(hdd(counts, 100), 0.171_356_800_959_160_45);
+        let counts: Vec<_> = [1; 10].into_iter().chain([10, 30, 50]).collect();
+        close(hdd(&counts, 100), 0.171_356_800_959_160_45);
     }
 
     #[test]
@@ -1254,10 +1260,8 @@ mod tests {
         words.extend(["beta"; 30]);
         words.extend(["gamma"; 10]);
         words.extend(["d", "e", "f", "g", "h", "i", "j", "k", "l", "m"]);
-        let mut counts = HashMap::new();
-        for word in &words {
-            *counts.entry(*word).or_default() += 1;
-        }
+        let counts = frequencies(words.iter());
+        assert_eq!(counts, [[1; 10].as_slice(), &[10, 30, 50]].concat());
         let v = vocabulary(&words, &counts);
         // lexicalrichness 0.5.1 on the same words: rttr, cttr, Herdan, simpsond, mattr(window_size=50).
         close(v.root_ttr, 1.3);
