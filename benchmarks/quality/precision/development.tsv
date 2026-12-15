@@ -826,118 +826,118 @@ book	rule	start	end	text	label
 120	hedge	261163	261171	a little	0
 64317	hedge	148966	148974	probably	1
 2852	hedge	171972	171986	might be	1
-64317	hedge	236716	236724	a little	
-1661	hedge	186644	186652	probably	
-1661	hedge	562149	562158	I believe	
-43	hedge	80892	80898	mostly	
-1661	hedge	168911	168917	rather	
-1661	hedge	526858	526863	quite	
-1661	hedge	429684	429692	a little	
-43	hedge	132047	132055	somewhat	
-1661	hedge	555713	555721	a little	
-43	hedge	80328	80334	almost	
-43	hedge	134223	134229	almost	
-1661	hedge	159220	159231	it might be	
-1400	intensifier	785179	785183	very	
-1400	intensifier	240334	240338	very	
-1260	intensifier	15761	15765	very	
-1260	intensifier	41600	41604	very	
-158	intensifier	879881	879885	very	
-1260	intensifier	710859	710869	completely	
-76	intensifier	455818	455822	very	
-2701	intensifier	311048	311055	utterly	
-158	intensifier	116700	116710	absolutely	
-158	intensifier	298556	298560	very	
-145	intensifier	1646510	1646514	very	
-2814	intensifier	167690	167694	very	
-1400	intensifier	897195	897199	very	
-158	intensifier	726361	726371	completely	
-158	intensifier	679402	679412	completely	
-120	intensifier	96992	96996	Very	
-145	intensifier	432778	432787	extremely	
-158	intensifier	444113	444117	very	
-1342	intensifier	588698	588704	really	
-145	intensifier	741830	741836	really	
-1342	intensifier	60511	60521	absolutely	
-145	intensifier	1469849	1469853	very	
-2701	intensifier	1104039	1104043	very	
-1400	intensifier	38616	38620	very	
-1342	intensifier	408203	408207	very	
-2701	intensifier	677569	677579	completely	
-64317	intensifier	170455	170461	really	
-64317	intensifier	243073	243083	completely	
-2701	intensifier	73473	73477	very	
-43	intensifier	106434	106441	utterly	
-1400	intensifier	386968	386972	very	
-1400	intensifier	297273	297277	very	
-2814	intensifier	254191	254195	very	
-110	intensifier	265978	265984	really	
-1260	intensifier	388568	388572	very	
-1260	intensifier	959495	959499	very	
-76	intensifier	562848	562852	very	
-145	intensifier	494000	494004	very	
-1260	intensifier	242104	242113	certainly	
-120	intensifier	5344	5348	very	
-110	intensifier	810971	810978	totally	
-1342	intensifier	462876	462880	very	
-1342	intensifier	454001	454005	very	
-1661	intensifier	165742	165746	very	
-1342	intensifier	60211	60215	very	
-113	intensifier	83792	83796	very	
-2701	intensifier	585314	585318	very	
-110	intensifier	232236	232240	very	
-120	intensifier	131991	131995	very	
-76	intensifier	500514	500518	very	
-43	intensifier	59100	59104	very	
-1342	intensifier	83879	83888	certainly	
-145	intensifier	195254	195263	Certainly	
-110	intensifier	361080	361084	very	
-98	intensifier	274865	274869	very	
-64317	intensifier	133051	133060	literally	
-110	intensifier	601941	601947	really	
-113	intensifier	289590	289594	very	
-98	intensifier	492209	492219	completely	
-110	intensifier	841047	841057	absolutely	
-2701	intensifier	1135476	1135482	really	
-98	intensifier	343242	343246	very	
-113	intensifier	2624	2630	really	
-113	intensifier	369619	369628	extremely	
-113	intensifier	97889	97893	very	
-2814	intensifier	31481	31485	very	
-76	intensifier	554186	554190	very	
-120	intensifier	166479	166483	very	
-113	intensifier	296618	296622	very	
-120	intensifier	15822	15826	very	
-98	intensifier	701280	701284	very	
-64317	intensifier	101002	101009	utterly	
-120	intensifier	37673	37682	certainly	
-76	intensifier	327321	327325	very	
-2852	intensifier	157729	157733	very	
-43	intensifier	59305	59309	very	
-98	intensifier	406825	406829	Very	
-98	intensifier	86298	86304	really	
-64317	intensifier	106367	106371	very	
-64317	intensifier	235907	235917	definitely	
-76	intensifier	68982	68986	very	
-1661	intensifier	159135	159139	very	
-1661	intensifier	85151	85155	very	
-64317	intensifier	162926	162933	totally	
-2814	intensifier	351668	351672	very	
-43	intensifier	20744	20748	very	
-1661	intensifier	76374	76380	really	
-43	intensifier	62443	62452	seriously	
-2852	intensifier	183851	183855	very	
-2814	intensifier	367790	367794	very	
-1661	intensifier	47229	47233	very	
-2852	intensifier	127094	127100	really	
-43	intensifier	82462	82466	very	
-2814	intensifier	67122	67126	very	
-2852	intensifier	158171	158175	very	
-1661	intensifier	254847	254851	very	
-2852	intensifier	209558	209564	really	
-2814	intensifier	166717	166721	very	
-2852	intensifier	123391	123395	very	
-1661	intensifier	31525	31529	very	
+64317	hedge	236716	236724	a little	0
+1661	hedge	186644	186652	probably	1
+1661	hedge	562149	562158	I believe	1
+43	hedge	80892	80898	mostly	1
+1661	hedge	168911	168917	rather	0h
+1661	hedge	526858	526863	quite	2
+1661	hedge	429684	429692	a little	0
+43	hedge	132047	132055	somewhat	1
+1661	hedge	555713	555721	a little	0
+43	hedge	80328	80334	almost	1
+43	hedge	134223	134229	almost	1
+1661	hedge	159220	159231	it might be	1
+1400	intensifier	785179	785183	very	1
+1400	intensifier	240334	240338	very	1
+1260	intensifier	15761	15765	very	1
+1260	intensifier	41600	41604	very	2
+158	intensifier	879881	879885	very	1
+1260	intensifier	710859	710869	completely	1
+76	intensifier	455818	455822	very	1
+2701	intensifier	311048	311055	utterly	1
+158	intensifier	116700	116710	absolutely	1
+158	intensifier	298556	298560	very	1
+145	intensifier	1646510	1646514	very	2
+2814	intensifier	167690	167694	very	1
+1400	intensifier	897195	897199	very	2
+158	intensifier	726361	726371	completely	2
+158	intensifier	679402	679412	completely	1
+120	intensifier	96992	96996	Very	1
+145	intensifier	432778	432787	extremely	1
+158	intensifier	444113	444117	very	1
+1342	intensifier	588698	588704	really	1
+145	intensifier	741830	741836	really	1
+1342	intensifier	60511	60521	absolutely	2
+145	intensifier	1469849	1469853	very	2
+2701	intensifier	1104039	1104043	very	2
+1400	intensifier	38616	38620	very	1
+1342	intensifier	408203	408207	very	2
+2701	intensifier	677569	677579	completely	1
+64317	intensifier	170455	170461	really	1
+64317	intensifier	243073	243083	completely	1
+2701	intensifier	73473	73477	very	0
+43	intensifier	106434	106441	utterly	1
+1400	intensifier	386968	386972	very	1
+1400	intensifier	297273	297277	very	2
+2814	intensifier	254191	254195	very	0
+110	intensifier	265978	265984	really	1
+1260	intensifier	388568	388572	very	1
+1260	intensifier	959495	959499	very	2
+76	intensifier	562848	562852	very	1
+145	intensifier	494000	494004	very	1
+1260	intensifier	242104	242113	certainly	1
+120	intensifier	5344	5348	very	1h
+110	intensifier	810971	810978	totally	1
+1342	intensifier	462876	462880	very	0
+1342	intensifier	454001	454005	very	1
+1661	intensifier	165742	165746	very	1
+1342	intensifier	60211	60215	very	1
+113	intensifier	83792	83796	very	2
+2701	intensifier	585314	585318	very	1
+110	intensifier	232236	232240	very	2
+120	intensifier	131991	131995	very	0
+76	intensifier	500514	500518	very	1
+43	intensifier	59100	59104	very	1
+1342	intensifier	83879	83888	certainly	1
+145	intensifier	195254	195263	Certainly	1
+110	intensifier	361080	361084	very	1
+98	intensifier	274865	274869	very	1
+64317	intensifier	133051	133060	literally	2
+110	intensifier	601941	601947	really	1
+113	intensifier	289590	289594	very	1
+98	intensifier	492209	492219	completely	1
+110	intensifier	841047	841057	absolutely	2
+2701	intensifier	1135476	1135482	really	1
+98	intensifier	343242	343246	very	2
+113	intensifier	2624	2630	really	1
+113	intensifier	369619	369628	extremely	2
+113	intensifier	97889	97893	very	2
+2814	intensifier	31481	31485	very	1
+76	intensifier	554186	554190	very	0
+120	intensifier	166479	166483	very	1
+113	intensifier	296618	296622	very	1
+120	intensifier	15822	15826	very	1
+98	intensifier	701280	701284	very	2
+64317	intensifier	101002	101009	utterly	2
+120	intensifier	37673	37682	certainly	1
+76	intensifier	327321	327325	very	1
+2852	intensifier	157729	157733	very	1
+43	intensifier	59305	59309	very	1
+98	intensifier	406825	406829	Very	1
+98	intensifier	86298	86304	really	1
+64317	intensifier	106367	106371	very	2
+64317	intensifier	235907	235917	definitely	0
+76	intensifier	68982	68986	very	0
+1661	intensifier	159135	159139	very	1
+1661	intensifier	85151	85155	very	1
+64317	intensifier	162926	162933	totally	2
+2814	intensifier	351668	351672	very	1
+43	intensifier	20744	20748	very	1
+1661	intensifier	76374	76380	really	1
+43	intensifier	62443	62452	seriously	2
+2852	intensifier	183851	183855	very	2
+2814	intensifier	367790	367794	very	1
+1661	intensifier	47229	47233	very	1
+2852	intensifier	127094	127100	really	1
+43	intensifier	82462	82466	very	0
+2814	intensifier	67122	67126	very	1
+2852	intensifier	158171	158175	very	1
+1661	intensifier	254847	254851	very	1
+2852	intensifier	209558	209564	really	1
+2814	intensifier	166717	166721	very	1
+2852	intensifier	123391	123395	very	0
+1661	intensifier	31525	31529	very	0h
 158	long-sentence	772452	772706	He was the son of Mr. Weston—he was continually here—I alway	
 145	long-sentence	1626426	1626687	It is one of those cases on which a man is condemned on the 	
 1342	long-sentence	270300	270686	That he was really fond of Jane, she doubted no more than sh	
