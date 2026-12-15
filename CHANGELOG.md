@@ -32,6 +32,8 @@ All notable changes to this project are documented here. The format follows [Kee
 - The report lists the best example of each kind first, from the passages with the most findings and from different parts of the manuscript.
 - `--explain` sends the surrounding passage and facts about the manuscript with each finding, and samples a long list evenly instead of stopping at the beginning.
 - Language server and VS Code diagnostics name the kind of finding and say why it matters.
+- `report` measures each file once and runs about three times faster, so it no longer writes `.bluepencil-cache/` or touches `.gitignore`. `--no-cache` is still accepted and does nothing. `repeats` runs about five times faster and `continuity` twice as fast on two dozen novels.
+- Rust: `analysis::style::diagnostic` names the rule family of a finding and `analysis::ranked` adds up and orders counts. `PhraseSet::find`, `NominalizationSet::find`, and `PhraseMatch` are gone; use `analysis::style::find`.
 
 ### Fixed
 
@@ -42,7 +44,8 @@ All notable changes to this project are documented here. The format follows [Kee
 - `tense` and `pov` ignore every quotation, not only the ones attributed as dialogue.
 - Scrivener imports keep curly quotes, dashes, and paragraph breaks. Before, `\'92` and the like were lost, and dialogue with them.
 - Narration is recognized as first person when a tenth of its classified sentences are, so first-person novels no longer report their third-person sentences as drift.
-- `report` no longer shows numbers cached by an earlier version.
+- `report` adds up a phrase repeated in several files instead of listing it once per file.
+- `stylometry` prints the same digits on every run.
 - Report excerpts keep the flagged words when a long sentence is shortened, and no longer cut words in half.
 - Sentence openings such as "The" and "When" no longer count as character names.
 - Subject–verb agreement makes far fewer wrong suggestions in literary prose.

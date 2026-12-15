@@ -309,11 +309,7 @@ impl Document {
         #[cfg(feature = "graph")]
         let retired_graph =
             if self.prose != parsed.prose || (self.format == Format::Fountain && self.dialogue != dialogue) {
-                self.names.clear();
-                self.part_speakers = Vec::new();
-                self.read_in_parts = false;
-                self.graph_error = None;
-                self.graph.take()
+                self.retire_graph()
             } else {
                 None
             };
@@ -423,11 +419,7 @@ impl Document {
         }
         #[cfg(feature = "graph")]
         {
-            change.retired_graph = self.graph.take();
-            self.graph_error = None;
-            self.part_speakers = Vec::new();
-            self.read_in_parts = false;
-            self.names.clear();
+            change.retired_graph = self.retire_graph();
         }
         change
     }
@@ -646,18 +638,17 @@ impl Document {
     }
 
     pub fn section_metrics(&self) -> Vec<(Option<usize>, ParagraphMetrics)> {
-        let mut out: Vec<(Option<usize>, ParagraphMetrics)> = Vec::new();
-        for p in &self.paragraphs {
-            let metrics = *self.paragraph_metrics(p);
-            if let Some((section, total)) = out.last_mut()
-                && *section == p.section
-            {
-                *total = total.merge(metrics);
-            } else {
-                out.push((p.section, metrics));
-            }
-        }
-        out
+        self.sections()
+            .map(|(section, paragraphs)| {
+                let metrics = paragraphs.iter().map(|p| *self.paragraph_metrics(p));
+                (section, metrics.fold(ParagraphMetrics::default(), ParagraphMetrics::merge))
+            })
+            .collect()
+    }
+
+    /// Runs of paragraphs under one heading, with the heading's index.
+    pub(crate) fn sections(&self) -> impl Iterator<Item = (Option<usize>, &[Paragraph])> {
+        self.paragraphs.chunk_by(|a, b| a.section == b.section).map(|run| (run[0].section, run))
     }
 
     pub fn clear_caches(&mut self) {
@@ -711,6 +702,16 @@ impl Document {
             + self.vocabulary.capacity()
                 * (std::mem::size_of::<Arc<String>>() + std::mem::size_of::<VocabularyEntry>() + 1)
             + self.vocabulary_bytes
+    }
+
+    /// Forgets everything read from prose that has since changed.
+    #[cfg(feature = "graph")]
+    fn retire_graph(&mut self) -> Option<Arc<narrative_graph::DocumentAnalysis>> {
+        self.names.clear();
+        self.part_speakers = Vec::new();
+        self.read_in_parts = false;
+        self.graph_error = None;
+        self.graph.take()
     }
 
     /// Name mentions can span articles ("The Times") and capitalized sentence openers ("Know Tom?").

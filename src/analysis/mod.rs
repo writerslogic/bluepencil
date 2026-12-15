@@ -31,11 +31,11 @@ pub mod tense;
 pub mod tics;
 pub mod valence;
 
+use std::collections::HashMap;
+
 use schemars::JsonSchema;
 use serde::Serialize;
 
-use crate::document::Document;
-use crate::lexicon::PhraseSet;
 use crate::span::Span;
 
 /// A located observation a writer may want to act on.
@@ -46,17 +46,18 @@ pub struct Finding {
     pub span: Span,
 }
 
-pub(crate) fn phrase_findings(doc: &Document, set: &PhraseSet, rule: &'static str) -> Vec<Finding> {
-    set.find(doc).into_iter().map(|m| Finding { rule, message: m.phrase, span: m.span }).collect()
+/// Adds up the counts of equal entries, most frequent first and then by name.
+pub fn ranked<'a>(entries: impl IntoIterator<Item = (&'a str, usize)>) -> Vec<(String, usize)> {
+    let mut counts = HashMap::<&str, usize>::new();
+    for (entry, count) in entries {
+        *counts.entry(entry).or_default() += count;
+    }
+    let mut ranked: Vec<_> = counts.into_iter().collect();
+    ranked.sort_unstable_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(b.0)));
+    ranked.into_iter().map(|(entry, count)| (entry.to_owned(), count)).collect()
 }
 
 /// Groups findings by message, most frequent first.
 pub fn tally(findings: &[Finding]) -> Vec<(String, usize)> {
-    let mut map = std::collections::HashMap::<&str, usize>::new();
-    for f in findings {
-        *map.entry(f.message.as_str()).or_default() += 1;
-    }
-    let mut out: Vec<(String, usize)> = map.into_iter().map(|(k, v)| (k.to_string(), v)).collect();
-    out.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
-    out
+    ranked(findings.iter().map(|finding| (finding.message.as_str(), 1)))
 }

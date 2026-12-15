@@ -456,7 +456,7 @@ pub struct ReportArgs {
     /// Number of points to sample between --trend-since and HEAD
     #[arg(long, default_value_t = 8)]
     pub trend_points: usize,
-    /// Skip reading and writing the per-file analysis cache
-    #[arg(long)]
+    /// Accepted for older scripts; reports are no longer cached
+    #[arg(long, hide = true)]
     pub no_cache: bool,
 }

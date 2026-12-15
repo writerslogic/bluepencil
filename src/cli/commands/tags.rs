@@ -1,5 +1,8 @@
 use anyhow::Result;
-use bluepencil::analysis::dialogue_tags::{TagKind, attributions, unquoted_thoughts};
+use bluepencil::analysis::{
+    self,
+    dialogue_tags::{TagKind, attributions, unquoted_thoughts},
+};
 use schemars::JsonSchema;
 use serde::Serialize;
 
@@ -92,15 +95,8 @@ pub fn run(ctx: &Context, args: &ListArgs) -> Result<()> {
     }
 
     if args.summary {
-        let tally: Vec<(String, usize)> = {
-            let mut m = std::collections::HashMap::<String, usize>::new();
-            for r in &rows {
-                *m.entry(format!("{} ({})", r.verb, r.kind)).or_default() += 1;
-            }
-            let mut v: Vec<_> = m.into_iter().collect();
-            v.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
-            v
-        };
+        let labels: Vec<String> = rows.iter().map(|r| format!("{} ({})", r.verb, r.kind)).collect();
+        let tally = analysis::ranked(labels.iter().map(|label| (label.as_str(), 1)));
         ranked(&tally, "tag", ctx.limit, None);
     } else {
         let mut t = Table::new(&[("location", Align::Left), ("kind", Align::Left), ("verb", Align::Left)]);

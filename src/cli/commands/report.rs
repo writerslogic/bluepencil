@@ -2,17 +2,13 @@ use anyhow::{Context as _, Result, bail};
 use bluepencil::analysis::counts::Counts;
 use bluepencil::analysis::dialogue::{self, DialogueRatio};
 use bluepencil::analysis::diversity::{Diversity, diversity};
-use bluepencil::analysis::{
-    adverbs, cliches, echoes, filter_words, frequency, hedges, nominalization, overuse, passive, readability,
-    repetition, rhythm, starters, tics,
-};
+use bluepencil::analysis::{echoes, frequency, overuse, ranked, readability, repetition, rhythm, starters, style};
 use bluepencil::stats::readability::Readability;
 use bluepencil::stats::{Summary, per_thousand};
-use bluepencil::{Document, Finding, Lexicons};
+use bluepencil::{Diagnostic, Document, Finding, Lexicons};
 use schemars::JsonSchema;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 
-use crate::cache::Cache;
 use crate::cli::ReportArgs;
 use crate::context::{Context, parallel};
 use crate::output::human::{minutes, thousands};
@@ -36,7 +32,7 @@ pub struct RevisionItem {
     pub excerpt: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Serialize, JsonSchema)]
 pub struct Metrics {
     pub name: String,
     pub counts: Counts,
@@ -67,100 +63,112 @@ impl Metrics {
     }
 }
 
-pub fn measure(ctx: &Context, docs: &[Document], name: &str) -> Metrics {
-    let lex: &Lexicons = &ctx.lexicons;
-    let cfg = &ctx.config;
-    let ignore = ctx.echo_ignore();
-    let mut m = Metrics {
-        name: name.to_string(),
-        counts: Counts::default(),
-        readability: Readability::default(),
-        diversity: diversity(&[], 50),
-        dialogue: DialogueRatio::default(),
-        sentence_lengths: Summary::default(),
-        echoes: 0,
-        adverbs: 0,
-        filter: 0,
-        hedges: 0,
-        cliches: 0,
-        tics: 0,
-        passive: 0,
-        nominal: 0,
-        overused: overuse::overused(docs, lex, 3.0, 3).len(),
-        repeated_starter_runs: 0,
-        monotonous_runs: 0,
-        long_sentences: 0,
-        top_words: frequency::top(docs, lex, false, 3, 15),
-        top_repeats: Vec::new(),
-        top_starters: Vec::new(),
-    };
-    let mut words: Vec<&str> = Vec::new();
-    let mut lengths = Vec::new();
-    let mut openers = std::collections::HashMap::<String, usize>::new();
-    for d in docs {
-        m.counts = m.counts.merge(Counts::of(d));
-        m.dialogue = m.dialogue.merge(dialogue::ratio(d));
-        words.extend(d.words().map(|w| w.lower.as_str()));
-        lengths.extend(d.sentences().map(|s| s.words.len()));
-        let dismissed = ctx.dismissals.within(d);
-        m.echoes += echoes::echoes(d, lex, cfg.echoes.window, cfg.echoes.min_length, &ignore, cfg.echoes.include_names)
-            .iter()
-            .filter(|echo| !dismissed.covers("echo", echo.second))
-            .count();
-        let style = bluepencil::analysis::style::counts(&dismissed.kept(bluepencil::analysis::style::find(
-            d,
-            lex,
-            &bluepencil::analysis::style::LOCAL_DIAGNOSTICS,
-        )));
-        m.adverbs += style[0];
-        m.filter += style[1];
-        m.hedges += style[2];
-        m.cliches += style[3];
-        m.tics += style[4];
-        m.passive += style[5];
-        m.nominal += style[6];
-        let st = starters::starters(d, cfg.starters.run);
-        m.repeated_starter_runs += dismissed.kept(st.findings).len();
-        for (w, n) in st.sentence {
-            *openers.entry(w).or_default() += n;
-        }
-        let rh = rhythm::rhythm(d, cfg.rhythm.run, cfg.rhythm.tolerance, cfg.rhythm.long);
-        let rhythm = dismissed.kept(rh.findings);
-        m.monotonous_runs += rhythm.iter().filter(|f| f.rule == "monotony").count();
-        m.long_sentences += rhythm.iter().filter(|f| f.rule == "long-sentence").count();
-        m.top_repeats.extend(
-            dismissed
-                .repeats(
-                    repetition::repeats(d, lex, cfg.repeats.min, cfg.repeats.max, cfg.repeats.count),
-                    cfg.repeats.count,
-                )
-                .into_iter()
-                .map(|r| (r.phrase, r.count)),
-        );
-    }
-    m.readability = combined_readability(docs);
-    m.diversity = diversity(&words, 50);
-    m.sentence_lengths = Summary::of(&lengths);
-    m.top_repeats.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
-    m.top_repeats.truncate(10);
-    let mut openers: Vec<_> = openers.into_iter().collect();
-    openers.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
-    openers.truncate(8);
-    m.top_starters = openers;
-    m
+/// What the rules find in one document, outside its dismissed passages.
+struct Reading<'a> {
+    doc: &'a Document,
+    /// Located findings with how much each deserves attention.
+    findings: Vec<(u8, Finding)>,
+    style: [usize; 7],
+    openers: Vec<(String, usize)>,
+    repeats: Vec<(String, usize)>,
 }
 
-fn measure_cached(ctx: &Context, cache: Option<&Cache>, doc: &Document, name: &str) -> Metrics {
-    // The cache key excludes `name`.
-    if let Some(mut m) = cache.and_then(|cache| cache.get(doc, true)) {
-        m.name = name.to_string();
-        return m;
+impl<'a> Reading<'a> {
+    fn new(ctx: &Context, doc: &'a Document) -> Self {
+        let lex: &Lexicons = &ctx.lexicons;
+        let cfg = &ctx.config;
+        let dismissed = ctx.dismissals.within(doc);
+        let echo = &cfg.echoes;
+        let echoes = echoes::echoes(doc, lex, echo.window, echo.min_length, &ctx.echo_ignore(), echo.include_names);
+        let mut findings: Vec<_> = echoes
+            .into_iter()
+            .map(|echo| {
+                let finding = Finding {
+                    rule: "echo",
+                    message: format!("\"{}\" repeats {}", echo.word, words_later(echo.distance)),
+                    span: echo.second,
+                };
+                (100u8.saturating_sub(echo.distance.min(50) as u8), finding)
+            })
+            .filter(|(_, finding)| !dismissed.covers(finding.rule, finding.span))
+            .collect();
+        let starters = starters::starters(doc, cfg.starters.run);
+        findings.extend(dismissed.kept(starters.findings).into_iter().map(|finding| (85, finding)));
+        let rhythm = rhythm::rhythm(doc, cfg.rhythm.run, cfg.rhythm.tolerance, cfg.rhythm.long);
+        findings.extend(dismissed.kept(rhythm.findings).into_iter().map(|finding| (80, finding)));
+        let local = dismissed.kept(style::find(doc, lex, &style::LOCAL_DIAGNOSTICS));
+        let style = style::counts(&local);
+        findings.extend(local.into_iter().map(|finding| (style_priority(finding.rule), finding)));
+        let repeat = &cfg.repeats;
+        let repeats = repetition::repeats(doc, lex, repeat.min, repeat.max, repeat.count);
+        let repeats = dismissed.repeats(repeats, repeat.count);
+        Self {
+            doc,
+            findings,
+            style,
+            openers: starters.sentence,
+            repeats: repeats.into_iter().map(|r| (r.phrase, r.count)).collect(),
+        }
     }
-    let m = measure(ctx, std::slice::from_ref(doc), name);
-    if let Some(cache) = cache {
-        cache.put(doc, &m);
+
+    fn count(&self, rule: &str) -> usize {
+        self.findings.iter().filter(|(_, finding)| finding.rule == rule).count()
     }
-    m
+}
+
+fn style_priority(rule: &str) -> u8 {
+    match style::diagnostic(rule) {
+        Some(Diagnostic::Cliches) => 90,
+        Some(Diagnostic::Tics) => 75,
+        Some(Diagnostic::Passive) => 70,
+        Some(Diagnostic::Nominalizations) => 65,
+        Some(Diagnostic::Filter) => 60,
+        Some(Diagnostic::Hedges) => 55,
+        _ => 40,
+    }
+}
+
+pub fn measure(ctx: &Context, docs: &[Document], name: &str) -> Metrics {
+    let readings: Vec<_> = docs.iter().map(|doc| Reading::new(ctx, doc)).collect();
+    summarize(ctx, docs, &readings, name)
+}
+
+/// The metrics of `docs` taken together. `readings` are theirs, in the same order.
+fn summarize(ctx: &Context, docs: &[Document], readings: &[Reading], name: &str) -> Metrics {
+    let lex: &Lexicons = &ctx.lexicons;
+    let count = |rule: &str| readings.iter().map(|reading| reading.count(rule)).sum::<usize>();
+    let style = |slot: usize| readings.iter().map(|reading| reading.style[slot]).sum::<usize>();
+    let words: Vec<&str> = docs.iter().flat_map(Document::words).map(|w| w.lower.as_str()).collect();
+    let lengths: Vec<usize> = docs.iter().flat_map(Document::sentences).map(|s| s.words.len()).collect();
+    Metrics {
+        name: name.to_string(),
+        counts: docs.iter().map(Counts::of).fold(Counts::default(), Counts::merge),
+        readability: combined_readability(docs),
+        diversity: diversity(&words, 50),
+        dialogue: docs.iter().map(dialogue::ratio).fold(DialogueRatio::default(), DialogueRatio::merge),
+        sentence_lengths: Summary::of(&lengths),
+        echoes: count("echo"),
+        adverbs: style(0),
+        filter: style(1),
+        hedges: style(2),
+        cliches: style(3),
+        tics: style(4),
+        passive: style(5),
+        nominal: style(6),
+        overused: overuse::overused(docs, lex, 3.0, 3).len(),
+        repeated_starter_runs: count("repeated-starter"),
+        monotonous_runs: count("monotony"),
+        long_sentences: count("long-sentence"),
+        top_words: frequency::top(docs, lex, false, 3, 15),
+        top_repeats: most_frequent(readings.iter().flat_map(|reading| &reading.repeats), 10),
+        top_starters: most_frequent(readings.iter().flat_map(|reading| &reading.openers), 8),
+    }
+}
+
+fn most_frequent<'a>(entries: impl Iterator<Item = &'a (String, usize)>, limit: usize) -> Vec<(String, usize)> {
+    let mut entries = ranked(entries.map(|(entry, count)| (entry.as_str(), *count)));
+    entries.truncate(limit);
+    entries
 }
 
 /// Word-weighted average of each document's scores.
@@ -217,10 +225,9 @@ struct Candidate<'a> {
 
 /// The places most worth a writer's attention: the best example of each kind first, taken from
 /// the passages with the most findings and from different parts of the manuscript.
-fn revisions(ctx: &Context, docs: &[Document]) -> Vec<RevisionItem> {
+fn revisions(ctx: &Context, readings: Vec<Reading>) -> Vec<RevisionItem> {
     let mut candidates = Vec::new();
-    for doc in docs {
-        let findings = prioritized(ctx, doc);
+    for Reading { doc, findings, .. } in readings {
         let mut starts: Vec<usize> = findings.iter().map(|(_, f)| f.span.start).collect();
         starts.sort_unstable();
         candidates.extend(findings.into_iter().map(|(priority, finding)| {
@@ -256,58 +263,25 @@ fn revisions(ctx: &Context, docs: &[Document]) -> Vec<RevisionItem> {
     chosen.into_iter().take(ctx.limit.min(50)).map(|(_, c)| revision_item(c.doc, &c.finding)).collect()
 }
 
-fn prioritized(ctx: &Context, doc: &Document) -> Vec<(u8, Finding)> {
-    let lex = &ctx.lexicons;
-    let cfg = &ctx.config;
-    let mut out = Vec::new();
-    let ignore = ctx.echo_ignore();
-    for echo in echoes::echoes(doc, lex, cfg.echoes.window, cfg.echoes.min_length, &ignore, cfg.echoes.include_names) {
-        let finding = Finding {
-            rule: "echo",
-            message: format!("\"{}\" repeats {}", echo.word, words_later(echo.distance)),
-            span: echo.second,
-        };
-        out.push((100u8.saturating_sub(echo.distance.min(50) as u8), finding));
-    }
-    for (priority, findings) in [
-        (90, cliches::find(doc, lex)),
-        (85, starters::starters(doc, cfg.starters.run).findings),
-        (80, rhythm::rhythm(doc, cfg.rhythm.run, cfg.rhythm.tolerance, cfg.rhythm.long).findings),
-        (75, tics::find(doc, lex)),
-        (70, passive::find(doc, lex)),
-        (65, nominalization::find(doc, lex)),
-        (60, filter_words::find(doc, lex)),
-        (55, hedges::find(doc, lex)),
-        (40, adverbs::find(doc, lex)),
-    ] {
-        out.extend(findings.into_iter().map(|finding| (priority, finding)));
-    }
-    let dismissed = ctx.dismissals.within(doc);
-    out.retain(|(_, finding)| !dismissed.covers(finding.rule, finding.span));
-    out
-}
-
 pub fn run(ctx: &Context, args: &ReportArgs) -> Result<()> {
     if args.trend_since.is_some() && args.html.is_none() {
         bail!("--trend-since needs --html to write the chart to");
     }
 
     let docs = ctx.documents(&args.input)?;
-    let cache = (!args.no_cache).then(|| ctx.cache());
-    // Cross-document rules need every document's words, so `total` is cached only for a single document.
-    let (total, files, revisions) = std::thread::scope(|scope| {
-        let total = scope.spawn(|| match docs.as_slice() {
-            [doc] => measure_cached(ctx, cache.as_ref(), doc, "all files"),
-            docs => measure(ctx, docs, "all files"),
-        });
-        let revisions = scope.spawn(|| revisions(ctx, &docs));
-        let files: Vec<Metrics> = if docs.len() > 1 {
-            parallel(docs.iter().collect(), |d| measure_cached(ctx, cache.as_ref(), d, &d.name))
+    let readings = parallel(docs.iter().collect(), |doc| Reading::new(ctx, doc));
+    let (total, files) = std::thread::scope(|scope| {
+        let total = scope.spawn(|| summarize(ctx, &docs, &readings, "all files"));
+        let files = if docs.len() > 1 {
+            parallel(docs.iter().zip(&readings).collect(), |(doc, reading)| {
+                summarize(ctx, std::slice::from_ref(doc), std::slice::from_ref(reading), &doc.name)
+            })
         } else {
             Vec::new()
         };
-        (total.join().unwrap(), files, revisions.join().unwrap())
+        (total.join().expect("summarizing does not panic"), files)
     });
+    let revisions = revisions(ctx, readings);
 
     if let Some(path) = &args.html {
         let trend = match &args.trend_since {

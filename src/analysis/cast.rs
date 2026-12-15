@@ -4,6 +4,7 @@ use schemars::JsonSchema;
 use serde::Serialize;
 
 use super::echoes::proper_nouns;
+use super::ranked;
 use crate::document::Document;
 use crate::lexicon::Lexicons;
 
@@ -36,29 +37,17 @@ pub fn mentions_by_section(doc: &Document, ignore: &std::collections::HashSet<St
         .map(|w| base(&w.lower))
         .collect();
     let numeral = |name: &str| roman_numeral(name) && !written.contains(name);
-    let mut out: Vec<(Option<usize>, HashMap<String, usize>)> = Vec::new();
-    for p in &doc.paragraphs {
-        let counts = match out.last_mut() {
-            Some((sec, m)) if *sec == p.section => m,
-            _ => {
-                out.push((p.section, HashMap::new()));
-                &mut out.last_mut().unwrap().1
-            }
-        };
-        for w in p.sentences.iter().flat_map(|s| &s.words) {
-            let name = base(&w.lower);
-            if (names.contains(name) || names.contains(w.lower.as_str())) && !numeral(name) && !ignore.contains(name) {
-                *counts.entry(name.to_owned()).or_default() += 1;
-            }
-        }
-    }
-    out.into_iter()
-        .filter(|(_, counts)| !counts.is_empty())
-        .map(|(sec, counts)| {
-            let mut variants: Vec<NameVariant> =
-                counts.into_iter().map(|(spelling, count)| NameVariant { spelling, count }).collect();
-            variants.sort_by(|a, b| b.count.cmp(&a.count).then_with(|| a.spelling.cmp(&b.spelling)));
-            SectionMentions { section: doc.section_title(sec).to_string(), names: variants }
+    doc.sections()
+        .filter_map(|(section, paragraphs)| {
+            let words = paragraphs.iter().flat_map(|p| &p.sentences).flat_map(|s| &s.words);
+            let mentions = words.map(|w| w.lower.as_str()).filter_map(|word| {
+                let name = base(word);
+                let named = names.contains(name) || names.contains(word);
+                (named && !numeral(name) && !ignore.contains(name)).then_some((name, 1))
+            });
+            let names: Vec<_> =
+                ranked(mentions).into_iter().map(|(spelling, count)| NameVariant { spelling, count }).collect();
+            (!names.is_empty()).then(|| SectionMentions { section: doc.section_title(section).to_string(), names })
         })
         .collect()
 }
@@ -96,20 +85,17 @@ pub fn name_variants(
 
     let known = |name: &str| lex.english_frequency.per_million(name).is_some();
     let drifted = |a: &str, b: &str, threshold: usize| {
-        edit_distance(a, b) <= threshold && !inflected(a, b) && (!known(a) || !known(b) || sound(a) == sound(b))
+        within_edits(a, b, threshold) && !inflected(a, b) && (!known(a) || !known(b) || sound(a) == sound(b))
     };
     let mut clusters: Vec<Vec<String>> = Vec::new();
     for name in names {
-        if name.chars().count() <= 3 {
-            clusters.push(vec![name]);
+        let length = name.chars().count();
+        if length <= 3 {
             continue;
         }
-        let threshold = if name.chars().count() > 7 { 2 } else { 1 };
+        let threshold = if length > 7 { 2 } else { 1 };
         // `all`, not `any`: matching one close member would chain "lana"/"lano"/"lena" into one cluster.
-        match clusters
-            .iter_mut()
-            .find(|c| c.iter().all(|existing| existing.chars().count() > 3 && drifted(existing, &name, threshold)))
-        {
+        match clusters.iter_mut().find(|c| c.iter().all(|existing| drifted(existing, &name, threshold))) {
             Some(cluster) => cluster.push(name),
             None => clusters.push(vec![name]),
         }
@@ -189,19 +175,24 @@ fn sound(name: &str) -> String {
     out
 }
 
-fn edit_distance(a: &str, b: &str) -> usize {
-    let a: Vec<char> = a.chars().collect();
-    let b: Vec<char> = b.chars().collect();
-    let mut prev: Vec<usize> = (0..=b.len()).collect();
-    let mut curr = vec![0; b.len() + 1];
-    for i in 1..=a.len() {
-        curr[0] = i;
-        for j in 1..=b.len() {
-            curr[j] = if a[i - 1] == b[j - 1] { prev[j - 1] } else { 1 + prev[j - 1].min(prev[j]).min(curr[j - 1]) };
-        }
-        std::mem::swap(&mut prev, &mut curr);
+/// Whether at most `limit` letters must change, appear, or go to turn one name into the other.
+fn within_edits(a: &str, b: &str, limit: usize) -> bool {
+    let shared: usize = a.chars().zip(b.chars()).take_while(|(x, y)| x == y).map(|(c, _)| c.len_utf8()).sum();
+    let (a, b) = (&a[shared..], &b[shared..]);
+    let ending: usize =
+        a.chars().rev().zip(b.chars().rev()).take_while(|(x, y)| x == y).map(|(c, _)| c.len_utf8()).sum();
+    let (a, b) = (&a[..a.len() - ending], &b[..b.len() - ending]);
+    let (left, right) = (a.chars().count(), b.chars().count());
+    if left.abs_diff(right) > limit {
+        return false;
     }
-    prev[b.len()]
+    if limit == 0 || left == 0 || right == 0 {
+        return left.max(right) <= limit;
+    }
+    // What is left differs at its first letter: change it, drop it, or add one.
+    let tail = |text: &'_ str| text.chars().next().map_or(0, char::len_utf8);
+    let (next_a, next_b) = (&a[tail(a)..], &b[tail(b)..]);
+    within_edits(next_a, next_b, limit - 1) || within_edits(next_a, b, limit - 1) || within_edits(a, next_b, limit - 1)
 }
 
 #[cfg(all(test, feature = "graph"))]
@@ -276,6 +267,28 @@ mod tests {
     fn does_not_flag_unrelated_names() {
         let docs = [doc("I met Elaine and Marcus. I saw Elaine leave. I saw Marcus stay.")];
         assert!(names(&docs).is_empty());
+    }
+
+    #[test]
+    fn edits_are_counted_up_to_the_limit() {
+        for (a, b, distance) in [
+            ("sara", "sarah", 1),
+            ("lana", "lena", 1),
+            ("lanyon", "lanyan", 1),
+            ("zoë", "zoe", 1),
+            ("catherine", "katherine", 1),
+            ("jekyll", "jeckyl", 2),
+            ("marta", "marat", 2),
+            ("marcus", "elaine", 6),
+            ("aaa", "aaaa", 1),
+            ("", "ab", 2),
+            ("same", "same", 0),
+        ] {
+            for limit in 0..4 {
+                assert_eq!(within_edits(a, b, limit), distance <= limit, "{a} {b} {limit}");
+                assert_eq!(within_edits(b, a, limit), distance <= limit, "{b} {a} {limit}");
+            }
+        }
     }
 
     #[test]

@@ -2,7 +2,7 @@ use schemars::JsonSchema;
 use serde::Serialize;
 
 use crate::document::Document;
-use crate::stats::readability::Readability;
+use crate::stats::readability::{Readability, ReadabilityTotals};
 
 #[derive(Debug, Clone, Serialize, JsonSchema)]
 pub struct SectionReadability {
@@ -15,16 +15,14 @@ pub fn document(doc: &Document) -> Readability {
 }
 
 pub fn sections(doc: &Document) -> Vec<SectionReadability> {
-    let mut groups: Vec<(Option<usize>, crate::stats::readability::ReadabilityTotals)> = Vec::new();
-    for p in &doc.paragraphs {
-        match groups.last_mut() {
-            Some((sec, totals)) if *sec == p.section => *totals = totals.merge(doc.paragraph_readability(p)),
-            _ => groups.push((p.section, doc.paragraph_readability(p))),
-        }
-    }
-    groups
-        .into_iter()
-        .map(|(sec, list)| SectionReadability { title: doc.section_title(sec).to_string(), scores: list.score() })
+    doc.sections()
+        .map(|(section, paragraphs)| {
+            let totals = paragraphs.iter().map(|p| doc.paragraph_readability(p));
+            SectionReadability {
+                title: doc.section_title(section).to_string(),
+                scores: totals.fold(ReadabilityTotals::default(), ReadabilityTotals::merge).score(),
+            }
+        })
         .collect()
 }
 

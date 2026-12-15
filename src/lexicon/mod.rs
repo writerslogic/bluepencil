@@ -5,7 +5,7 @@ pub mod user;
 
 use std::collections::{HashMap, HashSet};
 
-use crate::document::{Document, Sentence};
+use crate::document::Sentence;
 use crate::span::Span;
 use crate::text::normalize::fold;
 pub use frequency::EnglishFrequency;
@@ -59,13 +59,6 @@ struct Entry {
     pattern: Pattern,
     /// Which list the entry came from, for sets that combine several.
     group: u8,
-}
-
-#[derive(Debug, Clone)]
-pub struct PhraseMatch {
-    /// The matched words, case-folded.
-    pub phrase: String,
-    pub span: Span,
 }
 
 /// A match inside one sentence.
@@ -199,23 +192,6 @@ impl PhraseSet {
 
     pub fn is_empty(&self) -> bool {
         self.entries.is_empty()
-    }
-
-    pub fn find(&self, doc: &Document) -> Vec<PhraseMatch> {
-        let mut out = Vec::new();
-        for sentence in doc.sentences() {
-            let mut i = 0;
-            while i < sentence.words.len() {
-                i = match self.match_at(&doc.prose, sentence, i) {
-                    Some(hit) => {
-                        out.push(PhraseMatch { phrase: hit.text, span: hit.span });
-                        hit.next
-                    }
-                    None => i + 1,
-                };
-            }
-        }
-        out
     }
 }
 
@@ -527,10 +503,6 @@ impl NominalizationSet {
             set.suggestions.insert(pattern::normalize(phrase), verb.trim().to_string());
         }
         Ok(set)
-    }
-
-    pub fn find(&self, doc: &Document) -> Vec<PhraseMatch> {
-        self.phrases.find(doc)
     }
 
     /// The suggested verb for a listed phrase (already folded).

@@ -61,7 +61,7 @@ def run(binary, command, path):
     # Measure the defaults with this binary: no bluepencil.toml, and nothing cached by another build.
     empty = path.parent / "defaults.toml"
     empty.touch()
-    options = ["--json", "--config", empty.name] + (["--no-cache"] if command == "report" else [])
+    options = ["--json", "--config", empty.name]
     result = subprocess.run(
         [binary, command, path.name, *options], cwd=path.parent, capture_output=True, text=True, check=True
     )

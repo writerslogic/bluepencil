@@ -116,20 +116,25 @@ pub(crate) fn find_words(
     out
 }
 
+/// The sentence-local diagnostic a rule name belongs to.
+pub fn diagnostic(rule: &str) -> Option<Diagnostic> {
+    Some(match rule {
+        "adverb" => Diagnostic::Adverbs,
+        "filter" => Diagnostic::Filter,
+        rule if super::hedges::is_hedge(rule) => Diagnostic::Hedges,
+        rule if is_cliche(rule) => Diagnostic::Cliches,
+        "tic" => Diagnostic::Tics,
+        "passive" => Diagnostic::Passive,
+        "nominal" => Diagnostic::Nominalizations,
+        _ => return None,
+    })
+}
+
+/// Findings per diagnostic, in the order of [`LOCAL_DIAGNOSTICS`].
 pub fn counts(findings: &[Finding]) -> [usize; 7] {
     let mut counts = [0; 7];
-    for finding in findings {
-        let index = match finding.rule {
-            "adverb" => 0,
-            "filter" => 1,
-            rule if super::hedges::is_hedge(rule) => 2,
-            rule if is_cliche(rule) => 3,
-            "tic" => 4,
-            "passive" => 5,
-            "nominal" => 6,
-            _ => continue,
-        };
-        counts[index] += 1;
+    for found in findings.iter().filter_map(|finding| diagnostic(finding.rule)) {
+        counts[LOCAL_DIAGNOSTICS.iter().position(|d| *d == found).expect("a local diagnostic")] += 1;
     }
     counts
 }

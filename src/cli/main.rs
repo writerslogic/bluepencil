@@ -1,4 +1,3 @@
-mod cache;
 mod cli;
 pub mod commands;
 mod config;

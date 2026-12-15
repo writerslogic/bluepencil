@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::document::{Document, Sentence};
 use crate::span::Span;
+use crate::stats::mattr::Window;
 use crate::stats::readability::{Readability, ReadabilityTotals};
 
 /// Words in each moving window of the lexical diversity measure (MATTR).
@@ -266,24 +267,13 @@ fn sentence_totals(doc: &Document, s: &Sentence, lex: &crate::Lexicons) -> Profi
 /// Style values of each sentence, paragraph, section, or the whole document, in order.
 pub fn profile(doc: &Document, grain: Grain, lex: &crate::Lexicons) -> Vec<ProfilePoint> {
     let mut points: Vec<ProfilePoint> = Vec::new();
-    let mut window: std::collections::VecDeque<&str> = std::collections::VecDeque::new();
-    let mut counts: HashMap<&str, usize> = HashMap::new();
+    let mut window = Window::new(DIVERSITY_WINDOW);
     for (index, p) in doc.paragraphs.iter().enumerate() {
         for (number, s) in p.sentences.iter().enumerate() {
             let mut totals = sentence_totals(doc, s, lex);
             for word in &s.words {
-                window.push_back(&word.lower);
-                *counts.entry(&word.lower).or_default() += 1;
-                if window.len() > DIVERSITY_WINDOW {
-                    let gone = window.pop_front().expect("window is full");
-                    let left = counts.get_mut(gone).expect("counted on entry");
-                    *left -= 1;
-                    if *left == 0 {
-                        counts.remove(gone);
-                    }
-                }
-                if window.len() == DIVERSITY_WINDOW {
-                    totals.diversity_sum += counts.len() as f64 / DIVERSITY_WINDOW as f64;
+                if let Some(different) = window.push(&word.lower) {
+                    totals.diversity_sum += different as f64 / DIVERSITY_WINDOW as f64;
                     totals.diversity_windows += 1;
                 }
             }

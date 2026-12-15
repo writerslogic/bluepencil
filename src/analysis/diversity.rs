@@ -17,11 +17,5 @@ pub struct Diversity {
 pub fn diversity(words: &[&str], window: usize) -> Diversity {
     let unique = words.iter().collect::<HashSet<_>>().len();
     let ttr = if words.is_empty() { 0.0 } else { unique as f64 / words.len() as f64 };
-    Diversity {
-        words: words.len(),
-        unique,
-        ttr,
-        mattr: if window == 0 || words.len() <= window { ttr } else { mattr(words, window) },
-        window,
-    }
+    Diversity { words: words.len(), unique, ttr, mattr: mattr(words, window), window }
 }
