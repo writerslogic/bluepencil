@@ -29,7 +29,7 @@ fn slug(title: &str) -> String {
 }
 
 pub fn run(ctx: &Context, args: &SplitArgs) -> Result<()> {
-    let docs = ctx.documents(&Input { files: vec![args.path.clone()] })?;
+    let docs = ctx.mechanical_documents(&Input { files: vec![args.path.clone()] })?;
     let [doc] = docs.as_slice() else {
         bail!("split takes exactly one file, matched {}", docs.len());
     };

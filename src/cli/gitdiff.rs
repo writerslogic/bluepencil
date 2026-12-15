@@ -174,7 +174,7 @@ pub fn document_at(rev: &str, later_rev: &str, current_path: &str) -> Result<Opt
 
 fn count_words(git_path: &str, text: String) -> usize {
     let format = Format::from_path(Path::new(git_path));
-    Document::parse(git_path.to_string(), text, format).word_count()
+    Document::mechanical(git_path.to_string(), text, format).word_count()
 }
 
 /// Parses `@@ -a,b +c,d @@ ...` for the `+c,d` side. `d` defaults to 1 when omitted

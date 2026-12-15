@@ -44,7 +44,7 @@ pub fn run(ctx: &Context, args: &ProgressArgs) -> Result<()> {
     let since = resolve_ref(&args.since)?;
     let until = args.until.as_deref().map(resolve_ref).transpose()?;
 
-    let deltas = match ctx.documents(&args.input) {
+    let deltas = match ctx.mechanical_documents(&args.input) {
         Ok(docs) => docs
             .iter()
             .map(|doc| {

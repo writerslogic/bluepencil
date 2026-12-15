@@ -6,7 +6,7 @@ use crate::context::Context;
 use crate::output::{human, json, locate};
 
 pub fn run(ctx: &Context, input: &Input) -> Result<()> {
-    let docs = ctx.documents(input)?;
+    let docs = ctx.mechanical_documents(input)?;
     let found = hapax(&docs);
     if ctx.json {
         let out: Vec<_> = found.iter().map(|(d, f)| locate(&docs[*d], f)).collect();

@@ -7,7 +7,7 @@ use crate::output::chart::bar;
 use crate::output::json;
 
 pub fn run(ctx: &Context, args: &HistogramArgs) -> Result<()> {
-    let docs = ctx.documents(&args.input)?;
+    let docs = ctx.mechanical_documents(&args.input)?;
     let values: Vec<usize> = docs
         .iter()
         .flat_map(|d| match args.of {

@@ -23,7 +23,7 @@ pub struct ProfileFileOutput {
 }
 
 pub fn run(ctx: &Context, args: &ProfileArgs) -> Result<()> {
-    let docs = ctx.documents(&args.input)?;
+    let docs = ctx.mechanical_documents(&args.input)?;
     let grain: Grain = args.by.into();
     let files: Vec<ProfileFileOutput> = docs
         .iter()

@@ -132,14 +132,16 @@ pub struct ListOutput {
 
 /// Shared driver for commands that locate words or phrases from a list.
 pub(crate) fn list_command(ctx: &Context, args: &ListArgs, find: Finder, label: &str) -> Result<()> {
-    let docs = ctx.documents(&args.input)?;
+    // Only `--explain` reads dialogue evidence; the lists themselves are mechanical.
+    let explaining = ctx.explain && !args.summary;
+    let docs = if explaining { ctx.documents(&args.input)? } else { ctx.mechanical_documents(&args.input)? };
     let per_doc: Vec<Vec<Finding>> =
         docs.iter().map(|d| ctx.dismissals.within(d).kept(find(d, &ctx.lexicons))).collect();
     let total_words: usize = docs.iter().map(Document::word_count).sum();
     let all: Vec<Finding> = per_doc.iter().flatten().cloned().collect();
     let items: Vec<(&Document, &Finding)> =
         docs.iter().zip(&per_doc).flat_map(|(d, fs)| fs.iter().map(move |f| (d, f))).collect();
-    let notes = if ctx.explain && !args.summary {
+    let notes = if explaining {
         let targets: Vec<_> = items
             .iter()
             .map(|(d, f)| explain::Target { doc: d, span: f.span, rule: f.rule, message: &f.message })

@@ -116,3 +116,45 @@ fn a_markup_edit_keeps_dialogue_read_in_parts() {
     doc.replace(Span::new(5, 6), "b").unwrap();
     assert_eq!(doc.dialogue, before);
 }
+
+/// The CLI skips extraction for these analyses; they must not read names or dialogue evidence.
+#[test]
+fn evidence_free_analyses_match_without_extraction() {
+    let text = "# One\n\nMara walked up the drive. \"I saw the gravel,\" Mara said softly. \
+                She felt very tired, perhaps because the door was opened by Ames.\n\n\
+                — Are you coming? asked Ames. Mara thought it over. Mara thought it over again.\n\n\
+                # Two\n\nThe motel looked old. The old man looked at her. He looked away. \
+                \"Really,\" she whispered, \"it is just a piece of cake.\"\n";
+    let lex = Lexicons::default();
+    for format in [Format::Markdown, Format::Plain] {
+        let full = Document::parse("full", text, format);
+        let bare = Document::mechanical("full", text, format);
+        assert!(full.has_evidence() && !bare.has_evidence());
+        let snapshot = |doc: &Document| {
+            let finders: [fn(&Document, &Lexicons) -> Vec<bluepencil::analysis::Finding>; 7] = [
+                analysis::adverbs::find,
+                analysis::cliches::find,
+                analysis::filter_words::find,
+                analysis::hedges::find,
+                analysis::tics::find,
+                analysis::nominalization::find,
+                analysis::passive::find,
+            ];
+            format!(
+                "{:?}{:?}{:?}{:?}{:?}{:?}{:?}{:?}",
+                doc.word_count(),
+                analysis::counts::Counts::of(doc),
+                analysis::outline::outline(doc),
+                analysis::readability::document(doc),
+                analysis::rhythm::rhythm(doc, 3, 2, 40),
+                analysis::starters::starters(doc, 2),
+                analysis::repetition::repeats(doc, &lex, 2, 5, 2),
+                (
+                    analysis::profile::profile(doc, analysis::profile::Grain::Sentence, &lex),
+                    finders.map(|find| find(doc, &lex)),
+                ),
+            )
+        };
+        assert_eq!(snapshot(&full), snapshot(&bare), "{format:?}");
+    }
+}

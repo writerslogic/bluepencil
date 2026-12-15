@@ -16,7 +16,7 @@ pub struct OutlineOutput {
 }
 
 pub fn run(ctx: &Context, input: &Input) -> Result<()> {
-    let docs = ctx.documents(input)?;
+    let docs = ctx.mechanical_documents(input)?;
     if ctx.json {
         let out: Vec<_> = docs.iter().map(|d| OutlineOutput { file: d.name.clone(), sections: outline(d) }).collect();
         return json::print(&out);

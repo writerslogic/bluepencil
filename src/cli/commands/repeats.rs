@@ -24,7 +24,7 @@ pub struct RepeatsFileOutput {
 }
 
 pub fn run(ctx: &Context, args: &RepeatsArgs) -> Result<()> {
-    let docs = ctx.documents(&args.input)?;
+    let docs = ctx.mechanical_documents(&args.input)?;
     let cfg = &ctx.config.repeats;
     let min = args.min.unwrap_or(cfg.min).max(1);
     let max = args.max.unwrap_or(cfg.max).max(min);
