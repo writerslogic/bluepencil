@@ -1,0 +1,938 @@
+book	rule	start	end	text	label
+wp315	adverb	2018	2027	literally	1
+wp885	adverb	1599	1610	immediately	1
+wp459	adverb	3467	3474	briefly	1
+wp690	adverb	4327	4335	suddenly	2
+wp459	adverb	1115	1121	Really	0
+wp480	adverb	1259	1270	immediately	2
+wp726	adverb	159	167	silently	1
+wp431	adverb	309	315	slowly	1
+wp597	adverb	3381	3388	quietly	1
+wp484	adverb	922	928	warmly	1h
+wp494	adverb	1216	1222	really	2
+wp615	adverb	1124	1134	definitely	1
+wp363	adverb	4405	4411	Slowly	1
+wp817	adverb	158	164	slowly	2
+wp271	adverb	89	97	randomly	1
+wp150	adverb	482	490	silently	1
+wp3	adverb	2287	2293	really	1
+wp214	adverb	717	722	dimly	1h
+wp150	adverb	1196	1202	firmly	1
+wp517	adverb	1577	1582	Truly	1
+wp704	adverb	3054	3060	softly	1
+wp268	adverb	4118	4124	really	1
+wp11	adverb	1863	1873	tirelessly	1
+wp976	adverb	534	541	quickly	1
+wp104	adverb	47	55	Slightly	1h
+wp669	adverb	2564	2574	constantly	1
+wp949	adverb	6332	6338	barely	1
+wp335	adverb	818	824	Really	1
+wp615	adverb	1880	1888	slightly	1
+wp822	adverb	2444	2459	technologically	1h
+wp322	adverb	1213	1219	slowly	1
+wp745	adverb	1269	1275	really	1
+wp283	adverb	3654	3660	really	1
+wp547	adverb	1294	1300	really	1
+wp283	adverb	3571	3579	entirely	1
+wp506	adverb	1138	1144	wildly	2
+wp104	adverb	898	907	instantly	1
+wp269	adverb	3593	3605	tremendously	1
+wp70	adverb	4797	4803	fairly	1
+wp64	adverb	1383	1389	slowly	2
+wp776	adverbial-tag	2143	2152	responded	0
+wp619	adverbial-tag	7	10	say	1
+wp142	adverbial-tag	5956	5961	speak	0
+wp922	adverbial-tag	2818	2826	answered	2
+wp525	adverbial-tag	5679	5684	reply	0
+wp397	adverbial-tag	522	526	said	1
+wp588	adverbial-tag	1264	1268	says	1
+wp288	adverbial-tag	2480	2484	said	2
+wp693	adverbial-tag	1257	1261	said	1
+wp900	adverbial-tag	4107	4112	asked	1
+wp690	adverbial-tag	3868	3877	stuttered	0
+wp322	adverbial-tag	966	970	says	1
+wp836	adverbial-tag	6280	6289	whispered	1
+wp37	adverbial-tag	3348	3352	said	1
+wp525	adverbial-tag	8026	8032	answer	2
+wp786	adverbial-tag	3836	3843	shouted	2
+wp670	adverbial-tag	2708	2715	replied	1
+wp597	adverbial-tag	2222	2226	says	1
+wp844	adverbial-tag	5398	5404	yelled	2
+wp679	adverbial-tag	2037	2042	asked	1
+wp136	adverbial-tag	586	591	asked	1
+wp524	adverbial-tag	3837	3840	say	2
+wp321	adverbial-tag	3946	3950	says	1
+wp756	adverbial-tag	2281	2286	asked	2
+wp841	adverbial-tag	2795	2802	replied	0
+wp30	adverbial-tag	1119	1124	sings	1
+wp817	adverbial-tag	1040	1048	screamed	2
+wp259	adverbial-tag	6834	6837	say	1
+wp524	adverbial-tag	3383	3387	said	2
+wp670	adverbial-tag	2884	2889	asked	1
+wp588	adverbial-tag	644	648	says	1
+wp290	adverbial-tag	722	730	answered	1
+wp151	adverbial-tag	3151	3157	shouts	0
+wp421	adverbial-tag	2829	2833	said	2
+wp263	adverbial-tag	766	775	continued	0
+wp459	adverbial-tag	2998	3002	said	1
+wp87	adverbial-tag	114	118	said	1
+wp925	adverbial-tag	3578	3582	said	0
+wp876	adverbial-tag	6956	6963	replied	1
+wp400	adverbial-tag	187	191	said	2
+wp588	adverbial-tag	2027	2031	says	1
+wp400	adverbial-tag	1005	1009	said	1
+wp26	adverbial-tag	2551	2556	asked	0
+wp433	adverbial-tag	618	622	said	1
+wp623	adverbial-tag	3231	3235	said	1
+wp40	adverbial-tag	1059	1063	said	1
+wp2	adverbial-tag	587	594	replies	2
+wp679	adverbial-tag	3078	3083	asked	1
+wp297	adverbial-tag	1619	1623	says	1
+wp2	adverbial-tag	766	769	say	1
+wp297	adverbial-tag	1011	1015	says	2
+wp127	adverbial-tag	2329	2333	said	2
+wp756	adverbial-tag	2616	2626	proclaimed	2
+wp400	adverbial-tag	1145	1149	said	1
+wp350	adverbial-tag	2977	2981	said	1
+wp74	adverbial-tag	1013	1017	said	1
+wp400	adverbial-tag	2376	2381	asked	1
+wp219	adverbial-tag	619	623	said	0
+wp792	adverbial-tag	1123	1127	said	0
+wp959	adverbial-tag	2104	2108	asks	2
+wp876	ai-prose	4841	4857	pave the way for	1
+wp950	ai-prose	28	41	bustling city	2
+wp412	ai-prose	524	535	a beacon of	2
+wp179	ai-prose	1869	1881	the Realm of	0
+wp609	ai-prose	1009	1024	that being said	1
+wp669	ai-prose	2008	2023	reminds us that	1
+wp494	ai-prose	1339	1353	on the cusp of	1
+wp52	ai-prose	1104	1120	testament to the	2
+wp296	ai-prose	3918	3940	in the grand scheme of	2
+wp853	ai-prose	1285	1300	hold the key to	1
+wp711	ai-prose	658	670	the realm of	1
+wp545	ai-prose	378	392	stark contrast	2
+wp179	ai-prose	1787	1799	the Realm of	0
+wp211	cliche-essay	751	772	at the end of the day	2
+wp211	cliche-essay	1352	1373	at the end of the day	2
+wp743	cliche-essay	5406	5420	each and every	1
+wp576	cliche-essay	963	973	delve into	1
+wp659	cliche-essay	1264	1285	At the end of the day	2
+wp950	cliche-essay	6094	6112	First and foremost	1
+wp786	cliche-essay	1982	2000	First and foremost	1
+wp776	cliche-essay	6073	6094	at the end of the day	0
+wp558	cliche-essay	489	503	each and every	1
+wp283	cliche-essay	3789	3805	in a world where	0
+wp214	cliche-essay	1534	1556	the fact of the matter	1
+wp668	cliche-essay	2032	2046	a testament to	1
+wp743	cliche-essay	4140	4158	first and foremost	1
+wp528	cliche-fiction	1182	1197	stomach lurched	1
+wp139	cliche-fiction	1877	1889	eyes widened	2
+wp690	cliche-fiction	5157	5175	color drained from	2
+wp222	cliche-fiction	835	850	rolled his eyes	1
+wp896	cliche-fiction	1018	1030	eyes widened	2
+wp410	cliche-fiction	1596	1619	chill ran down my spine	2
+wp726	cliche-fiction	739	751	Tears welled	2
+wp631	cliche-fiction	2386	2398	eyes widened	2
+wp966	cliche-fiction	92	110	knot in my stomach	2
+wp96	cliche-fiction	323	338	rolled his eyes	1
+wp928	cliche-fiction	971	990	paralyzed with fear	2
+wp49	cliche-fiction	833	847	let out a sigh	2
+wp876	cliche-fiction	3355	3371	time stood still	2
+wp425	cliche-fiction	0	17	Time stands still	1
+wp127	cliche-fiction	3352	3368	let out a breath	1
+wp952	cliche-fiction	5815	5828	tears welling	2
+wp991	cliche-fiction	2141	2159	Clenched his teeth	1
+wp743	cliche-fiction	634	646	eyes widened	2
+wp576	cliche-fiction	578	600	chill went up my spine	2
+wp428	cliche-fiction	1971	1989	lump in his throat	2
+wp844	cliche-fiction	7033	7043	pulse race	1
+wp744	cliche-fiction	1100	1110	blood boil	2
+wp373	cliche-fiction	634	647	pulse quicken	2
+wp980	cliche-fiction	198	218	let out a small sigh	2
+wp799	cliche-fiction	643	662	time seemed to stop	2
+wp704	cliche-fiction	2242	2262	heart skipped a beat	2
+wp107	cliche-fiction	6147	6168	silence was deafening	2
+wp568	cliche-fiction	4292	4303	bit his lip	1
+wp528	cliche-fiction	2204	2219	stomach lurched	1
+wp288	cliche-fiction	3057	3069	eyes widened	2
+wp1	cliche-fiction	2466	2484	chill went through	2
+wp237	cliche-fiction	2479	2492	tears welling	2
+wp373	cliche-fiction	3223	3240	raises an eyebrow	1
+wp876	cliche-fiction	8363	8388	Tears rolled down my face	2
+wp991	cliche-fiction	3716	3727	jaw dropped	2
+wp922	cliche-fiction	1353	1370	vision went black	1
+wp428	cliche-fiction	1890	1908	clenched his fists	1
+wp547	cliche-fiction	1442	1454	eyes widened	2
+wp483	cliche-fiction	820	832	eyes widened	2
+wp153	cliche-fiction	77	94	rolled their eyes	1
+wp259	cliche-fiction	7352	7362	eyes widen	2
+wp781	cliche-fiction	87	104	clenched my fists	1
+wp196	cliche-fiction	2262	2272	eyes widen	2
+wp379	cliche-fiction	888	901	stomach churn	1
+wp911	cliche-fiction	379	394	rolled his eyes	1
+wp934	cliche-fiction	187	203	Rolling his eyes	1
+wp56	cliche-fiction	3439	3453	stomach churns	0
+wp225	cliche-fiction	1881	1894	shoulders sag	1
+wp196	cliche-fiction	3195	3205	eyes widen	2
+wp670	cliche-fiction	2982	3000	piercing blue eyes	2
+wp107	cliche-fiction	6842	6854	eyes widened	2
+wp350	cliche-fiction	2689	2705	rolled your eyes	1
+wp366	cliche-fiction	1721	1731	eyes widen	2
+wp896	cliche-fiction	1634	1649	rolled his eyes	1
+wp246	cliche-fiction	216	237	stopped in his tracks	2
+wp780	cliche-fiction	1702	1717	stomach lurched	1
+wp614	cliche-fiction	950	966	world went black	2
+wp517	cliche-fiction	1356	1372	let out a breath	1
+wp507	cliche-fiction	151	163	jaw dropping	2
+wp66	cliche-fiction	2013	2039	tears roll down her cheeks	2
+wp992	cliche-idiom	1485	1498	heart of gold	2
+wp64	cliche-idiom	454	463	save face	2
+wp486	cliche-idiom	1680	1710	light at the end of the tunnel	1
+wp780	cliche-idiom	8990	9010	add insult to injury	2
+wp659	cliche-idiom	1302	1321	falling on my sword	1
+wp847	cliche-idiom	6358	6379	trip down memory lane	1
+wp355	cliche-idiom	311	330	dropping like flies	2
+wp480	cliche-idiom	792	804	When in Rome	1
+wp391	cliche-idiom	826	841	Fit as a fiddle	1
+wp395	cliche-idiom	1299	1318	Old habits die hard	1
+wp386	cliche-idiom	1227	1247	diamond in the rough	2
+wp56	cliche-idiom	2070	2086	an arm and a leg	1
+wp576	cliche-idiom	3026	3039	broken record	1
+wp127	cliche-idiom	153	172	few and far between	2
+wp211	cliche-idiom	3125	3146	all hell breaks loose	2
+wp780	cliche-idiom	8524	8538	make ends meet	1
+wp30	cliche-idiom	127	142	crocodile tears	2
+wp136	cliche-idiom	2883	2899	quiet as a mouse	2
+wp267	cliche-idiom	158	188	light at the end of the tunnel	2
+wp841	cliche-idiom	759	777	grasping at straws	2
+wp545	cliche-idiom	2219	2261	road to Hell is paved with good intentions	2
+wp589	cliche-idiom	1491	1509	throw in the towel	2
+wp554	cliche-idiom	1623	1633	pipe dream	2
+wp15	cliche-idiom	234	259	black sheep of the family	1
+wp690	cliche-idiom	212	225	glass ceiling	0
+wp348	cliche-idiom	661	682	as luck would have it	2
+wp181	dialogue-beat	3377	3384	laughed	1
+wp492	dialogue-beat	550	557	laughed	1
+wp315	dialogue-beat	328	334	sighed	1
+wp963	dialogue-beat	518	525	laughed	1
+wp136	dialogue-beat	6456	6463	grinned	2
+wp542	dialogue-beat	1233	1240	scowled	2
+wp464	dialogue-beat	976	982	sighed	1
+wp690	dialogue-beat	2239	2245	glared	2
+wp955	dialogue-beat	329	335	sighed	1
+wp191	dialogue-beat	1431	1439	shrugged	2
+wp136	dialogue-beat	5628	5634	winked	2
+wp685	dialogue-beat	1792	1800	shrugged	2
+wp896	dialogue-tag	1113	1120	blurted	1
+wp475	dialogue-tag	2625	2630	chirp	0
+wp756	dialogue-tag	2616	2626	proclaimed	2
+wp129	dialogue-tag	3699	3708	exclaimed	2
+wp911	dialogue-tag	1761	1772	interjected	1
+wp756	dialogue-tag	69	77	hollered	1
+wp801	dialogue-tag	2701	2708	pleaded	1
+wp363	dialogue-tag	5074	5081	blurted	1
+wp290	dialogue-tag	1024	1031	pleaded	1
+wp597	dialogue-tag	2783	2793	interjects	1
+wp464	dialogue-tag	818	827	exclaimed	2
+wp925	dialogue-tag	3117	3126	exclaimed	2
+wp489	dialogue-tag	8010	8017	quipped	2
+wp690	dialogue-tag	2896	2903	groaned	1
+wp959	dialogue-tag	1844	1851	retorts	2
+wp422	dialogue-tag	985	993	grumbled	1
+wp900	dialogue-tag	1195	1202	pleaded	1
+wp781	dialogue-tag	867	874	growled	1
+wp72	dialogue-tag	644	652	grumbled	1
+wp334	dialogue-tag	5419	5426	croaked	1
+wp219	dialogue-tag	1372	1379	pleaded	2
+wp911	dialogue-tag	199	208	sputtered	1
+wp329	dialogue-tag	3991	3997	pleads	2
+wp974	dialogue-tag	841	848	grunted	1
+wp955	dialogue-tag	629	637	breathes	1
+wp191	dialogue-tag	52	58	gasped	1
+wp136	dialogue-tag	3370	3379	exclaimed	2
+wp950	dialogue-tag	3183	3192	exclaimed	2
+wp652	dialogue-tag	2430	2434	snap	1
+wp911	dialogue-tag	1057	1066	exclaimed	2
+wp911	dialogue-tag	3326	3335	exclaimed	2
+wp786	dialogue-tag	1682	1688	moaned	1
+wp580	dialogue-tag	3990	3996	barked	1
+wp136	dialogue-tag	7110	7116	boomed	1
+wp31	dialogue-tag	1153	1161	breathed	1
+wp348	dialogue-tag	1297	1303	gasped	1
+wp592	dialogue-tag	2595	2600	cooed	2
+wp841	dialogue-tag	6367	6374	Pleaded	1
+wp982	dialogue-tag	1559	1568	thundered	1
+wp315	dialogue-tag	2887	2898	interjected	1
+wp670	dialogue-tag	3547	3554	croaked	1
+wp991	dialogue-tag	1407	1416	announced	1
+wp616	dialogue-tag	1121	1127	moaned	1
+wp631	dialogue-tag	2258	2266	breathed	1
+wp214	dialogue-tag	422	431	exclaimed	2
+wp616	dialogue-tag	407	413	grunts	1
+wp72	dialogue-tag	2064	2071	bragged	1
+wp12	dialogue-tag	2394	2401	grunted	1
+wp26	dialogue-tag	5438	5447	exclaimed	2
+wp617	dialogue-tag	717	726	exclaimed	2
+wp468	echo	1032	1040	Conquest	0
+wp112	echo	4313	4319	answer	1
+wp366	echo	389	394	cliff	1
+wp491	echo	6532	6538	dragon	1
+wp245	echo	7228	7233	looks	1
+wp88	echo	1413	1417	shop	1
+wp407	echo	3109	3114	floor	2
+wp447	echo	1952	1958	humans	1
+wp296	echo	1527	1534	written	1
+wp457	echo	595	599	road	1
+wp410	echo	317	321	full	2
+wp196	echo	2648	2654	screen	1
+wp446	echo	3172	3176	Cold	1
+wp692	echo	3876	3881	black	1
+wp241	echo	1791	1795	dark	2
+wp313	echo	1733	1738	needs	1
+wp690	echo	1987	1995	figure's	1
+wp328	echo	1209	1214	train	1
+wp550	echo	273	279	little	1
+wp554	echo	2251	2257	memory	1
+wp679	echo	713	718	point	2
+wp387	echo	1469	1477	internet	1
+wp581	echo	1104	1110	battle	1
+wp491	echo	6771	6776	north	2
+wp820	echo	2411	2416	moths	1
+wp875	echo	2212	2217	power	1
+wp949	echo	3904	3912	memories	2
+wp528	echo	1110	1117	stomach	1
+wp841	echo	2849	2856	Dueling	1
+wp288	echo	2842	2847	relay	1
+wp711	echo	1142	1147	years	1
+wp878	echo	741	748	hurting	1
+wp471	echo	3565	3569	love	1
+wp112	echo	2442	2449	brother	1
+wp816	echo	2513	2520	message	1
+wp580	echo	536	540	dark	1
+wp489	echo	1478	1484	island	2
+wp919	echo	2160	2165	voice	1
+wp99	echo	1712	1717	shops	1
+wp11	echo	2764	2769	sword	1
+wp907	filler	6641	6645	just	1h
+wp56	filler	2137	2141	just	1
+wp379	filler	3711	3715	just	0
+wp867	filler	89	93	just	1
+wp986	filler	770	774	just	1
+wp426	filler	1818	1822	just	1
+wp140	filler	165	174	Basically	1
+wp376	filler	867	871	just	2
+wp868	filler	1085	1089	just	1
+wp623	filler	2344	2348	just	0
+wp680	filler	3731	3735	Just	1
+wp754	filler	138	142	just	1
+wp576	filler	1028	1032	just	1
+wp139	filler	3607	3611	just	1
+wp928	filler	3722	3726	just	2
+wp948	filler	2024	2028	just	1
+wp919	filler	1904	1908	just	1
+wp609	filler	141	145	just	1h
+wp373	filler	390	394	just	1
+wp331	filler	4905	4909	just	1
+wp283	filler	957	972	Needless to say	2
+wp761	filler	797	801	just	1
+wp574	filler	1088	1092	just	2
+wp868	filler	3108	3114	simply	1
+wp644	filler	3317	3321	just	2
+wp363	filler	5636	5642	simply	2
+wp780	filler	714	718	just	1h
+wp471	filler	1956	1965	of course	1
+wp283	filler	830	838	actually	2
+wp75	filler	1285	1289	just	0h
+wp426	filler	2442	2446	just	1
+wp764	filler	1718	1722	just	0h
+wp283	filler	766	775	Of course	2
+wp952	filler	6932	6936	just	1h
+wp950	filler	2396	2402	simply	1
+wp867	filler	4728	4732	just	1
+wp780	filler	7014	7018	just	0
+wp2	filler	260	269	of course	1
+wp1	filler	1856	1860	just	1
+wp412	filler	4514	4518	just	0
+wp355	filter	2301	2305	felt	1
+wp801	filter	2781	2785	knew	2
+wp195	filter	630	640	started to	1
+wp868	filter	6153	6158	known	1
+wp615	filter	1360	1367	looking	1
+wp921	filter	18	24	listen	1
+wp188	filter	2082	2086	feel	1
+wp761	filter	3567	3574	thought	1
+wp868	filter	5600	5606	wonder	1
+wp112	filter	3773	3777	know	1
+wp335	filter	1003	1011	consider	1
+wp876	filter	7513	7520	thought	1
+wp259	filter	4318	4326	watching	1
+wp867	filter	3268	3272	feel	1
+wp198	filter	361	364	see	1
+wp568	filter	2262	2270	listened	1
+wp928	filter	2839	2846	hearing	1
+wp298	filter	35	38	saw	1
+wp718	filter	3718	3722	know	0
+wp66	filter	3824	3831	thought	1
+wp949	filter	435	438	see	0
+wp472	filter	1058	1062	hear	1
+wp478	filter	1976	1985	seemed to	2
+wp142	filter	1443	1449	looked	1
+wp373	filter	555	562	sensing	1
+wp327	filter	3656	3663	feeling	2
+wp116	filter	1257	1264	watched	1
+wp790	filter	2500	2508	tried to	1
+wp670	filter	2557	2562	sense	0
+wp860	filter	1339	1347	began to	2
+wp815	filter	2069	2076	watched	1
+wp906	filter	2127	2134	thought	1
+wp188	filter	7244	7249	smell	1
+wp150	filter	1904	1908	look	1
+wp142	filter	5172	5178	looked	1
+wp704	filter	1441	1444	saw	2
+wp304	filter	2658	2662	knew	1
+wp297	filter	1086	1091	looks	0
+wp73	filter	2287	2290	see	1
+wp181	filter	2718	2722	felt	1
+wp907	hedge	658	663	a bit	1
+wp384	hedge	2018	2026	a little	0
+wp844	hedge	762	769	perhaps	1
+wp403	hedge	202	211	I suppose	1
+wp906	hedge	3507	3514	I guess	1
+wp623	hedge	85	97	a little bit	2
+wp139	hedge	1456	1467	pretty much	1
+wp600	hedge	1370	1377	I think	1
+wp411	hedge	1119	1127	slightly	1
+wp776	hedge	958	963	maybe	1
+wp770	hedge	1193	1205	some sort of	1
+wp296	hedge	1025	1036	I feel like	2
+wp195	hedge	907	915	probably	1
+wp345	hedge	817	825	slightly	2
+wp576	hedge	1181	1189	we think	1
+wp7	hedge	516	523	I think	1
+wp384	hedge	887	895	a little	1
+wp868	hedge	8575	8585	apparently	1
+wp527	hedge	860	872	some sort of	1
+wp486	hedge	1805	1811	nearly	1
+wp704	hedge	2594	2603	seemingly	1
+wp397	hedge	881	886	Maybe	1
+wp327	hedge	5	12	kind of	1
+wp815	hedge	1933	1944	practically	1
+wp589	hedge	1439	1446	I guess	1
+wp56	hedge	1568	1580	some kind of	1
+wp313	hedge	1190	1195	quite	1
+wp340	hedge	998	1006	slightly	1h
+wp794	hedge	165	171	likely	1
+wp600	hedge	279	286	I think	1
+wp816	hedge	1490	1498	probably	1
+wp479	hedge	1232	1237	quite	1h
+wp269	hedge	1953	1961	it seems	2
+wp604	hedge	166	171	kinda	1
+wp963	hedge	2918	2924	almost	1
+wp607	hedge	649	654	a bit	1
+wp211	hedge	1635	1645	They think	1
+wp780	hedge	8099	8106	Perhaps	1
+wp400	hedge	2701	2707	likely	1
+wp896	hedge	695	703	a little	2
+wp648	intensifier	518	522	very	2
+wp486	intensifier	904	908	very	2
+wp37	intensifier	807	817	Definitely	1
+wp271	intensifier	4010	4014	very	2
+wp158	intensifier	2972	2976	very	1
+wp950	intensifier	2088	2094	really	1
+wp148	intensifier	1372	1377	truly	1
+wp761	intensifier	1438	1442	very	2
+wp799	intensifier	915	921	really	1
+wp499	intensifier	746	752	really	1
+wp817	intensifier	912	918	really	1
+wp595	intensifier	4760	4770	completely	2
+wp868	intensifier	6692	6702	completely	1
+wp296	intensifier	1973	1979	really	2
+wp76	intensifier	1557	1561	very	1
+wp568	intensifier	3520	3524	very	1
+wp379	intensifier	2902	2907	truly	1
+wp909	intensifier	3150	3156	really	2
+wp268	intensifier	4118	4124	really	1
+wp313	intensifier	776	780	very	2
+wp616	intensifier	837	843	really	1
+wp928	intensifier	1888	1894	really	2
+wp669	intensifier	2920	2924	very	2
+wp211	intensifier	2257	2263	really	1
+wp872	intensifier	2620	2624	VERY	1
+wp990	intensifier	1080	1090	Completely	1
+wp27	intensifier	4317	4323	really	1
+wp779	intensifier	544	554	completely	2
+wp815	intensifier	1167	1173	really	1h
+wp111	intensifier	1089	1095	really	1
+wp37	intensifier	753	763	Definitely	1
+wp649	intensifier	117	123	really	1
+wp303	intensifier	17	21	very	1
+wp745	intensifier	4030	4034	very	1
+wp421	intensifier	2952	2958	really	1
+wp868	intensifier	6725	6729	very	1
+wp376	intensifier	199	209	completely	2
+wp574	intensifier	787	797	definitely	1
+wp610	intensifier	159	169	completely	2
+wp329	intensifier	1204	1214	completely	1
+wp754	intensifier	1520	1524	very	1
+wp922	intensifier	3301	3307	really	1
+wp403	intensifier	1191	1197	really	1
+wp642	intensifier	121	127	really	1
+wp714	intensifier	6218	6223	truly	1h
+wp955	intensifier	1181	1191	definitely	2
+wp296	intensifier	1666	1672	really	2
+wp947	intensifier	2390	2394	very	1
+wp237	intensifier	1557	1562	truly	1
+wp112	intensifier	3826	3836	completely	2
+wp111	intensifier	245	251	really	1
+wp868	intensifier	424	430	really	1
+wp298	intensifier	1127	1133	really	1
+wp142	intensifier	2050	2056	really	1
+wp211	intensifier	3988	3992	very	1
+wp909	intensifier	3489	3499	definitely	2
+wp198	intensifier	608	617	literally	2
+wp425	intensifier	929	933	very	0h
+wp669	intensifier	740	744	very	1
+wp525	intensifier	6626	6632	really	1
+wp1	long-sentence	1517	1737	Ignorance took over and I searched years for a hope, a sign 	2
+wp952	long-sentence	738	992	I'd continue after a short pause, for dramatic tension of co	1
+wp780	long-sentence	78	336	He rocked backwards and forwards on the balls of his feet, h	1
+wp96	long-sentence	3309	3545	So when he clicked a new piece of mail and was greeted by th	1
+wp313	long-sentence	5861	6126	Then she raised me up and closed her wings around me, and sh	2
+wp759	long-sentence	208	598	The TV turned off quickly after a bright light shined from t	2
+wp350	long-sentence	1849	2199	You see, while we *do* need the actual substance of the bloo	1
+wp679	long-sentence	166	868	I claim while pointing at the screen of my laptop, which I b	2
+wp486	long-sentence	1175	1445	Focusing on the tiny twin glints of light in the mirror, my 	1
+wp853	long-sentence	246	550	"Well, Abe," says Washington, his mouth contorting with his 	1
+wp379	long-sentence	2722	3062	Never leaving home without the square centrality of my life 	2
+wp409	long-sentence	1016	1296	His parents would never let him have one of his own growing 	2
+wp605	long-sentence	1493	1791	Day one was easy enough as my mind was too preoccupied, a mi	2
+wp619	long-sentence	544	770	"I am the best at what I do and there is no one I cannot kil	1
+wp7	long-sentence	1020	1236	I can't help but surrender to the weight of them after a few	1
+wp267	long-sentence	408	661	The grandparents in the communities, they commonly called th	1
+wp96	long-sentence	2229	2482	He collapsed back, exhausted and emotionally drained, as a f	2
+wp464	long-sentence	1925	2194	But life goes on as normal – I still have to wake up early o	1
+wp127	long-sentence	2896	3106	He hung up the phone and placed it back into the receiver on	1
+wp491	long-sentence	7632	7850	For in the time that both she and her guard had been bonded 	2
+wp142	long-sentence	3077	3381	Over the next year my brother grew more distant still, skipp	2
+wp321	long-sentence	2040	2268	His rotting head raised in alarm, he swings his hanging leg 	1
+wp373	long-sentence	949	1205	How else to reconcile the fact that not even the football pl	2
+wp770	long-sentence	218	468	To many, they are only water and salt, but they tell all kin	1
+wp968	long-sentence	2744	2999	My mouth twitches, at least, and for a second I laugh, becau	1
+wp384	long-sentence	192	474	I launch into Act 1 of our little two-man show, and I have t	1
+wp188	long-sentence	1753	2008	Judging by the color and intensity, Elon quickly estimated t	1
+wp203	long-sentence	3410	3635	His real name I soon found out was not really "Charles" but 	1
+wp463	long-sentence	150	373	The chair he was sitting in was far too small for him and th	1
+wp517	long-sentence	950	1262	"You," she said, poking him roughly in the chest, "may have 	1
+wp491	long-sentence	4117	4415	Nobody had spent more time watching the valley floor than th	2
+wp384	long-sentence	1047	1277	Now you don't need to explain to me about honor among thieve	1
+wp726	long-sentence	1034	1287	The rains had come and gone, we'd gone through most of our o	1
+wp313	long-sentence	356	566	Samson figured maybe if he hurried he could get back in time	2
+wp793	long-sentence	2207	2474	Thankfully, I was whisked away from the scene, and actually 	2
+wp119	long-sentence	18	418	The man in the blue suit clicked a small remote in his hand 	1
+wp669	long-sentence	1571	1864	The U.N. Council on Exodimensional Relations frowns upon cha	1
+wp136	long-sentence	6719	7022	Nikki lighting a flare and rolling it into the corridor as t	1
+wp111	long-sentence	4019	4172	I am I am I am I am I am I am I am I am I am I am I am I am 	0
+wp478	long-sentence	253	513	The loud smack of her lips would pull me out of that hospita	1
+wp679	long-sentence	1091	1683	"to think all this time I would be immortalized as their pri	1
+wp315	long-sentence	682	943	Betty..." — he could just make out Betty mouthing 'Oh, stop 	1
+wp329	long-sentence	950	1146	Day 7: So far we've been pretty understanding as to why Jaso	1
+wp373	long-sentence	180	426	This feeling is familiar--my heart is in my throat, the adre	1
+wp833	long-sentence	2068	2259	I asked Mr Trump for access to one of his plane carriers and	2
+wp182	long-sentence	835	1048	The second it took for the door to open felt like an eternit	1
+wp27	long-sentence	1671	1919	Spread holiday cheer around, and wish our neighbors a very m	1
+wp342	long-sentence	1471	1691	It does not kill me as I knew it wouldn't, this time I wante	2
+wp486	long-sentence	3125	3643	I felt my uncle's wrist crumple like an empty canvas bag or 	2
+wp237	long-sentence	350	668	Despite not being able to taste food since I bit into that s	2
+wp1	long-sentence	634	1189	5 world wars have passed, and now they feel like a simple si	2
+wp950	long-sentence	1668	2023	After sharing his great wealth, he handed the child a ragged	2
+wp379	long-sentence	2295	2721	Suddenly awake as if in the blink of an eye I reared my head	2
+wp96	long-sentence	2726	3076	And if the heat in Leo's mother's car was turned up just eno	1
+wp679	long-sentence	2167	2558	"you fight two enemies now, the time travelers and their fut	1
+wp73	long-sentence	2439	2786	With my makeshift coat and new garments I shift along return	1
+wp107	long-sentence	2793	3138	He embraced his son, something he hadn't done for a long whi	1
+wp642	long-sentence	1513	1849	I remember loosing a couple of those' I laugh, 'although the	2
+wp151	long-sentence	324	699	It fades sometimes, like during the meeting in Berlin and th	1
+wp73	long-sentence	2959	3270	I felt guilty, I was trying to think of alibis, I started to	2
+wp237	long-sentence	867	1234	Most people don't know this but an itch is just a mild signa	2
+wp267	long-sentence	1481	1833	Despite the threat of disease, insufficient supplies, and ra	2
+wp73	long-sentence	779	1110	I finally settled in a barren alley, trying to figure out wh	2
+wp491	long-sentence	7852	8192	Some years later, well after Madelina and Arturo were marrie	2
+wp952	long-sentence	3314	3624	For five years I put up with it, until on the day of my 12th	2
+wp945	long-sentence	330	914	A crack dealer by the city capitol, a pedophile in Bablet Pa	1
+wp862	long-sentence	212	921	As she sent that last heartwarming text message to her only 	2
+wp73	long-sentence	2066	2437	I rent a new change of clothes and luckily I have been endow	2
+wp65	long-sentence	3839	4183	Robert sat back down at this desk, turned around and again s	2
+wp525	long-sentence	1593	1970	Its entire face is extremely thin and angled, kind of like a	1
+wp491	long-sentence	1908	2208	One day, on one of her trips to the valley floor, she drugge	1
+wp269	long-sentence	0	366	Your message was shocking for all of us, it used any taught 	2
+wp342	long-sentence	910	1259	Yet somehow I open my eyes and see myself in the same spot, 	2
+wp96	long-sentence	1759	2076	And when Andrew, 17, begged him to stop his best friend from	1
+wp679	long-sentence	2579	3045	"the japanese believe that death by suicide carries its own 	1
+wp916	long-sentence	0	362	Deep under the underground levels of Archive Prime, in a roo	1
+wp325	monotony	2095	2347	I need her to live so that she will continue to dream. In he	1
+wp531	monotony	1811	2179	When cancer took her from me last week all I can remember wa	1
+wp297	monotony	2980	3195	While I drown in anger the plane begins to board. The line s	1
+wp836	monotony	1470	1567	I dropped the phone. I recognized the voice. I recognized *m	1
+wp116	monotony	1770	1941	They cover feet, and feet are ugly things. The human body, t	1
+wp155	monotony	353	622	I quickly began printing the 108 pages of my theorem, excite	2
+wp412	monotony	0	844	It's quiet, living on the edge of town I manage to get away 	1
+wp816	monotony	3935	4336	About 5-10 vehicles have leapt through the planet's atmosphe	1
+wp749	monotony	2000	2189	She could hear voices on the other side. She kicked the door	1
+wp905	monotony	1751	2010	The officer to Dan's left sprinted for cover behind a pillar	1
+wp345	monotony	1904	2175	Charles would become a prize target, with only a small shiel	1
+wp992	monotony	1882	2032	It is between Elvis and the building. Left are the complimen	1
+wp129	monotony	1654	1731	But she had gumption. She had vigor. She was tough. *I love 	1
+wp856	monotony	772	1040	He reached one arm in and grabbed the boy, pulling him out w	1
+wp781	monotony	1060	1205	I was a perfectly sane, well-adjusted man. Not the kind of p	1
+wp206	monotony	581	765	For I alone could hear no song, Nor the cadence in the dance	0
+wp793	monotony	1771	2205	A huge rufus erupted a few yards away, and a display with ra	1
+wp345	monotony	2903	3428	Edward kept his opinions to himself, while Charles expressed	1
+wp279	monotony	1475	1767	Maybe I could be like him, too - after all, it was in my blo	1
+wp164	monotony	1155	1280	Trying to undress her. Her saying no. *Her saying no. * ***H	1
+wp93	monotony	594	939	He drove by the carpentry shop where he and friend got their	1
+wp192	monotony	438	589	A) did you sleep well? B) Whats for breakfast? C) can i have	0
+wp528	monotony	809	1220	He felt his fat wobbling as he tightened his muscles, his sc	1
+wp355	monotony	193	586	It wasn't noticeable at first, there were 9.6 billion people	1
+wp681	monotony	1597	1760	Time to buy a security camera. [Security camera set to recor	1
+wp304	monotony	2565	2756	Above me, huge cities grew and teemed with life. Even a few 	1
+wp407	monotony	2191	2570	Nora's parents were the most shocked, and all the others in 	1
+wp412	monotony	3055	3352	Suddenly jets fly over head along with a c730 air cannon shi	1
+wp464	monotony	108	642	I had known something was wrong when I could feel the warm s	1
+wp648	monotony	0	249	On September 14, 1994, a mugging went badly for everyone inv	1
+wp206	monotony	140	364	As song took shape more voices joined, ‘ Till the village wa	0
+wp511	monotony	870	1091	Spiced meat, potatoes, greens, oh he could almost taste it! 	1
+wp554	monotony	599	704	Slightly above average height. Brown eyes, black hair. Slim,	1
+wp790	monotony	428	733	We had seen it coming miles off, but there was nowhere to hi	1
+wp357	monotony	1657	2039	"You all better step back, I'll freeze you all to the bone '	0
+wp623	monotony	2662	2895	The water was cold and heavy and we started to sink immediat	1
+wp596	monotony	2224	2415	It wasn't that bad there, was it? I could've still done some	1
+wp439	monotony	1800	1956	He showed it to the drones around him. It was silent for a w	1
+wp310	monotony	670	734	Old Chinese dude. Chinese antiques. Chinese spices. Chinese 	1
+wp589	monotony	936	1157	My costume is the same size it was when I joined the show. I	1
+wp142	nominal	4563	4574	take a look	1
+wp934	nominal	2716	2738	made a valiant attempt	1
+wp315	nominal	1271	1282	take a look	1
+wp975	nominal	66	94	having a heated conversation	1
+wp907	nominal	931	959	making a tactical assumption	1
+wp934	nominal	3829	3852	made a concerted effort	2
+wp127	nominal	2356	2368	taken a look	1
+wp107	nominal	7812	7831	have a conversation	1
+wp139	nominal	3615	3634	have a conversation	1
+wp296	nominal	2151	2166	make a decision	2
+wp950	nominal	6257	6276	made a bad decision	1
+wp712	nominal	245	256	take a look	2
+wp619	nominal	1845	1862	make an exception	1
+wp792	nominal	957	968	take action	1
+wp516	nominal	1408	1422	have a meeting	1
+wp142	nominal	4590	4608	take a closer look	1
+wp949	pacing	3439	3447	suddenly	1
+wp950	pacing	3990	3998	suddenly	2
+wp2	pacing	2375	2383	Suddenly	1
+wp592	pacing	1285	1293	Suddenly	1
+wp580	pacing	4390	4398	suddenly	1
+wp664	pacing	1028	1036	Suddenly	2
+wp412	pacing	3724	3732	suddenly	2
+wp541	pacing	505	513	Suddenly	2
+wp412	pacing	3055	3063	Suddenly	1
+wp73	pacing	2793	2801	suddenly	2
+wp793	pacing	2408	2416	suddenly	1
+wp952	pacing	2442	2450	Suddenly	1
+wp265	pacing	60	68	suddenly	1
+wp301	pacing	2462	2470	suddenly	1
+wp345	pacing	5402	5410	suddenly	1
+wp759	pacing	473	481	suddenly	1
+wp744	pacing	4076	4084	suddenly	1
+wp793	pacing	2597	2605	Suddenly	2
+wp151	pacing	3159	3167	suddenly	1
+wp64	pacing	1176	1184	Suddenly	1
+wp73	pacing	3272	3280	suddenly	1
+wp395	pacing	1587	1595	Suddenly	2
+wp158	pacing	1365	1373	suddenly	2
+wp664	pacing	1789	1797	Suddenly	2
+wp547	pacing	1544	1552	suddenly	2
+wp450	pacing	4397	4405	suddenly	1
+wp631	pacing	1304	1312	suddenly	1
+wp560	pacing	2254	2262	suddenly	2
+wp288	pacing	3573	3581	suddenly	2
+wp268	pacing	3883	3891	suddenly	1
+wp709	pacing	1843	1851	suddenly	1
+wp296	pacing	112	120	Suddenly	2
+wp955	pacing	2	10	suddenly	2
+wp975	pacing	725	733	suddenly	1
+wp108	pacing	169	177	Suddenly	1
+wp793	pacing	2539	2547	suddenly	1
+wp136	pacing	1863	1871	suddenly	1
+wp725	pacing	1133	1141	suddenly	2
+wp379	pacing	2295	2303	Suddenly	2
+wp909	pacing	1969	1977	suddenly	1
+wp667	pacing	853	861	Suddenly	2
+wp547	pacing	2209	2224	all of a sudden	2
+wp949	pacing	4916	4924	suddenly	1
+wp379	pacing	1786	1794	suddenly	1
+wp95	pacing	3479	3487	suddenly	1
+wp44	pacing	2071	2079	suddenly	2
+wp296	pacing	2829	2837	suddenly	2
+wp528	pacing	762	770	Suddenly	2
+wp446	pacing	2572	2580	suddenly	1
+wp792	pacing	1129	1137	suddenly	1
+wp95	pacing	3610	3618	suddenly	2
+wp617	pacing	1869	1877	suddenly	2
+wp906	pacing	2519	2527	Suddenly	2
+wp452	pacing	1444	1452	Suddenly	2
+wp690	pacing	4327	4335	suddenly	2
+wp112	pacing	5104	5112	suddenly	1
+wp392	pacing	1138	1146	suddenly	1
+wp486	pacing	2557	2565	suddenly	1
+wp151	pacing	3978	3986	suddenly	1
+wp759	pacing	1078	1086	Suddenly	1
+wp919	passive	1482	1491	be killed	1
+wp822	passive	2894	2904	be trusted	1
+wp142	passive	4488	4504	be nearly killed	1
+wp307	passive	488	499	been banned	1
+wp875	passive	249	259	were asked	1
+wp70	passive	4104	4113	be called	1
+wp486	passive	198	205	be told	0
+wp876	passive	4340	4352	is completed	1
+wp218	passive	528	537	is called	1
+wp388	passive	1067	1076	been kept	1
+wp97	passive	200	222	being perfectly cooked	1
+wp111	passive	3955	3966	were undone	1
+wp56	passive	2732	2741	were shut	1
+wp815	passive	4265	4274	be called	1
+wp872	passive	1818	1831	was suspended	1
+wp644	passive	2418	2427	was stuck	1
+wp407	passive	917	930	been recorded	1
+wp53	passive	650	661	being slung	1
+wp927	passive	2227	2237	are burned	1
+wp907	passive	7169	7184	being hunted by	1
+wp345	passive	1570	1583	were expected	1
+wp321	passive	3135	3145	are turned	1
+wp680	passive	1749	1759	be handled	1
+wp574	passive	7706	7716	was broken	2
+wp681	passive	136	146	being lied	1
+wp706	passive	2312	2324	be mocked by	1
+wp376	passive	1785	1792	be sung	1
+wp690	passive	4957	4964	was cut	1
+wp690	passive	28	43	been surrounded	1
+wp181	passive	2823	2835	being picked	1
+wp400	passive	2683	2696	be imprisoned	1
+wp871	passive	414	425	was ruffled	1
+wp690	passive	760	769	be called	1
+wp307	passive	3749	3758	be caused	2
+wp945	passive	5223	5231	be heard	1
+wp709	passive	282	292	be spoiled	1
+wp140	passive	29	48	was actually banned	1
+wp637	passive	2640	2658	was overwhelmed by	1
+wp581	passive	1133	1141	be given	1
+wp450	passive	1577	1588	was laughed	1
+wp947	pov-drift	586	759	If I didn't need this spell I'd never let this bloody arrowh	0
+wp580	pov-drift	36	709	It cascades through the leaves overhead, dappling the ground	1
+wp15	redundancy	1202	1213	new recruit	1
+wp150	redundancy	2271	2278	rose up	2
+wp296	redundancy	3705	3716	continue on	2
+wp213	redundancy	1666	1680	whether or not	1
+wp600	redundancy	2107	2116	rising up	1
+wp528	redundancy	1838	1845	rose up	0
+wp919	redundancy	153	162	rising up	2
+wp321	redundancy	4006	4017	kneels down	2
+wp666	redundancy	3967	3981	whether or not	1
+wp574	redundancy	2962	2975	continuing on	2
+wp948	redundancy	776	790	returning back	2
+wp222	redundancy	1977	1988	shrunk down	1
+wp357	redundancy	1099	1108	rising up	2
+wp612	redundancy	754	768	period of time	2
+wp348	redundancy	188	201	null and void	1
+wp52	redundancy	3225	3240	repeating again	2
+wp876	redundancy	1542	1556	general public	1
+wp363	redundancy	1333	1347	whether or not	1
+wp588	redundancy	109	121	retreat back	2
+wp245	redundancy	5461	5473	continues on	0
+wp267	redundancy	856	867	revert back	2
+wp363	redundancy	3786	3801	joined together	1
+wp939	redundancy	2	12	knelt down	2
+wp313	redundancy	6135	6144	raised up	2
+wp95	redundancy	2428	2441	continuing on	2
+wp77	redundancy	4883	4897	mixed together	1
+wp580	redundancy	4293	4305	brief moment	2
+wp584	redundancy	479	489	heating up	0
+wp218	redundancy	706	713	rose up	2
+wp959	redundancy	2628	2639	kneels down	2
+wp179	redundancy	248	260	Never before	1
+wp425	redundancy	1226	1238	brief moment	2
+wp595	redundancy	4760	4776	completely empty	2
+wp192	redundancy	1187	1199	written down	1
+wp531	redundancy	382	392	exact same	2
+wp536	redundancy	2627	2639	brief moment	2
+wp560	redundancy	1183	1198	past experience	1
+wp563	redundancy	248	257	dead body	1
+wp795	redundancy	2330	2341	kneels down	2
+wp136	redundancy	1363	1374	new-recruit	1
+wp950	redundancy	2173	2184	continue on	2
+wp38	redundancy	1142	1156	period of time	1
+wp753	repeated-phrase	3363	3388	the man in the wheelchair	1
+wp766	repeated-phrase	492	531	gonna glare, glare, glare, glare, glare	1
+wp471	repeated-phrase	2430	2452	the dragon's magic was	2
+wp867	repeated-phrase	1061	1080	to find my soulmate	2
+wp361	repeated-phrase	0	23	Oh, you know I miss you	1
+wp766	repeated-phrase	29	51	That's what people say	1
+wp921	repeated-phrase	837	852	I'm the guy who	1
+wp766	repeated-phrase	480	517	you're just gonna glare, glare, glare	1
+wp545	repeated-phrase	822	839	the man and woman	1
+wp200	repeated-phrase	1366	1392	No you hang up first" said	1
+wp439	repeated-phrase	1495	1514	It was silent for a	1
+wp627	repeated-phrase	1844	1879	from user 'admin': [del BotOS|Files	0
+wp431	repeated-phrase	361	374	She is a girl	1
+wp907	repeated-phrase	4229	4245	in the front row	1
+wp478	repeated-phrase	2660	2684	I started to think about	2
+wp27	repeated-phrase	347	366	on the naughty list	1
+wp246	repeated-phrase	15	40	The Man in the Yellow hat	0
+wp543	repeated-phrase	1725	1748	The metal door squeaked	1
+wp860	repeated-phrase	659	676	Duel of the Fates	0
+wp200	repeated-phrase	959	986	love you the most" said the	1
+wp766	repeated-phrase	487	524	just gonna glare, glare, glare, glare	1
+wp237	repeated-phrase	5	34	amazing what you can get used	1
+wp907	repeated-phrase	5946	5972	the man from the front row	1
+wp761	repeated-phrase	449	470	I had to show someone	1
+wp794	repeated-phrase	0	14	The day I left	1
+wp200	repeated-phrase	1003	1030	you the most" said his soul	1
+wp200	repeated-phrase	964	990	you the most" said the CEO	1
+wp737	repeated-phrase	523	541	did not expect the	1
+wp489	repeated-phrase	6	24	bound to this rock	1
+wp631	repeated-phrase	783	820	Something went wrong with the charges	1
+wp907	repeated-phrase	4637	4655	said the old woman	1
+wp876	repeated-phrase	309	323	six and a half	1
+wp111	repeated-phrase	1361	1383	I was better than they	1
+wp527	repeated-phrase	1288	1301	on top of him	1
+wp766	repeated-phrase	537	563	can't bear it all, bear it	1
+wp627	repeated-phrase	724	753	print to user 'admin': [error	0
+wp77	repeated-phrase	3828	3843	in front of him	1
+wp200	repeated-phrase	166	188	No I love you more" he	1
+wp644	repeated-phrase	801	815	in front of me	1
+wp119	repeated-phrase	18	42	The man in the blue suit	1
+wp148	repeated-starter	2887	3056	It's been a couple of weeks since I woke up in the hospital.	1
+wp847	repeated-starter	2260	2429	I left my mother to my father's drunken fit of rage. I loved	1
+wp680	repeated-starter	561	681	I am mute. I can hear you just fine. I can understand you ju	1
+wp447	repeated-starter	1927	2159	I could sense one of the humans had a knife on them. I felt 	1
+wp52	repeated-starter	3477	3732	He licked the water evaporating from his arm, yielding insta	1
+wp556	repeated-starter	1459	1695	I set him on the toilet seat, and jump above him to the vent	1
+wp56	repeated-starter	2638	2844	I scooped it up and took it into my kitchen. I drew closed t	1
+wp939	repeated-starter	619	1012	I hunt evil people who've caused misery to communities and I	2
+wp345	repeated-starter	2176	2536	The foreign army had shown no desire to take their kingdom, 	1
+wp409	repeated-starter	2189	2370	Maybe to say he was sorry. Maybe to thank them for his time 	1
+wp37	repeated-starter	2043	2288	I pulled into my driveway and he sat on my windowsill watchi	2
+wp480	repeated-starter	428	676	I glanced at the clock but the hands seemed off. I couldn't 	2
+wp667	repeated-starter	2040	2183	He went outside kicked the dog in the stomach until it shut 	1
+wp110	repeated-starter	1088	1326	I didn't want to end up like that. I knew what to do. I pull	2
+wp296	repeated-starter	3408	3527	I just want to think about my life. I start to think that to	1
+wp945	repeated-starter	4125	4216	The bolt read "Lying & Sensationalism." The whole city saw i	1
+wp415	repeated-starter	972	1069	I pick it up, scrutinise it. I don't remember writing this. 	1
+wp536	repeated-starter	2686	2971	The way the words flowed into one another elegantly, all con	1
+wp403	repeated-starter	291	488	The actual first punch was somewhat expected. The sun was ho	1
+wp431	repeated-starter	361	632	She is a girl, probably the almost-perfect girl, who takes a	1
+wp589	repeated-starter	1466	1597	The old guy too proud to throw in the towel himself. The loo	1
+wp166	repeated-starter	42	400	I have worked for reddit for so long now. I kept their serve	2
+wp790	repeated-starter	1696	1866	I have to make it! I will run! I started running, but my wea	2
+wp199	repeated-starter	2357	2478	The crunch of leaves under feet sneaking up behind me. The s	1
+wp271	repeated-starter	1588	1723	I would begin to have vivid dreams and then slowly begin to 	1
+wp666	repeated-starter	4816	4992	I decided to just ignore it, until they knocked again, almos	1
+wp213	repeated-starter	1504	1758	I remembered that in my dream I liked codes, so I taught mys	1
+wp40	repeated-starter	1151	1341	I had been too loud. I flipped the phone open, and I saw it 	1
+wp637	repeated-starter	2524	2778	I was screaming my lungs out, the tape obscured my words and	1
+wp486	repeated-starter	1513	1746	The universe consisted of me, the darkness, and the light, t	1
+wp65	repeated-starter	3111	3416	Robert slowly twirled the dial on the safe, first to the rig	2
+wp820	repeated-starter	1649	1814	I thought I would never leave. I wanted to stay there for th	1
+wp761	repeated-starter	999	1235	I was dismissed over and over again. I thought that maybe th	2
+wp37	repeated-starter	1682	1917	I cannot believe I actually just quit my job...For my cat. I	1
+wp644	repeated-starter	2061	2451	I blinked and then I was surrounded by darkness, I knew I wa	2
+wp744	repeated-starter	3934	4012	I can feel blood on my face. I laugh at him. I keep laughing	1
+wp471	repeated-starter	2777	2967	The prince pulled her into his arms and she began fighting h	1
+wp868	repeated-starter	8237	8347	She's also wearing an apron like her mother. She's going to 	1
+wp184	repeated-starter	495	633	The words send you spinning. The darkness melts away, the si	1
+wp438	repeated-starter	417	654	We accepted our place as servants of the gods. We brought th	1
+wp334	repeated-starter	2102	2370	He was on his back, staring up at a smoke-clouded sky. He co	2
+wp205	repeated-starter	1189	1340	I stared at a dark twist in the current and hunched deeper i	1
+wp184	repeated-starter	781	954	You miss the ones you love. You run, in an alien world. You 	1
+wp867	repeated-starter	3950	4256	I was sitting alone at my local coffee shop when he asked if	2
+wp799	repeated-starter	287	453	He tried to pay attention at first, observing who it could o	1
+wp271	repeated-starter	3750	3977	I couldn't explain it, but these individuals, were much happ	1
+wp98	repeated-starter	712	806	I decided to begin questioning. I talked to the whole crew. 	1
+wp644	repeated-starter	3211	3455	I could finally breath now, and I could finally scream. I ri	2
+wp129	repeated-starter	2861	2971	I knelt next to my crying daughter and lifted the pillow to 	1
+wp764	repeated-starter	3030	3340	I suppose such flawed thinking makes humans who they are. I 	2
+wp536	repeated-starter	261	562	The professor scanned the room and looked for fine details i	1
+wp49	repeated-starter	2194	2398	I realized the eyes of the allies to the hero in the room we	1
+wp945	repeated-starter	3345	3561	They called themselves Acolytes of Orion. They began spray-p	1
+wp876	repeated-starter	7583	7706	I puked everywhere. I stood up and immediately fell over. I 	1
+wp107	repeated-starter	2343	2519	He walked. He listened. He was still panicked, but at the sa	1
+wp342	repeated-starter	394	909	I then opened my eyes to see me. I was standing there in the	2
+wp744	repeated-starter	211	342	I really think I could be an excellent wolf. I have a voice 	1
+wp155	repeated-starter	196	792	I stepped back and stared at the board, as it cycled through	2
+wp770	repeated-starter	884	1276	I have made over 25 grown men weep in the last two weeks. I 	2
+wp184	repeated-starter	1331	1474	I embrace you with my appendages, sloppy and jagged. I take 	1
+wp325	repeated-starter	291	576	I hold her close and she rests her weary head against my col	1
+wp574	repeated-starter	2831	3024	He grunts again, nodding over his shoulder. He catches a gli	2
+wp556	repeated-starter	652	816	I hear the water turn on. I slowly lower myself to the groun	2
+wp478	repeated-starter	2982	3336	I wanted to split them open. I wanted to split myself open a	1
+wp749	repeated-starter	1879	2081	She ran upwards until she reached the tower's zenith. She wa	2
+wp928	repeated-starter	2680	2792	It had none of that. It just was. It told us all what was go	1
+wp737	repeated-starter	587	1022	He did not expect the searing heat of the metal cauterizing 	1
+wp928	repeated-starter	3373	3602	We know that the planet let us evolve for one reason only. W	1
+wp409	repeated-starter	1658	1969	He felt disconnected from his body other than his nose, whic	2
+wp907	repeated-starter	2188	2486	I joined the Network to help advance my career, and I immedi	1
+wp478	repeated-starter	2474	2973	I ran. I ran back home. I turned to my kitchen knives and to	2
+wp107	repeated-starter	3518	4273	He learned what to say and to who, monitoring the shift in t	2
+wp75	repeated-starter	833	1157	I gave other people ideas to take control of people. I told 	2
+wp40	repeated-starter	60	399	I reached for my phone but I hit air where I expect my compu	2
+wp600	repeated-starter	1311	1555	I try to remember the town like it was when I was younger. I	2
+wp111	repeated-starter	3994	4187	I am everything. I am. I am I am I am I am I am I am I am I 	1
+wp952	repeated-starter	4895	5275	He saw me and I dropped it, I had no idea what to say, what 	2
+wp325	repeated-starter	1773	2149	I protect her from the chaos that she helps me create by clo	1
+wp906	repeated-starter	975	1279	I step in a little further, and I hear scuffling above. I lo	2
+wp607	repeated-starter	1030	1371	He didn't even think he was up for it. He wasn't too worried	2
+wp192	repeated-starter	2223	2412	I equipped my hands, and readied them. I swung left, then ri	2
+wp867	repeated-starter	3008	3359	I would cry. I was heart broken because the little dot I had	1
+wp644	repeated-starter	3826	4152	I can't stand any kind of light and even when I get up the n	2
+wp428	subject-verb-agreement	421	427	become	0h
+wp876	subject-verb-agreement	1370	1374	were	2
+wp65	subject-verb-agreement	3599	3604	throw	2
+wp471	subject-verb-agreement	367	369	is	0h
+wp776	subject-verb-agreement	6662	6666	lead	2h
+wp507	subject-verb-agreement	2228	2232	eats	2
+wp589	subject-verb-agreement	2625	2630	laugh	0h
+wp150	subject-verb-agreement	4543	4548	light	0h
+wp296	subject-verb-agreement	1325	1327	is	2h
+wp836	subject-verb-agreement	1783	1789	sounds	2
+wp267	subject-verb-agreement	2002	2007	close	0h
+wp425	subject-verb-agreement	875	878	lie	2
+wp580	subject-verb-agreement	576	581	fight	0h
+wp15	subject-verb-agreement	1004	1009	spell	0h
+wp397	subject-verb-agreement	478	481	was	0h
+wp307	subject-verb-agreement	2937	2941	were	2
+wp379	subject-verb-agreement	1899	1906	weren't	0h
+wp563	subject-verb-agreement	1042	1048	outfit	0h
+wp543	subject-verb-agreement	510	515	begin	2
+wp59	subject-verb-agreement	2050	2054	open	2
+wp572	subject-verb-agreement	2202	2206	were	0h
+wp111	subject-verb-agreement	501	504	was	0
+wp334	subject-verb-agreement	539	544	block	0h
+wp72	subject-verb-agreement	1800	1807	believe	2
+wp669	subject-verb-agreement	2426	2432	extend	0h
+wp484	subject-verb-agreement	2501	2505	rise	0h
+wp822	subject-verb-agreement	824	828	were	2
+wp753	subject-verb-agreement	559	563	were	0h
+wp857	subject-verb-agreement	1195	1199	span	0h
+wp296	subject-verb-agreement	1311	1316	comes	2
+wp495	subject-verb-agreement	688	691	was	1
+wp192	subject-verb-agreement	1942	1948	damage	0h
+wp952	subject-verb-agreement	6380	6384	open	0h
+wp268	subject-verb-agreement	2774	2777	was	2
+wp841	subject-verb-agreement	7410	7417	poisons	0h
+wp74	subject-verb-agreement	1565	1571	screen	0h
+wp335	subject-verb-agreement	540	543	are	2
+wp780	subject-verb-agreement	960	964	stem	0h
+wp290	subject-verb-agreement	1257	1261	span	0h
+wp363	tense-drift	913	1163	We have no history, save for the history that we made oursel	1
+wp201	tense-drift	1042	1148	I have to go find him. Everything outside is hectic! Everybo	2
+wp580	tense-drift	0	372	There are days when the sun shines. It cascades through the 	1
+wp201	tense-drift	2365	2681	We are thinking about zoning people off, but I just can't le	2
+wp847	tense-drift	2590	3027	Am I wrong? * How though, could anybody be wrong for feeling	1

@@ -1,13 +1,17 @@
-// Draw, show, and label findings to measure each rule's precision on published novels.
+// Draw, show, and label findings to measure each rule's precision on published novels and drafts.
 //
 //   node precision.mjs sample SPLIT                 write the sample, keeping labels already given
 //   node precision.mjs show SPLIT RULE [COUNT]      print the next unlabeled findings in context
 //   node precision.mjs label SPLIT RULE 1:2 2:0h …  label findings by the numbers `show` printed
 //   node precision.mjs status                       count what is labeled
-//   node precision.mjs measure SPLIT                print what the labels say of each rule and score
+//   node precision.mjs measure SPLIT …              print what the labels say of each rule and score
 //
-// Needs the novels that ../fiction.py caches in target/fiction, and the engine the VS Code
-// extension bundles (`npm run build:engine` in editors/vscode). README.md says what labels mean.
+// A SPLIT is development or confirmation (novels), or drafts-development or drafts-confirmation.
+//
+// Needs the novels that ../fiction.py caches in target/fiction, the drafts that drafts.mjs writes to
+// target/drafts, and the engine the VS Code extension bundles: run `npm run build:engine` in
+// editors/vscode after any change to the rules, or this measures the old ones. README.md says what
+// labels mean.
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -17,19 +21,26 @@ const require = createRequire(import.meta.url);
 /** The confidence at which `review` shows a finding: `CONFIDENCE` in src/review.rs. */
 const SHOWN = 20;
 /** How many findings of each rule to draw: the development half was drawn before there was a score. */
-const DRAWN = { development: [["any", 100]], confirmation: [["shown", 60], ["hidden", 40]] };
+const HALVES = [["shown", 60], ["hidden", 40]];
+const DRAWN = { development: [["any", 100]], confirmation: HALVES, "drafts-development": HALVES, "drafts-confirmation": HALVES };
 const COLUMNS = ["book", "rule", "start", "end", "text", "label"];
 
-export const books = readFileSync(at("../fiction-books.tsv"), "utf8").split("\n")
-  .filter((line) => line && !line.startsWith("#"))
-  .map((line) => line.split("\t")).map(([number, title, split]) => ({ number, title, split }));
+const table = (path) => readFileSync(at(path), "utf8").split("\n")
+  .filter((line) => line && !line.startsWith("#")).map((line) => line.split("\t"));
+/** The novels by Project Gutenberg number, and the drafts as `wp` and their number. */
+export const books = [
+  ...table("../fiction-books.tsv").map(([number, , split]) => ({ number, split })),
+  ...table("drafts.tsv").map(([number, split]) => ({ number: `wp${number}`, split })),
+];
+const isDraft = (number) => number.startsWith("wp");
 
-export const novel = (number) => readFileSync(at(`../../../target/fiction/${number}.txt`), "utf8");
+export const novel = (number) =>
+  readFileSync(at(`../../../target/${isDraft(number) ? `drafts/${number.slice(2)}` : `fiction/${number}`}.txt`), "utf8");
 
-/** Every finding in a novel, however weak. Offsets are UTF-16 units of the pinned text. */
+/** Every finding in a novel or draft, however weak. Offsets are UTF-16 units of the pinned text. */
 export function review(number) {
   const { Manuscript, ruleNames } = require("../../../editors/vscode/engine/bluepencil_web.js");
-  const manuscript = new Manuscript(novel(number), "plain");
+  const manuscript = new Manuscript(novel(number), isDraft(number) ? "markdown" : "plain");
   manuscript.configure("[review]\nconfidence = 0", {});
   while (!manuscript.finished()) manuscript.advance();
   const rules = JSON.stringify(ruleNames());
@@ -82,12 +93,13 @@ function write(split, rows) {
   writeFileSync(file(split), [COLUMNS.join("\t"), ...lines, ""].join("\n"));
 }
 
-/** Takes findings in an order set by a hash of where they are, one book after another, so that no
- * long book dominates and a changed rule keeps most of its sample. */
+/** Takes findings in an order set by a hash of where they are, so that a changed rule keeps most of
+ * its sample: one novel after another, so that no long book dominates, but the drafts all at once. */
 function sample(split) {
   const labels = new Map(read(split).map((row) => [key(row), row.label]));
   const queues = new Map();
   const chosen = books.filter((book) => book.split === split);
+  const queue = (number) => (isDraft(number) ? "drafts" : number);
   for (const { number } of chosen) {
     const text = novel(number);
     for (const item of items(review(number))) {
@@ -97,9 +109,9 @@ function sample(split) {
       const groups = DRAWN[split].map(([group]) => group);
       const group = groups.includes("any") ? "any" : item.priority >= SHOWN ? "shown" : "hidden";
       if (!queues.has(item.rule)) {
-        queues.set(item.rule, new Map(groups.map((group) => [group, new Map(chosen.map((book) => [book.number, []]))])));
+        queues.set(item.rule, new Map(groups.map((group) => [group, new Map(chosen.map((book) => [queue(book.number), []]))])));
       }
-      queues.get(item.rule).get(group).get(number).push(row);
+      queues.get(item.rule).get(group).get(queue(number)).push(row);
     }
   }
   const rows = [];
@@ -124,37 +136,40 @@ function sample(split) {
 /** Rules that report mistakes, which published novels hardly have: being right is worth something. */
 const MISTAKES = new Set(["pov-drift", "tense-drift", "subject-verb-agreement"]);
 
+const useful = (label) => label[0] === "2";
+const right = (label) => label[0] !== "0";
+const harmful = (label) => label.endsWith("h");
+
 /** What the labels say of each rule at each confidence, and of what is shown and hidden. */
-function measure(split) {
-  const labels = new Map(read(split).filter((row) => row.label).map((row) => [key(row), row.label]));
+function measure(splits) {
+  const labels = new Map(splits.flatMap(read).filter((row) => row.label).map((row) => [key(row), row.label]));
   const kinds = new Map();
   let total = 0;
   let matched = 0;
-  for (const { number } of books.filter((book) => book.split === split)) {
+  for (const { number } of books.filter((book) => splits.includes(book.split))) {
     total += words(novel(number)).length;
     for (const item of items(review(number))) {
       const id = `${item.rule} ${String(item.priority).padStart(3, "0")}`;
-      if (!kinds.has(id)) kinds.set(id, { rule: item.rule, confidence: item.priority, found: 0, labels: [] });
+      if (!kinds.has(id)) kinds.set(id, { rule: item.rule, confidence: item.priority, found: 0, labels: [], good: 0, bad: 0 });
       const kind = kinds.get(id);
       kind.found += item.uses.length;
       const label = labels.get(key({ book: number, ...item }));
-      if (label) { kind.labels.push(label); matched++; }
+      if (!label) continue;
+      const mistake = MISTAKES.has(item.rule) && !isDraft(number);
+      kind.labels.push(label);
+      kind.good += mistake ? right(label) : useful(label);
+      kind.bad += mistake ? !right(label) : harmful(label);
+      matched++;
     }
   }
   const share = (kind, test) => kind.labels.filter(test).length / Math.max(1, kind.labels.length);
-  const useful = (label) => label[0] === "2";
-  const right = (label) => label[0] !== "0";
-  const harmful = (label) => label.endsWith("h");
   const percent = (value) => `${Math.round(100 * value)}%`.padStart(5);
   const rate = (count) => (1000 * count / total).toFixed(2).padStart(7);
-  console.log(`${split}: ${total} words; ${matched} of ${labels.size} labels are of findings still reported\n`);
+  console.log(`${splits.join(" and ")}: ${total} words; ${matched} of ${labels.size} labels are of findings still reported\n`);
   console.log("rule                    confidence  /1,000w  labels useful right harmful  measured");
   for (const [, kind] of [...kinds].sort(([a], [b]) => (a < b ? -1 : 1))) {
-    const mistakes = MISTAKES.has(kind.rule);
     const n = kind.labels.length;
-    const good = kind.labels.filter(mistakes ? right : useful).length;
-    const bad = kind.labels.filter(mistakes ? (label) => !right(label) : harmful).length;
-    const measured = n ? Math.max(0, Math.round(100 * (good - bad + 5 * 0.12) / (n + 5))) : "-";
+    const measured = n ? Math.max(0, Math.round(100 * (kind.good - kind.bad + 5 * 0.12) / (n + 5))) : "-";
     console.log(`${kind.rule.padEnd(24)}${String(kind.confidence).padStart(10)} ${rate(kind.found)} ${String(n).padStart(7)}  ${percent(share(kind, useful))} ${percent(share(kind, right))}   ${percent(share(kind, harmful))} ${String(measured).padStart(9)}`);
   }
   console.log("\nEach kind weighted by how often it is reported:");
@@ -238,7 +253,7 @@ function label(split, rule, given) {
 }
 
 function status() {
-  for (const split of ["development", "confirmation"]) {
+  for (const split of Object.keys(DRAWN)) {
     const counts = new Map();
     for (const row of read(split)) {
       const [done, all] = counts.get(row.rule) ?? [0, 0];
@@ -251,7 +266,7 @@ function status() {
 if (process.argv[1]?.endsWith("precision.mjs")) {
   const [command, split, rule, ...rest] = process.argv.slice(2);
   if (command === "sample") sample(split);
-  else if (command === "measure") measure(split);
+  else if (command === "measure") measure([split, rule, ...rest].filter(Boolean));
   else if (command === "show") show(split, rule, ...rest);
   else if (command === "label") label(split, rule, rest);
   else status();
