@@ -111,3 +111,52 @@ vital role
 watershed moment
 {weave} together
 woven into the fabric
+
+# --- Phrases professional writers changed when they edited machine-written fiction ---
+# Chosen from the edits in the LAMP corpus, https://github.com/salesforce/creativity_eval at 3d02987,
+# copyright (c) 2023 Salesforce, BSD-3-Clause. benchmarks/quality/edited_phrases.py checks them.
+a ...1 gesture of
+a ...1 mix of
+a ...1 reminder {of|that}
+a ...1 symphony
+a comforting
+a constant companion
+a delicate balance
+a fleeting
+a lingering
+a palpable
+a stark
+a stark contrast
+a strange sense of
+a symphony of
+a tapestry
+a tapestry of
+an unsettling
+bittersweet
+{buzz} with
+counterpoint to
+dimly lit
+filled with unspoken
+{hint} at
+just out of reach
+like a gentle
+of anticipation
+of uncertainty
+of unspoken
+palpable
+{seep} into
+{seem} to {hold|stretch|whisper|pulse|echo|hum}
+soft hum
+soundtrack to
+that bordered on
+that {spoke|speaks} of
+that threatened to
+the rhythmic
+threads of
+{tremble} slightly
+{unfold} like a
+unspoken {words|understanding|truths?|questions?|tension}
+voice steady
+web of
+with a subtle
+with the weight of

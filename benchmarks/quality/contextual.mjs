@@ -25,6 +25,9 @@ const cases = [
   ['cliches', 'cliche-idiom', false, '“It’s a piece of cake,” she said.'],
   ['cliches', 'cliche-fiction', true, 'Her heart was hammering wildly against her ribs.'],
   ['cliches', 'cliche-fiction', false, 'The carpenter hammered at the ribs of the hull.'],
+  ['cliches', 'cliche-fiction', true, 'She felt a sudden pang of regret.'],
+  ['cliches', 'ai-prose', true, 'His face held a strange mix of pride and fear.'],
+  ['cliches', 'ai-prose', false, 'She poured the mix of flour and salt into a bowl that held a pint.'],
   ['repetition', 'repeated-phrase', true, 'Open the long black gate. She opened the long black gate. He opened the long black gate.'],
   ['repetition', 'repeated-phrase', false, 'Open the long black gate. She opened the long green gate. He opened the short red gate.'],
 ];

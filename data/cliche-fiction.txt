@@ -68,3 +68,11 @@ goosebumps ...2 {along|down|on|up} {whose} {arms|skin|neck}
 pulse {verb:quicken|verb:race}
 shoulders {verb:slump|verb:sag}
 tears {verb:stream|verb:run|verb:roll} down {whose} {cheeks|face}
+
+# --- Phrases professional writers changed when they edited machine-written fiction ---
+# From the same edits as the last section of ai-slop.txt.
+{lose} in thought
+pang of
+{see} better days
+the only sound
+{wash} over {obj}

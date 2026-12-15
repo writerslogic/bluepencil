@@ -5,7 +5,7 @@ The rules surface passages for a writer to review. They do not score writing or 
 ## Rule checks
 
 - `node benchmarks/quality/run.mjs` (with `BLUEPENCIL_BIN` set) runs 22 labeled sentences for five rules.
-- `node benchmarks/quality/contextual.mjs` (with the Node addon built) runs 20 cases (7 positives, 13 controls) for echoes, starters, rhythm, clichés, and repeats; the controls include parallel openings, quoted replies, and dialect.
+- `node benchmarks/quality/contextual.mjs` (with the Node addon built) runs 23 cases (9 positives, 14 controls) for echoes, starters, rhythm, clichés, and repeats; the controls include parallel openings, quoted replies, and dialect.
 
 Both pass in full.
 
@@ -21,7 +21,7 @@ Rules were tuned on 16 novels. Findings in the other eight (653,000 words), befo
 
 | Rule | Before | After |
 | --- | ---: | ---: |
-| agreement | 128 | 59 |
+| agreement | 128 | 57 |
 | continuity | 119 | 21 |
 | tense | 140 | 133 |
 | person | 4 | 2 |
@@ -31,7 +31,7 @@ Rules were tuned on 16 novels. Findings in the other eight (653,000 words), befo
 | passive | 4,006 | 3,062 |
 | overused | 10,562 | 7,803 |
 | adverbs | 7,565 | 6,442 |
-| clichés | 10 | 160 |
+| clichés | 10 | 197 |
 | nominalizations | 3 | 43 |
 
 Edited novels have almost no agreement errors or misspelled names, so most findings of those two rules are false alarms. For style rules, fewer findings means less to read, not that the rest are useful. Clichés and nominalizations rose because their lists grew.
@@ -59,6 +59,26 @@ The scores come from 3,990 findings labeled useful, right but not useful, or wro
 - Findings in dialogue are marked down, partly because the labeling instructions say that what a character says is theirs to say badly.
 - Shifts of person are hidden because the rule misfires where a book changes narrator, as in a collection of stories or a preface, and not because such shifts do not matter.
 
+### What professional editors changed
+
+The labels above are one reader's. [`edited_phrases.py`](https://github.com/writerslogic/bluepencil/blob/main/benchmarks/quality/edited_phrases.py) asks a different question: when professional writers edited a passage, did they change what BluePencil marks? It reads the 199 test passages of the [LAMP corpus](https://github.com/salesforce/creativity_eval), literary paragraphs written by language models and edited by people:
+
+```sh
+uv run --no-project benchmarks/quality/edited_phrases.py target/release/bluepencil target/lamp
+```
+
+| | Per 1,000 words | Changed on their own | Changed with their sentence | Left alone | Chance, on their own |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Shown, before | 4.2 | 18% | 36% | 46% | 12% |
+| Phrases added | 4.8 | 24% | 40% | 36% | 13% |
+| Shown, now | 9.0 | 21% | 38% | 41% | 12% |
+| Hidden, now | 46.6 | 14% | 33% | 52% | 11% |
+
+Most short edits in the corpus fell on words that no rule marks. The last sections of `ai-slop.txt` and `cliche-fiction.txt` hold phrases those editors often changed and published novels seldom use, such as "a mix of", "a pang of", and "seemed to hold". They were chosen from the corpus's other 994 passages and then tested here once.
+
+- **They matter most for prose drafted with a language model.** In the 841 stories people wrote, they add one finding in about 7,000 words.
+- **The scores say little about what these editors changed**: findings that are shown did only somewhat better than hidden ones. A ranking learned from the edits did better on passages like these, but not on novels and articles revised by people, so it is not used.
+
 ### Word habits
 
 A `habit` is a word that the adverb, filter, or hedge rules flag more often than its [limit](https://github.com/writerslogic/bluepencil/blob/main/data/habit-limits.md), by more than chance would explain. It needs a book, so it was measured apart from the rest, on twelve novels pinned before any of its findings there were read. Five are from 1956 to 1963, and none is behind the limits. [`habits.py`](https://github.com/writerslogic/bluepencil/blob/main/benchmarks/quality/habits.py) fetches them and prints the findings beside their labels:
@@ -67,7 +87,7 @@ A `habit` is a word that the adverb, filter, or hedge rules flag more often than
 uv run --no-project benchmarks/quality/habits.py target/release/bluepencil target/habits --show
 ```
 
-At [`52ce2ec`](https://github.com/writerslogic/bluepencil/commit/52ce2ec) it reported 32 habits in 864,000 words: 13 useful, 16 right but not useful, and 3 wrong. The three were "golly", twice, and a name, and no longer appear. In the 24 novels behind the limits, with each compared against the other 23, 47 of 92 were useful. These are edited books, and Claude gave the labels here too. A limit comes from whole books, so a habit in a short text may belong to one scene: of those found in passages of 1,000 words, the shortest it reads, half held for the whole book, and of those found in 20,000 words, nine in ten did.
+At [`52ce2ec`](https://github.com/writerslogic/bluepencil/commit/52ce2ec) it reported 32 habits in 864,000 words: 13 useful, 16 right but not useful, and 3 wrong. The three were "golly", twice, and a name, and no longer appear. These are edited books, and Claude gave the labels here too. A limit comes from whole books, so a habit in a short text may belong to one scene: of those found in passages of 1,000 words, the shortest it reads, half held for the whole book, and of those found in 20,000 words, nine in ten did.
 
 ### An earlier version
 
