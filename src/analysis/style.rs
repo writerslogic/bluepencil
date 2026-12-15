@@ -1,6 +1,8 @@
 //! Fused sentence-local diagnostics over the shared token stream.
+use std::cell::LazyCell;
+
 use crate::engine::Diagnostic;
-use crate::lexicon::cliche_rule;
+use crate::lexicon::{Start, cliche_rule};
 use crate::{Document, Finding, Lexicons, Paragraph};
 
 /// Every rule name the cliche lists report under.
@@ -58,10 +60,12 @@ pub(crate) fn find_words(
         {
             out.push(Finding { rule: "adverb", message: w.lower.as_str().to_owned(), span: w.span });
         }
+        let start = LazyCell::new(|| Start::new(prose, sentence, i));
         let quoted = (filter || hedges || cliches) && paragraph.quoted_at(w.span.start);
         if filter
             && i >= next[0]
-            && let Some(hit) = lex.filter.match_at(prose, sentence, i, quoted)
+            && lex.filter.reads(quoted)
+            && let Some(hit) = lex.filter.match_at(*start)
         {
             next[0] = hit.next;
             if hit.next > i + 1 || !super::filter_words::other_use(prose, sentence, i, lex) {
@@ -70,14 +74,15 @@ pub(crate) fn find_words(
         }
         if tics
             && i >= next[1]
-            && let Some(hit) = lex.tics.match_at(prose, sentence, i)
+            && let Some(hit) = lex.tics.match_at(*start)
         {
             next[1] = hit.next;
             out.push(Finding { rule: "tic", message: hit.text, span: hit.span });
         }
         if hedges
             && i >= next[2]
-            && let Some((hit, kind)) = lex.hedges.match_at(prose, sentence, i, quoted)
+            && lex.hedges.reads(quoted)
+            && let Some((hit, kind)) = lex.hedges.match_at(*start)
         {
             next[2] = hit.next;
             if !super::hedges::literal_size(sentence, &hit.text, hit.next) {
@@ -86,7 +91,7 @@ pub(crate) fn find_words(
         }
         if cliches
             && i >= next[3]
-            && let Some(hit) = lex.cliches.match_at(prose, sentence, i, quoted)
+            && let Some(hit) = lex.cliches.match_at(*start, quoted)
         {
             next[3] = hit.next;
             if !super::cliches::literal_food_phrase(&sentence.words, i, &hit.text) {
@@ -102,7 +107,7 @@ pub(crate) fn find_words(
         }
         if enabled(Diagnostic::Nominalizations)
             && i >= next[5]
-            && let Some(hit) = lex.nominalizations.match_at(prose, sentence, i)
+            && let Some(hit) = lex.nominalizations.match_at(*start)
         {
             next[5] = hit.next;
             let mut message = hit.text;

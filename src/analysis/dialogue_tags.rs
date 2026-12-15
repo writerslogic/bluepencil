@@ -2,7 +2,7 @@ use schemars::JsonSchema;
 use serde::Serialize;
 
 use crate::document::{Document, Paragraph, Word};
-use crate::lexicon::{Lexicons, TagRegister};
+use crate::lexicon::{Lexicons, Start, TagRegister};
 use crate::span::Span;
 
 /// How many words on either side of a line of dialogue count as "attached" to it.
@@ -192,24 +192,25 @@ fn tag_after(doc: &Document, p: &Paragraph, dialogue: Span, lex: &Lexicons) -> O
             let qualified = sentence.words[i..].iter().find(|w| w.span.start >= span.end);
             Some(Tag { span, kind, adverb: qualified.is_some_and(|w| adverb(w, lex)) })
         };
+        let start = Start::new(&doc.prose, sentence, i);
         if adjacent && !nominal {
-            if comma && let Some(hit) = lex.tags.beats.match_at(&doc.prose, sentence, i) {
+            if comma && let Some(hit) = lex.tags.beats.match_at(start) {
                 return found(hit.span, TagKind::Beat);
             }
-            if let Some(hit) = lex.tags.bookism_at(&doc.prose, sentence, i)
+            if let Some(hit) = lex.tags.bookism_at(start)
                 && !takes_object(hit.span.end)
             {
                 return found(hit.span, TagKind::Showy);
             }
         }
-        if let Some((hit, register)) = lex.tags.speech_at(&doc.prose, sentence, i)
+        if let Some((hit, register)) = lex.tags.speech_at(start)
             && (register == TagRegister::Core || adjacent && !nominal && !takes_object(hit.span.end))
         {
             return found(hit.span, if lex.tags.is_flagged(register) { TagKind::Showy } else { TagKind::Plain });
         }
         if adjacent
             && !nominal
-            && let Some(hit) = lex.tags.thought.match_at(&doc.prose, sentence, i)
+            && let Some(hit) = lex.tags.thought.match_at(start)
         {
             return found(hit.span, TagKind::Thought);
         }
@@ -236,12 +237,13 @@ fn tag_before(doc: &Document, p: &Paragraph, dialogue: Span, lex: &Lexicons) -> 
             (between.is_empty() || qualified.is_some_and(|w| adverb(w, lex) && doc.text(w.span) == between))
                 .then_some(!between.is_empty())
         };
-        if let Some(hit) = lex.tags.bookism_at(&doc.prose, sentence, i)
+        let start = Start::new(&doc.prose, sentence, i);
+        if let Some(hit) = lex.tags.bookism_at(start)
             && let Some(adverb) = lead_in(hit.span.end)
         {
             return Some(Tag { span: hit.span, kind: TagKind::Showy, adverb });
         }
-        if let Some((hit, register)) = lex.tags.speech_at(&doc.prose, sentence, i) {
+        if let Some((hit, register)) = lex.tags.speech_at(start) {
             let adjacent = lead_in(hit.span.end);
             if adjacent.is_some() || register == TagRegister::Core {
                 let qualified = || sentence.words.get(hit.next).is_some_and(|w| adverb(w, lex));
@@ -249,7 +251,7 @@ fn tag_before(doc: &Document, p: &Paragraph, dialogue: Span, lex: &Lexicons) -> 
                 return Some(Tag { span: hit.span, kind, adverb: adjacent.unwrap_or_else(qualified) });
             }
         }
-        if let Some(hit) = lex.tags.thought.match_at(&doc.prose, sentence, i)
+        if let Some(hit) = lex.tags.thought.match_at(start)
             && let Some(adverb) = lead_in(hit.span.end)
         {
             return Some(Tag { span: hit.span, kind: TagKind::Thought, adverb });
@@ -265,7 +267,7 @@ pub fn unquoted_thoughts(doc: &Document, lex: &Lexicons) -> Vec<Span> {
         for (index, sentence) in p.sentences.iter().enumerate() {
             let words = &sentence.words;
             for i in 1..words.len() {
-                let Some(hit) = lex.tags.thought.match_at(&doc.prose, sentence, i) else { continue };
+                let Some(hit) = lex.tags.thought.match_at(Start::new(&doc.prose, sentence, i)) else { continue };
                 let subject = &words[i - 1];
                 let named = doc.text(subject.span).starts_with(char::is_uppercase);
                 let tail = doc.prose[hit.span.end..sentence.span.end].trim_start();

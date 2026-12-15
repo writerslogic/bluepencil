@@ -73,23 +73,32 @@ pub(crate) struct Hit<'a> {
     pub next: usize,
 }
 
+/// A word of a sentence at which phrases may start, prepared once for every list.
+#[derive(Clone, Copy)]
+pub(crate) struct Start<'a> {
+    prose: &'a str,
+    sentence: &'a Sentence,
+    word: usize,
+    key: &'a str,
+}
+
+impl<'a> Start<'a> {
+    pub(crate) fn new(prose: &'a str, sentence: &'a Sentence, word: usize) -> Self {
+        Self { prose, sentence, word, key: pattern::key(&sentence.words[word].lower) }
+    }
+}
+
 impl PhraseSet {
-    /// The longest phrase starting at word `i`; earlier groups win ties.
-    pub(crate) fn match_at(&self, prose: &str, sentence: &Sentence, i: usize) -> Option<Hit<'_>> {
-        self.match_group(prose, sentence, i, |_| true)
+    /// The longest phrase that starts there; earlier groups win ties.
+    pub(crate) fn match_at(&self, start: Start<'_>) -> Option<Hit<'_>> {
+        self.match_group(start, |_| true)
     }
 
-    pub(crate) fn match_group(
-        &self,
-        prose: &str,
-        sentence: &Sentence,
-        i: usize,
-        accept: impl Fn(u8) -> bool,
-    ) -> Option<Hit<'_>> {
+    pub(crate) fn match_group(&self, start: Start<'_>, accept: impl Fn(u8) -> bool) -> Option<Hit<'_>> {
+        let Start { prose, sentence, word: i, key: first } = start;
+        let candidates = self.by_first.get(first)?;
         let words = &sentence.words;
         let lower = words[i].lower.as_str();
-        let first = pattern::key(lower);
-        let candidates = self.by_first.get(first)?;
         // "cutting-edge" is one word here and two in a pattern.
         let whole = lower.trim_matches('_').len() == first.len();
         let following = words.get(i + 1).map_or("", |word| pattern::key(&word.lower));
@@ -316,9 +325,9 @@ impl Cliches {
         self.set.remove_all(items);
     }
 
-    pub(crate) fn match_at(&self, prose: &str, sentence: &Sentence, i: usize, quoted: bool) -> Option<Hit<'_>> {
+    pub(crate) fn match_at(&self, start: Start<'_>, quoted: bool) -> Option<Hit<'_>> {
         let idioms = !quoted || self.idioms_in_quotes;
-        self.set.match_group(prose, sentence, i, |group| idioms || group != ClicheList::Idioms as u8)
+        self.set.match_group(start, |group| idioms || group != ClicheList::Idioms as u8)
     }
 }
 
@@ -375,8 +384,12 @@ impl Filters {
         self.set.remove_all(items);
     }
 
-    pub(crate) fn match_at(&self, prose: &str, sentence: &Sentence, i: usize, quoted: bool) -> Option<Hit<'_>> {
-        (self.in_quotes || !quoted).then(|| self.set.match_at(prose, sentence, i)).flatten()
+    pub(crate) fn reads(&self, quoted: bool) -> bool {
+        self.in_quotes || !quoted
+    }
+
+    pub(crate) fn match_at(&self, start: Start<'_>) -> Option<Hit<'_>> {
+        self.set.match_at(start)
     }
 }
 
@@ -446,17 +459,12 @@ impl Hedges {
         self.set.remove_all(items);
     }
 
-    pub(crate) fn match_at(
-        &self,
-        prose: &str,
-        sentence: &Sentence,
-        i: usize,
-        quoted: bool,
-    ) -> Option<(Hit<'_>, HedgeKind)> {
-        if quoted && !self.in_quotes {
-            return None;
-        }
-        let hit = self.set.match_at(prose, sentence, i)?;
+    pub(crate) fn reads(&self, quoted: bool) -> bool {
+        self.in_quotes || !quoted
+    }
+
+    pub(crate) fn match_at(&self, start: Start<'_>) -> Option<(Hit<'_>, HedgeKind)> {
+        let hit = self.set.match_at(start)?;
         let kind = HedgeKind::ALL[hit.group as usize];
         Some((hit, kind))
     }
@@ -578,12 +586,12 @@ impl TagLexicon {
         self.flagged & (1 << register as u8) != 0
     }
 
-    pub(crate) fn bookism_at(&self, prose: &str, sentence: &Sentence, i: usize) -> Option<Hit<'_>> {
-        self.bookisms.match_group(prose, sentence, i, |mild| mild == 0 || self.mild_bookisms)
+    pub(crate) fn bookism_at(&self, start: Start<'_>) -> Option<Hit<'_>> {
+        self.bookisms.match_group(start, |mild| mild == 0 || self.mild_bookisms)
     }
 
-    pub(crate) fn speech_at(&self, prose: &str, sentence: &Sentence, i: usize) -> Option<(Hit<'_>, TagRegister)> {
-        let hit = self.speech.match_at(prose, sentence, i)?;
+    pub(crate) fn speech_at(&self, start: Start<'_>) -> Option<(Hit<'_>, TagRegister)> {
+        let hit = self.speech.match_at(start)?;
         let register = TagRegister::ALL[hit.group as usize];
         Some((hit, register))
     }
@@ -598,8 +606,8 @@ pub struct NominalizationSet {
 }
 
 impl NominalizationSet {
-    pub(crate) fn match_at(&self, prose: &str, sentence: &Sentence, i: usize) -> Option<Hit<'_>> {
-        self.phrases.match_at(prose, sentence, i)
+    pub(crate) fn match_at(&self, start: Start<'_>) -> Option<Hit<'_>> {
+        self.phrases.match_at(start)
     }
     /// Parses `phrase\tsuggested verb` rows, one per line.
     ///

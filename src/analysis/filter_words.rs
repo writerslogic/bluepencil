@@ -1,6 +1,6 @@
 use super::Finding;
 use crate::document::{Document, Sentence};
-use crate::lexicon::Lexicons;
+use crate::lexicon::{Lexicons, Start};
 
 pub fn find(doc: &Document, lex: &Lexicons) -> Vec<Finding> {
     super::style::find(doc, lex, &[crate::Diagnostic::Filter])
@@ -42,7 +42,8 @@ fn noun(sentence: &Sentence, i: usize) -> bool {
 
 fn attributes(prose: &str, sentence: &Sentence, i: usize, lex: &Lexicons) -> bool {
     let words = &sentence.words;
-    if lex.tags.speech_at(prose, sentence, i).is_none() && lex.tags.thought.match_at(prose, sentence, i).is_none() {
+    let start = Start::new(prose, sentence, i);
+    if lex.tags.speech_at(start).is_none() && lex.tags.thought.match_at(start).is_none() {
         return false;
     }
     let after = prose[words[i].span.end..].trim_start_matches([',', ':']).trim_start();

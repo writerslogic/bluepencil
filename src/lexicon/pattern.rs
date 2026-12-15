@@ -502,14 +502,15 @@ fn folds_to(text: &str, word: &str) -> bool {
 
 /// Length of the word at the start of `text`: letters, digits, and apostrophes between them.
 fn word_end(text: &str) -> usize {
-    let mut end = 0;
-    let mut chars = text.char_indices().peekable();
-    while let Some((i, c)) = chars.next() {
-        let joins = is_apostrophe(c) && chars.peek().is_some_and(|(_, next)| next.is_alphanumeric());
+    let plain = |text: &str| text.bytes().take_while(u8::is_ascii_alphanumeric).count();
+    let mut end = plain(text);
+    while let Some(c) = text[end..].chars().next() {
+        let after = end + c.len_utf8();
+        let joins = is_apostrophe(c) && text[after..].starts_with(char::is_alphanumeric);
         if !(c.is_alphanumeric() || ('\u{300}'..='\u{36f}').contains(&c) || joins) {
             break;
         }
-        end = i + c.len_utf8();
+        end = after + plain(&text[after..]);
     }
     end
 }
