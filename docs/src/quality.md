@@ -74,7 +74,7 @@ uv run --no-project benchmarks/quality/edited_phrases.py target/release/bluepenc
 | Shown, now | 9.0 | 21% | 38% | 41% | 12% |
 | Hidden, now | 46.6 | 14% | 33% | 52% | 11% |
 
-Most short edits in the corpus fell on words that no rule marks. The last sections of `ai-slop.txt` and `cliche-fiction.txt` hold phrases those editors often changed and published novels seldom use, such as "a mix of", "a pang of", and "seemed to hold". They were chosen from the corpus's other 994 passages and then tested here once.
+Most short edits in the corpus fell on words that no rule marks. The last sections of `ai-slop.txt` and `cliche-fiction.txt` hold phrases those editors often changed and published novels seldom use, such as "a mix of", "a pang of", and "seemed to hold". They were chosen from the corpus's other 994 passages and then tested here once. Three longer forms, such as "a stark contrast", were added after that test so that the whole phrase is marked; the table includes them.
 
 - **They matter most for prose drafted with a language model.** In the 841 stories people wrote, they add one finding in about 7,000 words.
 - **The scores say little about what these editors changed**: findings that are shown did only somewhat better than hidden ones. A ranking learned from the edits did better on passages like these, but not on novels and articles revised by people, so it is not used.

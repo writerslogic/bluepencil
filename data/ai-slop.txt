@@ -114,7 +114,7 @@ woven into the fabric
 
 # --- Phrases professional writers changed when they edited machine-written fiction ---
 # Chosen from the edits in the LAMP corpus, https://github.com/salesforce/creativity_eval at 3d02987,
-# copyright (c) 2023 Salesforce, BSD-3-Clause. benchmarks/quality/edited_phrases.py checks them.
+# copyright (c) 2023 Salesforce, BSD-3-Clause (lamp-LICENSE). benchmarks/quality/edited_phrases.py checks them.
 a ...1 gesture of
 a ...1 mix of
 a ...1 reminder {of|that}
