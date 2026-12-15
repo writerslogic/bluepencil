@@ -36,7 +36,7 @@ All notable changes to this project are documented here. The format follows [Kee
 ### Fixed
 
 - Word imports keep characters written as XML entities, such as `&`, `<`, and `>`, and treat `*`, `_`, and `<` in the text as prose instead of markup. Documents over 64 MiB are rejected instead of cut off.
-- Commands that do not use character names or dialogue, such as `count`, `readability`, `profile`, `rhythm`, and the word lists, run about ten times faster on long manuscripts.
+- Commands that do not use character names or dialogue, such as `count`, `readability`, `profile`, `rhythm`, and the word lists, run about ten times faster on long manuscripts. Other commands read several files at once, and `report` also measures them at once.
 - The editor engine no longer leaves echoes marked incomplete forever after an edit discards evidence that was supplied while extraction is off. When Narrative Graph refuses a text for a reason other than its length, the rules that need its evidence are now withdrawn, as they are when the refusal is already known.
 - Manuscripts over 1 MiB are read in parts, so dialogue and character names are recognized in them again. 0.4.0 skipped the rules that need them in the analysis engine, and the CLI treated all dialogue as narration. `Document::graph` stays empty and `Document::graph_error` still holds the reason.
 - `tense` and `pov` ignore every quotation, not only the ones attributed as dialogue.
