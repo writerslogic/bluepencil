@@ -6,6 +6,8 @@
 
 The novels date from 1813 to 1926 and went through editing. A draft has more to mark, so these numbers say how the rules compare and how often they are simply wrong. They do not say how useful a rule is on a manuscript. Only what a rule reports is labeled, so nothing here measures what the rules miss.
 
+`development-echoes.tsv` holds 116 more echoes in the narration of the development novels, drawn evenly across three distances and three levels of word rarity, because echoes are the most frequent rule. It is not a fair sample of the rule: use it to compare those groups.
+
 ## Labels
 
 Read the passage as an editor would read a page of a new novel, without giving credit for the author's name.
