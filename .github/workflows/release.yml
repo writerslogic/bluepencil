@@ -2,9 +2,7 @@ name: Release
 permissions:
   contents: read
 
-# A pushed version tag publishes the crate and attaches the VS Code extension to a
-# GitHub release. The npm tarball is published by release-node.yml. No per-platform
-# archives or installers are built.
+# The npm tarball is published by release-node.yml.
 on:
   push:
     tags:

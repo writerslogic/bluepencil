@@ -1,6 +1,6 @@
 # English agreement lexical evidence
 
-`agreement_lexicon.rs` lists observed word readings and present-tense verb pairs. The generator is `benchmarks/quality/build_agreement_lexicon.py`. It reads only the training split of the treebank and uses no evaluation references.
+`agreement_lexicon.rs` lists observed word readings and present-tense verb pairs. The generator is [build_agreement_lexicon.py](../benchmarks/quality/build_agreement_lexicon.py). It reads only the training split of the treebank and uses no evaluation references.
 
 - Universal Dependencies English Web Treebank, `en_ewt-ud-train.conllu` at `491be069d36e378f67c29f183699eea88308ea42`, CC BY-SA 4.0. The treebank contributors are credited by name upstream. [Attribution and treebank documentation](https://universaldependencies.org/treebanks/en_ewt/)
 - GECToR, `data/verb-form-vocab.txt` at `3d41d2841512d2690cffce1b5ac6795fe9a0a5dd`, Apache-2.0. Only pairs from lemmas observed in the treebank are retained. [Verb-form inventory](https://github.com/grammarly/gector/blob/3d41d2841512d2690cffce1b5ac6795fe9a0a5dd/data/verb-form-vocab.txt)

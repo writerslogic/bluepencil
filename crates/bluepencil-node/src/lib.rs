@@ -12,21 +12,24 @@ use bluepencil::analysis::{
 };
 use bluepencil::lexicon::WordSet;
 use bluepencil::stats::{Summary, per_thousand};
+use bluepencil::text::normalize::visible;
 use bluepencil::{Document, Finding, Format, Lexicons, Span};
 use napi_derive::napi;
 
 const EXCERPT_CHARS: usize = 80;
 
-/// Parses the `format` option: `"markdown"` (default), `"plain"`, or
-/// `"fountain"`. Markup is blanked out of the prose so headings and screenplay
+/// Parses the `format` option: `"markdown"` (default), `"plain"`, `"fountain"`,
+/// `"html"`, or `"latex"`. Markup is blanked out of the prose so headings and screenplay
 /// elements never count as sentences.
 fn format_of(f: Option<String>) -> napi::Result<Format> {
     match f.as_deref() {
         None | Some("markdown") => Ok(Format::Markdown),
         Some("plain") => Ok(Format::Plain),
         Some("fountain") => Ok(Format::Fountain),
+        Some("html") => Ok(Format::Html),
+        Some("latex") => Ok(Format::Latex),
         Some(other) => Err(napi::Error::from_reason(format!(
-            "unknown format {other:?}: expected \"markdown\", \"plain\", or \"fountain\""
+            "unknown format {other:?}: expected \"markdown\", \"plain\", \"fountain\", \"html\", or \"latex\""
         ))),
     }
 }
@@ -46,7 +49,8 @@ pub struct Location {
 /// A located observation a writer may want to act on.
 #[napi(object)]
 pub struct StyleFinding {
-    /// `adverb`, `filter`, `hedge`, `cliche`, `tic`, `passive`, `nominal`,
+    /// `adverb`, `filter`, `hedge`, `cliche`,
+    /// `cliche-idiom`, `cliche-fiction`, `cliche-essay`, `redundancy`, `ai-prose`, `tic`, `passive`, `nominal`,
     /// `monotony`, `long-sentence`, or `repeated-starter`.
     pub rule: String,
     pub message: String,
@@ -126,7 +130,7 @@ fn parse(text: String, format: Option<String>) -> napi::Result<Document> {
 }
 
 fn excerpt(doc: &Document, span: Span) -> String {
-    let flat = span.slice(&doc.prose).split_whitespace().collect::<Vec<_>>().join(" ");
+    let flat = visible(span.slice(&doc.prose)).split_whitespace().collect::<Vec<_>>().join(" ");
     let chars: Vec<char> = flat.chars().collect();
     if chars.len() <= EXCERPT_CHARS {
         return flat;
@@ -183,7 +187,7 @@ fn word_counts(items: Vec<(String, usize)>) -> Vec<WordCount> {
 
 #[napi(object)]
 pub struct StyleOptions {
-    /// `"markdown"` (default), `"plain"`, or `"fountain"`.
+    /// `"markdown"` (default), `"plain"`, `"fountain"`, `"html"`, or `"latex"`.
     pub format: Option<String>,
     /// Extra words or phrases to flag as personal tics (`rule: "tic"`).
     pub tics: Option<Vec<String>>,
@@ -221,12 +225,12 @@ pub struct StyleReport {
     pub findings: Vec<StyleFinding>,
 }
 
-fn lexicons(tics: Option<Vec<String>>) -> Lexicons {
+fn lexicons(tics: Option<Vec<String>>) -> napi::Result<Lexicons> {
     let mut lex = Lexicons::default();
     if let Some(words) = tics {
-        lex.tics.extend(words.iter().map(String::as_str));
+        lex.tics.extend(words.iter().map(String::as_str)).map_err(|e| napi::Error::from_reason(e.to_string()))?;
     }
-    lex
+    Ok(lex)
 }
 
 /// Flag adverbs, filter words, hedges and intensifiers, clichés, personal
@@ -235,7 +239,7 @@ fn lexicons(tics: Option<Vec<String>>) -> Lexicons {
 pub fn check_style(text: String, options: Option<StyleOptions>) -> napi::Result<StyleReport> {
     let options = options.unwrap_or(StyleOptions { format: None, tics: None });
     let doc = parse(text, options.format)?;
-    let lex = lexicons(options.tics);
+    let lex = lexicons(options.tics)?;
     let mut all = bluepencil::analysis::style::find(&doc, &lex, &bluepencil::analysis::style::LOCAL_DIAGNOSTICS);
     let style_counts = bluepencil::analysis::style::counts(&all);
     let words = doc.word_count();
@@ -266,7 +270,7 @@ pub fn check_style(text: String, options: Option<StyleOptions>) -> napi::Result<
 
 #[napi(object)]
 pub struct EchoOptions {
-    /// `"markdown"` (default), `"plain"`, or `"fountain"`.
+    /// `"markdown"` (default), `"plain"`, `"fountain"`, `"html"`, or `"latex"`.
     pub format: Option<String>,
     /// Max words between two uses for them to count as an echo. Default 50.
     pub window: Option<u32>,
@@ -320,7 +324,7 @@ pub fn find_echoes(text: String, options: Option<EchoOptions>) -> napi::Result<V
 
 #[napi(object)]
 pub struct RepeatOptions {
-    /// `"markdown"` (default), `"plain"`, or `"fountain"`.
+    /// `"markdown"` (default), `"plain"`, `"fountain"`, `"html"`, or `"latex"`.
     pub format: Option<String>,
     /// Shortest phrase length in words. Default 3.
     pub min_words: Option<u32>,
@@ -363,7 +367,7 @@ pub fn find_repeats(text: String, options: Option<RepeatOptions>) -> napi::Resul
 
 #[napi(object)]
 pub struct RhythmOptions {
-    /// `"markdown"` (default), `"plain"`, or `"fountain"`.
+    /// `"markdown"` (default), `"plain"`, `"fountain"`, `"html"`, or `"latex"`.
     pub format: Option<String>,
     /// Consecutive sentences of similar length that count as monotonous. Default 4.
     pub run: Option<u32>,
@@ -405,7 +409,7 @@ pub fn analyze_rhythm(text: String, options: Option<RhythmOptions>) -> napi::Res
 
 #[napi(object)]
 pub struct StarterOptions {
-    /// `"markdown"` (default), `"plain"`, or `"fountain"`.
+    /// `"markdown"` (default), `"plain"`, `"fountain"`, `"html"`, or `"latex"`.
     pub format: Option<String>,
     /// Consecutive sentences opening with the same word to flag. Default 3.
     pub run: Option<u32>,
@@ -436,7 +440,7 @@ pub fn sentence_starters(text: String, options: Option<StarterOptions>) -> napi:
 
 #[napi(object)]
 pub struct FormatOptions {
-    /// `"markdown"` (default), `"plain"`, or `"fountain"`.
+    /// `"markdown"` (default), `"plain"`, `"fountain"`, `"html"`, or `"latex"`.
     pub format: Option<String>,
 }
 
@@ -444,7 +448,8 @@ pub struct FormatOptions {
 pub struct Attribution {
     pub dialogue: Location,
     pub tag: Option<Location>,
-    /// `plain` (said/asked), `showy` (exclaimed, snapped), or null when untagged.
+    /// `plain` (said/asked), `showy` (exclaimed, snapped), `thought` (wondered),
+    /// `beat` (an action punctuated as speech: "“Fine,” she shrugged"), or null when untagged.
     pub kind: Option<String>,
     /// Whether the tag carries an adverb ("she said softly").
     pub adverb: bool,
@@ -482,6 +487,8 @@ pub fn analyze_dialogue(text: String, options: Option<FormatOptions>) -> napi::R
             kind: a.kind.map(|k| match k {
                 TagKind::Plain => "plain".to_string(),
                 TagKind::Showy => "showy".to_string(),
+                TagKind::Thought => "thought".to_string(),
+                TagKind::Beat => "beat".to_string(),
             }),
             adverb: a.adverb,
             speaker: a.speaker,
@@ -550,7 +557,7 @@ pub struct Overused {
 
 #[napi(object)]
 pub struct ReportOptions {
-    /// `"markdown"` (default), `"plain"`, or `"fountain"`.
+    /// `"markdown"` (default), `"plain"`, `"fountain"`, `"html"`, or `"latex"`.
     pub format: Option<String>,
     pub tics: Option<Vec<String>>,
     /// How many top words, repeats, and overused words to include. Default 15.
@@ -585,7 +592,7 @@ pub fn report(text: String, options: Option<ReportOptions>) -> napi::Result<Repo
     let o = options.unwrap_or(ReportOptions { format: None, tics: None, top: None });
     let top = o.top.unwrap_or(15) as usize;
     let doc = parse(text, o.format)?;
-    let lex = lexicons(o.tics);
+    let lex = lexicons(o.tics)?;
     let words = doc.word_count();
     let rate = |n: usize| per_thousand(n, words);
 

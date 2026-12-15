@@ -29,7 +29,7 @@ function extent(points, metric) {
   return [metric.endsWith("length") ? Math.max(0, low - padding) : 0, high + padding];
 }
 
-export function createChart({ request, jump }) {
+export function createChart({ request, jump, style }) {
   const svg = document.getElementById("analysis-chart");
   const content = document.querySelector(".chart-content");
   const plot = document.getElementById("chart-plot");
@@ -240,6 +240,7 @@ export function createChart({ request, jump }) {
     layout = button.dataset.layout;
     for (const option of layoutControls.querySelectorAll("button")) option.setAttribute("aria-pressed", String(option === button));
     render();
+    request();
   });
   scope.addEventListener("change", () => { configureDetail(); request(); });
   detail.addEventListener("change", () => { choices[scope.value] = detail.value; request(); });
@@ -278,6 +279,8 @@ export function createChart({ request, jump }) {
   configureDetail();
   render();
   return {
+    style,
+    layout: () => layout,
     scope: () => scope.value,
     detail: () => detail.value,
     describe(summary) { chapterCount = summary.chapters; configureDetail(); },

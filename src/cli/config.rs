@@ -16,10 +16,26 @@ pub struct Config {
     pub rhythm: Rhythm,
     pub starters: Starters,
     pub tics: Tics,
+    pub filter: Filter,
+    pub hedges: Hedges,
+    pub cliches: Cliches,
+    pub tags: Tags,
     pub lexicon: Lexicon,
     pub check: Check,
     pub continuity: Continuity,
+    /// Findings to stop reporting.
+    pub dismiss: Vec<Dismissal>,
     pub model: Model,
+}
+
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Dismissal {
+    /// The text as it stands in the manuscript. The findings return when it changes.
+    pub passage: String,
+    /// Rule names as printed beside each finding. Every rule when empty.
+    #[serde(default)]
+    pub rules: Vec<String>,
 }
 
 #[derive(Debug, Default, Deserialize, Serialize, JsonSchema)]
@@ -87,6 +103,92 @@ impl Default for Starters {
 #[serde(default, deny_unknown_fields)]
 pub struct Tics {
     pub words: Vec<String>,
+}
+
+/// Which parts of the filter-word list to apply. `lexicon.filter` entries always apply.
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct Filter {
+    pub sensory: bool,
+    pub cognitive: bool,
+    pub distancing: bool,
+    /// Report filter words inside quotation marks too; they are natural in speech.
+    pub in_quotes: bool,
+}
+
+impl Default for Filter {
+    fn default() -> Self {
+        Self { sensory: true, cognitive: true, distancing: true, in_quotes: false }
+    }
+}
+
+/// Which parts of the hedge list to apply. `lexicon.hedges` entries count as hedges.
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct Hedges {
+    pub hedges: bool,
+    pub filler: bool,
+    pub intensifiers: bool,
+    pub pacing: bool,
+    /// Report hedges inside quotation marks too; speech is full of them.
+    pub in_quotes: bool,
+}
+
+impl Default for Hedges {
+    fn default() -> Self {
+        Self { hedges: true, filler: true, intensifiers: true, pacing: true, in_quotes: false }
+    }
+}
+
+/// Which stock-phrase lists to apply. `lexicon.cliches` entries always apply.
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct Cliches {
+    pub idioms: bool,
+    pub fiction: bool,
+    pub essay_corporate: bool,
+    pub redundancies: bool,
+    pub ai_slop: bool,
+    /// Report idioms inside quotation marks too; characters naturally speak in them.
+    pub idioms_in_quotes: bool,
+}
+
+impl Default for Cliches {
+    fn default() -> Self {
+        Self {
+            idioms: true,
+            fiction: true,
+            essay_corporate: true,
+            redundancies: true,
+            ai_slop: true,
+            idioms_in_quotes: false,
+        }
+    }
+}
+
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct Tags {
+    /// Registers of speech verb to report as showy, beyond the said-bookisms.
+    pub flag: Vec<Register>,
+    /// Report the milder said-bookisms ("announced", "pleaded").
+    pub mild_bookisms: bool,
+}
+
+impl Default for Tags {
+    fn default() -> Self {
+        Self { flag: Vec::new(), mild_bookisms: true }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum Register {
+    Core,
+    Neutral,
+    Delivery,
+    Emotion,
+    Phrasal,
 }
 
 /// Names to exclude from `continuity`'s spelling-drift clustering, for a pair of genuinely

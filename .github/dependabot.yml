@@ -12,7 +12,6 @@ updates:
     schedule:
       interval: weekly
     ignore:
-      # Pinned to the project's MSRV (matches Cargo.toml's rust-version), not "latest
-      # stable". Move it deliberately alongside a rust-version bump, never on its own.
+      # Follows the MSRV in Cargo.toml, not the latest stable.
       - dependency-name: "dtolnay/rust-toolchain"
         versions: ["1.x"]

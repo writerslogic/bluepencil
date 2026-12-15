@@ -1,3 +1,7 @@
+mod epub;
+mod odt;
+mod rtf;
+
 use std::io::{Cursor, Read};
 use std::path::Path;
 
@@ -5,6 +9,8 @@ use anyhow::{Context as _, Result, bail};
 use bluepencil::{Document, Format};
 use quick_xml::Reader;
 use quick_xml::events::{BytesRef, BytesStart, BytesText, Event};
+
+use crate::cli::InputFormat;
 
 const MAX_XML_BYTES: usize = 64 * 1024 * 1024;
 const MAX_ITEM_DEPTH: usize = 256;
@@ -15,6 +21,53 @@ fn extension(path: &Path) -> String {
 
 pub fn is_package_dir(path: &Path) -> bool {
     path.is_dir() && matches!(extension(path).as_str(), "scriv" | "ulysses" | "pages")
+}
+
+/// The format of a file that has to be converted before it can be parsed.
+pub fn converted_format(path: &Path) -> Option<InputFormat> {
+    Some(match extension(path).as_str() {
+        "docx" => InputFormat::Docx,
+        "epub" => InputFormat::Epub,
+        "odt" => InputFormat::Odt,
+        "rtf" => InputFormat::Rtf,
+        _ => return None,
+    })
+}
+
+/// Reads a file of `kind` as text in a format the parser knows.
+pub fn convert(path: &Path, kind: InputFormat) -> Result<(String, Format)> {
+    let bytes = read_limited(path)?;
+    let converted = match kind {
+        InputFormat::Docx => bluepencil::parse::docx::extract(&bytes).map(|text| (text, Format::Markdown)),
+        InputFormat::Epub => epub::extract(&bytes).map(|text| (text, Format::Html)),
+        InputFormat::Odt => odt::extract(&bytes).map(|text| (text, Format::Markdown)),
+        InputFormat::Rtf => rtf_markdown(&bytes).map(|text| (text, Format::Markdown)),
+        _ => bail!("{} needs no conversion", path.display()),
+    };
+    converted.with_context(|| format!("reading {}", path.display()))
+}
+
+fn rtf_markdown(bytes: &[u8]) -> Result<String> {
+    let render = |p: &rtf::Paragraph| match p.level {
+        0 => markdown_text(&p.text),
+        level => format!("{} {}", "#".repeat(level), markdown_text(&p.text)),
+    };
+    Ok(rtf::paragraphs(bytes)?.iter().map(render).collect::<Vec<_>>().join("\n\n"))
+}
+
+/// Escapes what the Markdown parser would read as markup in text that has none.
+fn markdown_text(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    if text.starts_with(['#', '>', '-', '+', '|', '=', '~']) {
+        out.push('\\');
+    }
+    for c in text.chars() {
+        if matches!(c, '*' | '_' | '`' | '[' | '<' | '\\') {
+            out.push('\\');
+        }
+        out.push(c);
+    }
+    out
 }
 
 pub fn load(path: &Path) -> Result<Option<Vec<Document>>> {
@@ -459,12 +512,12 @@ fn scrivener(path: &Path, name: &str) -> Result<Vec<Document>> {
             if item.uuid.len() > 64 || !item.uuid.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-') {
                 bail!("Scrivener binder contains an invalid document ID");
             }
-            let rtf = project.join("Files/Data").join(&item.uuid).join("content.rtf");
-            if rtf.is_file() {
-                let bytes = read_limited(&rtf)?;
-                let text = rtf_to_html::rtf_to_plain_text(&bytes)
-                    .with_context(|| format!("extracting Scrivener text from {}", rtf.display()))?;
-                if !text.trim().is_empty() {
+            let file = project.join("Files/Data").join(&item.uuid).join("content.rtf");
+            if file.is_file() {
+                let paragraphs = rtf::paragraphs(&read_limited(&file)?)
+                    .with_context(|| format!("extracting Scrivener text from {}", file.display()))?;
+                if !paragraphs.is_empty() {
+                    let text = paragraphs.into_iter().map(|p| p.text).collect::<Vec<_>>().join("\n\n");
                     docs.push(Document::parse(label.clone(), text, Format::Plain));
                 }
             }

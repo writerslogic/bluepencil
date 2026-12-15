@@ -6,6 +6,7 @@ use std::collections::{BTreeMap, HashSet};
 use bluepencil::analysis::counts::Counts;
 use bluepencil::engine::FindingRef;
 use bluepencil::location::SourceIndex;
+use bluepencil::text::normalize::visible;
 use bluepencil::{AnalysisConfig, AnalysisEngine, CancellationToken, Document, Format, Lexicons, Span};
 use serde::Serialize;
 
@@ -79,7 +80,9 @@ pub fn parse_format(format: &str) -> Result<Format, &'static str> {
         "markdown" => Ok(Format::Markdown),
         "fountain" => Ok(Format::Fountain),
         "plain" => Ok(Format::Plain),
-        _ => Err("Choose Markdown, Fountain, or plain text."),
+        "html" => Ok(Format::Html),
+        "latex" => Ok(Format::Latex),
+        _ => Err("Choose Markdown, Fountain, HTML, LaTeX, or plain text."),
     }
 }
 
@@ -244,7 +247,7 @@ impl BrowserManuscript {
         let mut tags = HashSet::new();
         self.engine.visit_findings(visible, |finding| {
             if browser_finding(doc, &finding)
-                && (!matches!(finding.rule, "dialogue-tag" | "adverbial-tag")
+                && (!matches!(finding.rule, "dialogue-tag" | "dialogue-beat" | "adverbial-tag")
                     || tags.insert((finding.span, finding.rule)))
             {
                 visit(finding);
@@ -271,6 +274,11 @@ impl BrowserManuscript {
             scope,
             detail,
         )
+    }
+
+    /// Each passage of about 500 words placed among human and AI-written reference stories.
+    pub fn style_chart(&self) -> bluepencil::analysis::stylometry::StyleChart {
+        bluepencil::analysis::stylometry::chart(std::slice::from_ref(self.engine.document()), &Lexicons::shared())
     }
 
     pub fn legacy_analysis(&self) -> LegacyAnalysis {
@@ -300,11 +308,11 @@ fn browser_finding(doc: &Document, finding: &FindingRef<'_>) -> bool {
         "echo" | "tense-drift" | "pov-drift" => !crosses_heading(doc, finding.span),
         "monotony" | "repeated-starter" => !overlaps_dialogue(doc, finding.span) && !crosses_heading(doc, finding.span),
         "filter" => {
-            (doc.format == Format::Fountain || doc.graph.is_some())
+            (doc.format == Format::Fountain || doc.has_evidence())
                 && !doc.in_dialogue(finding.span)
                 && !sensory_description(doc, finding)
         }
-        "dialogue-tag" | "adverbial-tag" => doc.format != Format::Fountain,
+        "dialogue-tag" | "dialogue-beat" | "adverbial-tag" => doc.format != Format::Fountain,
         _ => true,
     }
 }
@@ -335,14 +343,16 @@ fn priority(rule: &str) -> u8 {
         "echo" => 90,
         "nominal" => 80,
         "tense-drift" | "pov-drift" => 75,
+        "dialogue-beat" => 70,
         "dialogue-tag" => 65,
         "adverbial-tag" => 60,
-        "cliche" => 55,
+        "cliche" | "cliche-idiom" | "cliche-fiction" | "cliche-essay" | "redundancy" | "ai-prose" => 55,
         "long-sentence" => 50,
         "monotony" => 45,
         "passive" => 35,
         "filter" => 30,
-        "hedge" => 20,
+        "pacing" => 25,
+        "hedge" | "filler" | "intensifier" => 20,
         "adverb" => 10,
         _ => 0,
     }
@@ -363,7 +373,7 @@ fn views(doc: &Document, source_index: &SourceIndex, findings: &[FindingRef<'_>]
             FindingView {
                 rule: finding.rule,
                 message: finding.message.to_owned(),
-                excerpt: excerpt(&doc.source, context, finding.span.start),
+                excerpt: excerpt(doc.readable(), context, finding.span.start),
                 line: start.line,
                 column: start.column,
                 start: start.utf16,
@@ -382,7 +392,7 @@ fn excerpt(source: &str, context: Span, at: usize) -> String {
     }
     let text: String = source[start..context.end].chars().take(240).collect();
     let end = start + text.len();
-    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let text = visible(&text).split_whitespace().collect::<Vec<_>>().join(" ");
     format!("{}{text}{}", if start > context.start { "…" } else { "" }, if end < context.end { "…" } else { "" })
 }
 

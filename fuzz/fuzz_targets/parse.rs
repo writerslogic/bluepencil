@@ -12,8 +12,7 @@ fuzz_target!(|data: &[u8]| {
         _ => Format::Fountain,
     };
     let mut doc = Document::parse("fuzz", source, format);
-    // Exercised for the panics/OOB indexing they could hide, not their output:
-    // every span a parser hands back must slice cleanly out of `prose`.
+    // Every span a parser returns must slice cleanly out of `prose`.
     for word in doc.words() {
         let _ = word.span.slice(&doc.prose);
     }

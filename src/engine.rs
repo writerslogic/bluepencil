@@ -166,6 +166,10 @@ impl AnalysisConfig {
     fn mask(&self) -> u16 {
         self.diagnostics.iter().fold(0, |m, d| m | d.bit())
     }
+    #[cfg(feature = "graph")]
+    fn evidence_mask(&self) -> u16 {
+        Diagnostic::ALL.into_iter().filter(|d| d.needs_evidence(self)).fold(0, |m, d| m | d.bit())
+    }
 }
 
 #[derive(Debug, Clone, Default)]
@@ -451,14 +455,23 @@ impl ContextScan {
                 if let Some(attribution) = dialogue_tags::nearby(doc, span, lex)
                     && let Some(tag) = attribution.tag
                 {
-                    if attribution.kind == Some(dialogue_tags::TagKind::Showy) {
-                        out.push(Finding {
+                    match attribution.kind {
+                        Some(dialogue_tags::TagKind::Showy) => out.push(Finding {
                             rule: "dialogue-tag",
                             message: format!("\"{}\" is an expressive dialogue tag", doc.text(tag)),
                             span: tag,
-                        });
+                        }),
+                        Some(dialogue_tags::TagKind::Beat) => out.push(Finding {
+                            rule: "dialogue-beat",
+                            message: format!(
+                                "\"{}\" is an action, not speech; end the quotation with a period",
+                                doc.text(tag)
+                            ),
+                            span: tag,
+                        }),
+                        _ => {}
                     }
-                    if attribution.adverb {
+                    if attribution.adverb && attribution.kind != Some(dialogue_tags::TagKind::Beat) {
                         out.push(Finding {
                             rule: "adverbial-tag",
                             message: format!("\"{}\" is modified by an adverb", doc.text(tag)),
@@ -665,8 +678,7 @@ impl AnalysisEngine {
         let shifts_suffix = span.len() != replacement.len();
         let had_pending = self.pending() != 0;
         #[cfg(feature = "graph")]
-        let previous_names =
-            self.echo_finalized.then(|| self.doc.graph.as_ref().map(|_| self.doc.names.clone())).flatten();
+        let previous_names = (self.echo_finalized && self.doc.has_evidence()).then(|| self.doc.names.clone());
         #[cfg(not(feature = "graph"))]
         let lose_evidence = false;
         let change = self.doc.replace(span, replacement)?;
@@ -675,12 +687,12 @@ impl AnalysisEngine {
         if change.changed {
             #[cfg(feature = "graph")]
             let lose_evidence = previous_names.is_some()
-                && self.doc.graph.is_none()
+                && !self.doc.has_evidence()
                 && !self.config.include_names
                 && !self.config.extract_evidence;
             #[cfg(feature = "graph")]
             {
-                self.echo_names = previous_names.filter(|_| self.doc.graph.is_none() && !self.config.include_names);
+                self.echo_names = previous_names.filter(|_| !self.doc.has_evidence() && !self.config.include_names);
                 if change.retired_graph.is_some() {
                     self.retired_graph = change.retired_graph;
                 }
@@ -711,14 +723,18 @@ impl AnalysisEngine {
             let paragraphs = &self.doc.paragraphs;
             let affected = change.region.clone().unwrap_or(0..paragraphs.len());
             let mut requeue = change.region.clone();
-            if (!self.config.agreement_in_quotes || self.config.agreement_strategy != AgreementStrategy::Incumbent)
-                && self.local_mask() & AGREEMENT_MASK != 0
-            {
+            // Agreement, idioms, filter words and hedges leave quotations alone, so they follow their changes.
+            let mut quote_mask = Diagnostic::Cliches.bit() | Diagnostic::Filter.bit() | Diagnostic::Hedges.bit();
+            if !self.config.agreement_in_quotes || self.config.agreement_strategy != AgreementStrategy::Incumbent {
+                quote_mask |= AGREEMENT_MASK;
+            }
+            quote_mask &= self.local_mask();
+            if quote_mask != 0 {
                 for id in change.quote_changed {
                     if let Some(cache) = self.local.get_mut(&id) {
                         invalidate_local(
                             cache,
-                            AGREEMENT_MASK,
+                            quote_mask,
                             &mut self.assessed,
                             &mut self.messages,
                             &mut self.finding_bytes,
@@ -825,11 +841,8 @@ impl AnalysisEngine {
             .filter(|diagnostic| config.depth < diagnostic.depth() && old.depth >= diagnostic.depth())
             .fold(0, |mask, diagnostic| mask | diagnostic.bit());
         #[cfg(feature = "graph")]
-        if old.extract_evidence && !config.extract_evidence && self.doc.graph.is_none() {
-            dirty |= Diagnostic::ALL
-                .into_iter()
-                .filter(|diagnostic| diagnostic.needs_evidence(&config))
-                .fold(0, |mask, diagnostic| mask | diagnostic.bit());
+        if old.extract_evidence && !config.extract_evidence && !self.doc.has_evidence() {
+            dirty |= config.evidence_mask();
         }
         if (old.echo_window, old.echo_min_length, old.include_names)
             != (config.echo_window, config.echo_min_length, config.include_names)
@@ -897,8 +910,7 @@ impl AnalysisEngine {
             return Ok(self.delta(Vec::new(), Vec::new(), Vec::new(), false, false));
         }
         self.doc.set_graph(evidence)?;
-        let dirty = Diagnostic::ALL.into_iter().filter(|d| d.needs_evidence(&self.config)).fold(0, |m, d| m | d.bit());
-        let removed = self.invalidate_mask(dirty);
+        let removed = self.invalidate_mask(self.config.evidence_mask());
         self.requeue();
         Ok(self.delta(Vec::new(), removed, Vec::new(), false, false))
     }
@@ -999,7 +1011,11 @@ impl AnalysisEngine {
                     {
                         self.doc.ensure_graph();
                         self.counters.evidence_extractions += 1;
-                        if self.echo_names.take().is_some_and(|previous| previous != self.doc.names) {
+                        if !self.doc.has_evidence() {
+                            // Queued before the refusal was known: withdraw what needs evidence, as a known refusal does.
+                            removed.extend(self.invalidate_mask(self.config.evidence_mask()));
+                            self.requeue();
+                        } else if self.echo_names.take().is_some_and(|previous| previous != self.doc.names) {
                             removed.extend(self.invalidate_mask(Diagnostic::Echoes.bit()));
                             if self.queue.iter().any(|job| matches!(job, Job::Echo)) {
                                 self.echo_scan =
@@ -1305,14 +1321,15 @@ impl AnalysisEngine {
             let sentence = &p.sentences[scan.sentence];
             let end = (scan.word + remaining).min(sentence.words.len());
             if scan.mask & STYLE_MASK != 0 {
-                analysis::style::find_words(
+                findings.extend(analysis::style::find_words(
+                    &self.doc.prose,
+                    p,
                     sentence,
                     &self.lex,
                     scan.mask,
                     scan.word..end,
                     &mut scan.next,
-                    &mut findings,
-                );
+                ));
             }
             if scan.mask & AGREEMENT_MASK != 0 {
                 self.counters.agreement_words += end - scan.word;
@@ -1447,7 +1464,7 @@ impl AnalysisEngine {
             }
         }
         #[cfg(feature = "graph")]
-        let evidence_missing = self.doc.graph.is_none();
+        let evidence_missing = !self.doc.has_evidence();
         #[cfg(feature = "graph")]
         let evidence_refused = self.doc.graph_error.is_some();
         if !self.retired_repeats.is_empty() {
@@ -1498,6 +1515,9 @@ impl AnalysisEngine {
                     && (!self.config.extract_evidence || evidence_refused)
                     && diagnostic.needs_evidence(&self.config)
                 {
+                    if diagnostic == Diagnostic::Echoes {
+                        self.echo_scan = None;
+                    }
                     continue;
                 }
                 if diagnostic == Diagnostic::Echoes {
@@ -1671,8 +1691,8 @@ fn diagnostic_for(rule: &str) -> Diagnostic {
     match rule {
         "adverb" => Diagnostic::Adverbs,
         "filter" => Diagnostic::Filter,
-        "hedge" => Diagnostic::Hedges,
-        "cliche" => Diagnostic::Cliches,
+        rule if analysis::hedges::is_hedge(rule) => Diagnostic::Hedges,
+        rule if analysis::style::is_cliche(rule) => Diagnostic::Cliches,
         "tic" => Diagnostic::Tics,
         "passive" => Diagnostic::Passive,
         "nominal" => Diagnostic::Nominalizations,

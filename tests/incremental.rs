@@ -213,6 +213,7 @@ fn selection_depth_budgets_and_unicode_reject_invalid_input() {
     assert_eq!(e.pending(), 0);
     assert!(e.status().iter().all(|s| s.assessment == Assessment::Unassessed));
     assert!(e.replace(e.revision(), Span::new(1, 2), "x").is_err());
+    assert!(e.replace(e.revision(), Span { start: 6, end: 5 }, "x").is_err());
     assert_eq!(e.document().byte_offset(1, 2), None);
     e.configure(AnalysisConfig { depth: Depth::Local, ..config }).unwrap();
     finish(&mut e);
@@ -289,6 +290,24 @@ fn corrected_evidence_is_revision_checked_and_reassessed() {
     assert_fresh(&mut e);
     e.replace(e.revision(), Span::new(0, 4), "Elena").unwrap();
     assert!(e.set_evidence(0, evidence).is_err());
+}
+
+#[cfg(feature = "graph")]
+#[test]
+fn echoes_lose_supplied_evidence_without_an_abandoned_scan() {
+    let source = "Mara watched the lantern. The lantern swayed. \"Stay,\" Mara said.";
+    let config =
+        AnalysisConfig { diagnostics: vec![Diagnostic::Echoes], extract_evidence: false, ..Default::default() };
+    let doc = Document::mechanical("t", source, Format::Plain);
+    let evidence =
+        std::sync::Arc::new(bluepencil::narrative_graph::analyze_document(&doc.prose, &Default::default()).unwrap());
+    let mut e = AnalysisEngine::from_document(doc, config, Lexicons::shared()).unwrap();
+    e.set_evidence(0, evidence).unwrap();
+    finish(&mut e);
+    assert_eq!(e.status()[0].assessment, Assessment::Finalized);
+    e.replace(e.revision(), Span::new(0, 4), "Elena").unwrap();
+    finish(&mut e);
+    assert_eq!((e.pending(), e.status()[0].assessment), (0, Assessment::Unassessed));
 }
 
 #[test]
@@ -385,6 +404,31 @@ fn agreement_agrees_through_modifiers_and_leaves_ambiguous_readings_open() {
             ("aren’t", "isn’t", "trainer"),
         ]
     );
+}
+
+#[test]
+fn agreement_leaves_literary_syntax_alone() {
+    for text in [
+        "A strong smell of tobacco rose from the boards.",
+        "The room was like a lifeless desert.",
+        "He cast a glance at the door, with a cheerful grin.",
+        "It was, as it were, a kind of holiday.",
+        "She spoke as though he were a child.",
+        "The living are many and the dead are more.",
+        "Joe and my sister were in the kitchen.",
+        "There were pride, valour, and strength in the man.",
+        "Ye are late tonight.",
+        "She took _such_ interest in it.",
+    ] {
+        let mut analyzer = agreement_engine(text, Format::Plain);
+        finish(&mut analyzer);
+        assert!(analyzer.findings(None).is_empty(), "{text}: {:?}", normalized(&analyzer));
+    }
+    for text in ["The old man enjoy his tea.", "The teachers in the school was tired.", "My sister were tired."] {
+        let mut analyzer = agreement_engine(text, Format::Plain);
+        finish(&mut analyzer);
+        assert_eq!(analyzer.findings(None).len(), 1, "{text}");
+    }
 }
 
 #[test]

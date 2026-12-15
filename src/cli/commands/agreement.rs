@@ -1,5 +1,5 @@
 use anyhow::{Result, bail};
-use bluepencil::engine::{AnalysisSnapshot, WorkCounters};
+use bluepencil::engine::{AnalysisSnapshot, TrackedFinding, WorkCounters};
 use bluepencil::{
     AgreementExplanation, AnalysisConfig, AnalysisEngine, CancellationToken, Depth, Diagnostic, Lexicons,
 };
@@ -42,10 +42,14 @@ pub fn run(ctx: &Context, args: &AgreementArgs) -> Result<()> {
                 bail!("{}: the agreement analysis memory budget was reached", engine.document().name);
             }
         }
+        let dismissed = ctx.dismissals.within(engine.document());
+        let keep = |finding: &TrackedFinding| !dismissed.covers(finding.finding.rule, finding.finding.span);
         if ctx.json {
+            let mut snapshot = engine.snapshot(None);
+            snapshot.findings.retain(keep);
             results.push(ResultForFile {
                 file: engine.document().name.clone(),
-                snapshot: engine.snapshot(None),
+                snapshot,
                 work: engine.counters().clone(),
                 explanation: args
                     .explain_byte
@@ -55,7 +59,8 @@ pub fn run(ctx: &Context, args: &AgreementArgs) -> Result<()> {
                     .flatten(),
             });
         } else {
-            let findings = engine.findings(None);
+            let mut findings = engine.findings(None);
+            findings.retain(keep);
             let items: Vec<_> = findings.iter().map(|finding| (engine.document(), &finding.finding)).collect();
             output::human::findings(&items);
         }

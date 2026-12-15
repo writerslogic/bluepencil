@@ -63,6 +63,19 @@ impl Manuscript {
     pub fn chart(&self, from: usize, to: usize, scope: &str, detail: &str) -> Result<String, JsValue> {
         serialize(&self.inner.chart(from, to, scope, detail).map_err(js_error)?)
     }
+
+    /// Each passage of about 500 words, as `{ points }`, to place among the areas `styleReference` gives.
+    #[wasm_bindgen(js_name = styleChart)]
+    pub fn style_chart(&self) -> Result<String, JsValue> {
+        serialize(&serde_json::json!({ "points": self.inner.style_chart().points }))
+    }
+}
+
+/// The areas of human and AI-written reference stories on each pair of chart measures. It never
+/// changes, so a caller fetches it once.
+#[wasm_bindgen(js_name = styleReference)]
+pub fn style_reference() -> Result<String, JsValue> {
+    serialize(&bluepencil::analysis::stylometry::REFERENCE)
 }
 
 #[wasm_bindgen]
@@ -82,6 +95,12 @@ fn analyze_with_limit(source: &str, format: &str, max_bytes: usize) -> Result<St
         manuscript.advance().map_err(js_error)?;
     }
     serialize(&manuscript.legacy_analysis())
+}
+
+/// The label and explanation for a rule name, or nothing for an unknown one.
+#[wasm_bindgen(js_name = ruleNote)]
+pub fn rule_note(rule: &str) -> Option<Vec<String>> {
+    bluepencil::rules::describe(rule).map(|(label, why)| vec![label.to_owned(), why.to_owned()])
 }
 
 fn serialize(value: &impl serde::Serialize) -> Result<String, JsValue> {
@@ -126,7 +145,8 @@ impl AnalysisSession {
 
     pub fn replace(&mut self, revision: f64, start: f64, end: f64, replacement: &str) -> Result<JsValue, JsValue> {
         let revision = valid_revision(revision)?;
-        let span = bluepencil::Span::new(valid_index(start)?, valid_index(end)?);
+        // The engine rejects a reversed range; `Span::new` would panic on one in debug builds.
+        let span = bluepencil::Span { start: valid_index(start)?, end: valid_index(end)? };
         let delta = self.engine.replace(revision, span, replacement).map_err(js_error)?;
         self.cancellation = Default::default();
         to_js(&delta)

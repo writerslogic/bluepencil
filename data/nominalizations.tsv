@@ -1,20 +1,129 @@
-make a decision	decide
-made a decision	decided
-come to a conclusion	conclude
-give consideration to	consider
-conduct an investigation	investigate
-perform an analysis	analyze
-make an assumption	assume
-provide assistance	assist
-reach an agreement	agree
-take action	act
-have a discussion	discuss
-make a recommendation	recommend
-make an adjustment	adjust
-give an explanation	explain
-make a suggestion	suggest
-have a need for	need
-is in agreement	agrees
-make reference to	refer to
-show a preference for	prefer
-give approval	approve
+# Nominalized Pattern<TAB>Concise Verb (base form)
+# Macros:
+#   {a}       = (?:a|an)(?:\s+[a-z'-]+)?
+#   {be}      = is|are|was|were|be|being|been
+#   {come}    = come|comes|came|coming
+#   {conduct} = conduct|conducts|conducted|conducting
+#   {draw}    = draw|draws|drew|drawing
+#   {give}    = give|gives|gave|giving
+#   {have}    = have|has|had|having
+#   {hold}    = hold|holds|held|holding
+#   {make}    = make|makes|made|making
+#   {perform} = perform|performs|performed|performing
+#   {provide} = provide|provides|provided|providing
+#   {reach}   = reach|reaches|reached|reaching
+#   {show}    = show|shows|showed|showing
+#   {take}    = take|takes|took|taking
+
+# --- MAKE ---
+{make} {a} choice	choose
+{make} {a} claim	claim
+{make} {a} comment	comment
+{make} {a} comparison	compare
+{make} {a} complaint	complain
+{make} {a} concession	concede
+{make} {a} confession	confess
+{make} {a} contribution	contribute
+{make} {a} decision	decide
+{make} {a} demand	demand
+{make} {a} determination	determine
+{make} {a} discovery	discover
+{make} {a} distinction	distinguish
+{make} {a} {judgment|judgement}	judge
+{make} {a} modification	modify
+{make} {a} payment	pay
+{make} {a} prediction	predict
+{make} {a} promise	promise
+{make} {a} proposal	propose
+{make} {a} recommendation	recommend
+{make} {a} reduction	reduce
+{make} {a} request	request
+{make} {a} revision	revise
+{make} {a} statement	state
+{make} {a} suggestion	suggest
+{make} {a} adjustment	adjust
+{make} {a} announcement	announce
+{make} {a} apology	apologize
+{make} {a} argument	argue
+{make} {a} assessment	assess
+{make} {a} assumption	assume
+{make} {a} attempt	attempt
+{make} {a} effort	try
+{make} {a} error	err
+{make} {a} exception	exempt
+{make} {a} improvement	improve
+{make} {a} observation	observe
+{make} reference to	refer to
+{make} use of	use
+
+# --- GIVE ---
+{give} {a} demonstration	demonstrate
+{give} {a} description	describe
+{give} {a} summary	summarize
+{give} {a} warning	warn
+{give} {a} answer	answer
+{give} {a} explanation	explain
+{give} {a} indication	indicate
+{give} approval	approve
+{give} assistance	assist
+{give} consideration to	consider
+{give} encouragement	encourage
+{give} notice	notify
+{give} permission	permit
+{give} rise to	cause
+
+# --- TAKE / HAVE / HOLD ---
+{take} action	act
+{take} {a} look	look
+{take} {a} measurement	measure
+{take} {a} risk	risk
+{take} into consideration	consider
+{have} {a} conversation	converse
+{have} {a} discussion	discuss
+{have} {a} meeting	meet
+{have} {a} need for	need
+{have} {a} preference for	prefer
+{have} {a} tendency to	tend to
+{have} {a} effect on	affect
+{have} {a} impact on	impact
+{have} {a} influence on	influence
+{have} knowledge of	know
+{hold} {a} meeting	meet
+
+# --- CONDUCT / PERFORM / PROVIDE ---
+{conduct} {a} review	review
+{conduct} {a} study	study
+{conduct} {a} analysis	analyze
+{conduct} {a} audit	audit
+{conduct} {a} evaluation	evaluate
+{conduct} {a} examination	examine
+{conduct} {a} experiment	experiment
+{conduct} {a} inspection	inspect
+{conduct} {a} investigation	investigate
+{perform} {a} analysis	analyze
+{perform} {a} assessment	assess
+{perform} {a} audit	audit
+{perform} {a} evaluation	evaluate
+{provide} {a} description	describe
+{provide} {a} explanation	explain
+{provide} assistance	assist
+{provide} guidance	guide
+{provide} information	inform
+{provide} support	support
+
+# --- REACH / COME / DRAW / SHOW / BE ---
+{reach} {a} compromise	compromise
+{reach} {a} conclusion	conclude
+{reach} {a} decision	decide
+{reach} {a} resolution	resolve
+{reach} {a} agreement	agree
+{come} to {a} conclusion	conclude
+{come} to {a} decision	decide
+{come} to {a} agreement	agree
+{draw} {a} conclusion	conclude
+{show} {a} preference for	prefer
+{be} in agreement	agree
+{be} in opposition to	oppose
+{be} in possession of	possess
+{be} indicative of	indicate
+{be} reflective of	reflect

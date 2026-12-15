@@ -134,10 +134,6 @@ fn in_ranges(ranges: &[RangeInclusive<usize>], line: usize) -> bool {
     ranges.iter().any(|r| r.contains(&line))
 }
 
-fn scoped_count(doc: &Document, ranges: &[RangeInclusive<usize>], findings: &[Finding]) -> usize {
-    findings.iter().filter(|f| in_ranges(ranges, doc.position(f.span.start).line)).count()
-}
-
 /// Evaluates only the rules whose findings carry a location, counted against the word
 /// count of the changed lines rather than the whole file so the rate isn't diluted by
 /// everything the diff didn't touch. See `NOT_LINE_SCOPED` for what's excluded.
@@ -146,6 +142,13 @@ fn evaluate_scoped(ctx: &Context, doc: &Document, ranges: &[RangeInclusive<usize
     let lex = &ctx.lexicons;
     let cfg = &ctx.config;
     let ignore = ctx.echo_ignore();
+    let dismissed = ctx.dismissals.within(doc);
+    let scoped_count = |findings: &[Finding]| {
+        findings
+            .iter()
+            .filter(|f| in_ranges(ranges, doc.position(f.span.start).line) && !dismissed.covers(f.rule, f.span))
+            .count()
+    };
 
     let total = doc.words().filter(|w| in_ranges(ranges, doc.position(w.span.start).line)).count().max(1);
     let per_1k = |n: usize| n as f64 / total as f64 * 1000.0;
@@ -160,49 +163,47 @@ fn evaluate_scoped(ctx: &Context, doc: &Document, ranges: &[RangeInclusive<usize
 
     let echo_findings =
         echoes::echoes(doc, lex, cfg.echoes.window, cfg.echoes.min_length, &ignore, cfg.echoes.include_names);
-    let echo_count = echo_findings.iter().filter(|e| in_ranges(ranges, doc.position(e.second.start).line)).count();
+    let echo_count = echo_findings
+        .iter()
+        .filter(|e| in_ranges(ranges, doc.position(e.second.start).line) && !dismissed.covers("echo", e.second))
+        .count();
     max("echoes", "echoes per 1k words (changed lines)", c.max_echoes_per_1k, per_1k(echo_count));
     max(
         "adverbs",
         "adverbs per 1k words (changed lines)",
         c.max_adverbs_per_1k,
-        per_1k(scoped_count(doc, ranges, &adverbs::find(doc, lex))),
+        per_1k(scoped_count(&adverbs::find(doc, lex))),
     );
     max(
         "filter",
         "filter words per 1k words (changed lines)",
         c.max_filter_per_1k,
-        per_1k(scoped_count(doc, ranges, &filter_words::find(doc, lex))),
+        per_1k(scoped_count(&filter_words::find(doc, lex))),
     );
     max(
         "hedges",
         "hedges per 1k words (changed lines)",
         c.max_hedges_per_1k,
-        per_1k(scoped_count(doc, ranges, &hedges::find(doc, lex))),
+        per_1k(scoped_count(&hedges::find(doc, lex))),
     );
-    max(
-        "tics",
-        "tics per 1k words (changed lines)",
-        c.max_tics_per_1k,
-        per_1k(scoped_count(doc, ranges, &tics::find(doc, lex))),
-    );
+    max("tics", "tics per 1k words (changed lines)", c.max_tics_per_1k, per_1k(scoped_count(&tics::find(doc, lex))));
     max(
         "passive",
         "passive per 1k words (changed lines)",
         c.max_passive_per_1k,
-        per_1k(scoped_count(doc, ranges, &passive::find(doc, lex))),
+        per_1k(scoped_count(&passive::find(doc, lex))),
     );
     max(
         "nominal",
         "nominalizations per 1k words (changed lines)",
         c.max_nominal_per_1k,
-        per_1k(scoped_count(doc, ranges, &nominalization::find(doc, lex))),
+        per_1k(scoped_count(&nominalization::find(doc, lex))),
     );
     max(
         "cliches",
         "cliches (changed lines)",
         c.max_cliches.map(|v| v as f64),
-        scoped_count(doc, ranges, &cliches::find(doc, lex)) as f64,
+        scoped_count(&cliches::find(doc, lex)) as f64,
     );
 
     let starters = starters::starters(doc, cfg.starters.run);
@@ -210,7 +211,7 @@ fn evaluate_scoped(ctx: &Context, doc: &Document, ranges: &[RangeInclusive<usize
         "repeated_starter_runs",
         "repeated opener runs (changed lines)",
         c.max_repeated_starter_runs.map(|v| v as f64),
-        scoped_count(doc, ranges, &starters.findings) as f64,
+        scoped_count(&starters.findings) as f64,
     );
 
     let rh = rhythm::rhythm(doc, cfg.rhythm.run, cfg.rhythm.tolerance, cfg.rhythm.long);
@@ -219,7 +220,7 @@ fn evaluate_scoped(ctx: &Context, doc: &Document, ranges: &[RangeInclusive<usize
         "monotonous_runs",
         "monotonous runs (changed lines)",
         c.max_monotonous_runs.map(|v| v as f64),
-        scoped_count(doc, ranges, &monotony) as f64,
+        scoped_count(&monotony) as f64,
     );
 
     let longest_in_range = doc

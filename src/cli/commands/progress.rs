@@ -58,7 +58,7 @@ pub fn run(ctx: &Context, args: &ProgressArgs) -> Result<()> {
                 Ok(Delta { path: doc.name.clone(), before, after })
             })
             .collect::<Result<Vec<_>>>()?,
-        // A path deleted between `since` and `until` is invisible on disk; with literal paths and `--until`, resolve both endpoints from git.
+        // The file may have been deleted since; git still has both endpoints.
         Err(disk_err) => historical_deltas(&args.input, &since, until.as_deref(), disk_err)?,
     };
 

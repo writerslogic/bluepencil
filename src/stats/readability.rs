@@ -20,7 +20,7 @@ pub fn score<'a>(sentences: impl Iterator<Item = &'a Sentence>, source: &str) ->
 }
 
 pub fn score_cached<'a>(sentences: impl Iterator<Item = &'a Sentence>, doc: &crate::Document) -> Readability {
-    score_with(sentences, &doc.source, |w| doc.syllables(w))
+    score_with(sentences, doc.readable(), |w| doc.syllables(w))
 }
 
 fn score_with<'a>(

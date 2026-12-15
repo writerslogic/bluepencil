@@ -12,8 +12,8 @@ import {
     TransportKind,
 } from "vscode-languageclient/node";
 
-const SUPPORTED_LANGUAGES = ["markdown", "fountain"];
-const SUPPORTED_EXTENSIONS = [".md", ".markdown", ".mdown", ".mkd", ".mdx", ".fountain", ".spmd", ".txt"];
+const SUPPORTED_LANGUAGES = ["markdown", "fountain", "latex"];
+const SUPPORTED_EXTENSIONS = [".md", ".markdown", ".mdown", ".mkd", ".mdx", ".fountain", ".spmd", ".tex", ".latex", ".ltx", ".txt"];
 
 let client: LanguageClient | undefined;
 let output: vscode.OutputChannel;
@@ -194,11 +194,9 @@ async function startLanguageClient(context: vscode.ExtensionContext): Promise<vo
         documentSelector: SUPPORTED_LANGUAGES.map((language) => ({ scheme: "file", language })),
         outputChannel: output,
         synchronize: {
-            fileEvents: vscode.workspace.createFileSystemWatcher("**/*.{md,markdown,fountain}"),
+            fileEvents: vscode.workspace.createFileSystemWatcher("**/*.{md,markdown,fountain,tex}"),
         },
-        // The task calls for failing quietly rather than repeatedly erroring when the
-        // binary isn't there yet, so stop after the first failure instead of letting the
-        // default handler retry-and-notify several times.
+        // A missing binary would otherwise make the default handler retry and notify repeatedly.
         errorHandler: {
             error: () => ({ action: ErrorAction.Shutdown, message: undefined, handled: true }),
             closed: () => ({ action: CloseAction.DoNotRestart, handled: true }),
@@ -251,6 +249,8 @@ async function runCliCheckOnActiveEditor(): Promise<void> {
 function inputFormat(doc: vscode.TextDocument): string {
     const path = doc.uri.fsPath.toLowerCase();
     if (doc.languageId === "fountain" || path.endsWith(".fountain") || path.endsWith(".spmd")) return "fountain";
+    if (doc.languageId === "latex" || /\.(tex|latex|ltx)$/.test(path)) return "latex";
+    if (doc.languageId === "html" || /\.x?html?$/.test(path)) return "html";
     if (path.endsWith(".txt") || doc.languageId === "plaintext") return "plain";
     return "markdown";
 }

@@ -119,28 +119,28 @@ pub fn report(m: &Metrics, files: &[Metrics], revisions: &[RevisionItem], trend:
             })
             .collect();
         format!(
-            "<section><h2>Review next</h2><p class=\"muted\">These are observations to consider, ordered by rule and proximity. Keep deliberate choices.</p><ol class=\"review-list\">{items}</ol></section>"
+            "<section><h2>Review next</h2><p class=\"muted\">These are observations to consider, with the best example of each kind first. Keep deliberate choices.</p><ol class=\"review-list\">{items}</ol></section>"
         )
     };
 
-    let flags: Vec<(&str, usize)> = vec![
-        ("Echoes", m.echoes),
-        ("Adverbs", m.adverbs),
-        ("Filter words", m.filter),
-        ("Hedges", m.hedges),
-        ("Cliches", m.cliches),
-        ("Tics", m.tics),
-        ("Repeated openers", m.repeated_starter_runs),
-        ("Monotonous runs", m.monotonous_runs),
-        ("Long sentences", m.long_sentences),
+    let flags = [
+        ("Echoes", m.echoes, "echo"),
+        ("Adverbs", m.adverbs, "adverb"),
+        ("Filter words", m.filter, "filter"),
+        ("Hedges", m.hedges, "hedge filler intensifier pacing"),
+        ("Cliches", m.cliches, "cliche cliche-idiom cliche-fiction cliche-essay redundancy ai-prose"),
+        ("Tics", m.tics, "tic"),
+        ("Repeated openers", m.repeated_starter_runs, "repeated-starter"),
+        ("Monotonous runs", m.monotonous_runs, "monotony"),
+        ("Long sentences", m.long_sentences, "long-sentence"),
     ];
-    let max = flags.iter().map(|(_, n)| m.per_1k(*n)).fold(0.0, f64::max).max(1.0);
+    let max = flags.iter().map(|(_, n, _)| m.per_1k(*n)).fold(0.0, f64::max).max(1.0);
     let flag_rows: String = flags
         .iter()
-        .map(|(label, n)| {
+        .map(|(label, n, rules)| {
             let rate = m.per_1k(*n);
             format!(
-                "<tr><td>{label}</td><td class=\"num\">{n}</td><td class=\"num\">{rate:.1}</td><td><div class=\"bar\" style=\"width:{:.0}%\"></div></td></tr>",
+                "<tr data-rules=\"{rules}\"><td>{label}</td><td class=\"num\">{n}</td><td class=\"num\">{rate:.1}</td><td><div class=\"bar\" style=\"width:{:.0}%\"></div></td></tr>",
                 rate / max * 100.0
             )
         })

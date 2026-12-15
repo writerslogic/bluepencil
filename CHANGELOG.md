@@ -4,6 +4,47 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Added
+
+- `[[dismiss]]` in `bluepencil.toml` hides findings in a quoted passage until the passage changes.
+- HTML and LaTeX files are read as formats of their own, with exact locations, in the CLI, the language server, the Node and browser packages, and VS Code (LaTeX). `Format` gains `Html` and `Latex` and is now non-exhaustive, so a `match` on it needs a wildcard arm.
+- The CLI reads EPUB, OpenDocument (`.odt`), and RTF files.
+- `bluepencil stylometry` measures habits of style: lengths, function words, contractions, punctuation, vocabulary richness (MTLD, Yule's K, HD-D), narration and dialogue separately, and how sentences open. It also compares chapters, or windows of a file without chapters, by Cosine Delta on words and character sequences, and marks only the ones that stand out beyond chance.
+- `bluepencil stylometry --chart` and the playground's **Human or AI style** chart place each 500-word passage beside human and ChatGPT-written stories from the Ghostbuster data (CC BY 3.0), on any pair of six measures, with each pair's measured accuracy and how often published novels land near the ChatGPT stories.
+- `bluepencil profile` and `analysis::profile` give chart values per sentence, paragraph, section, or file: lexical diversity (MATTR), sentence length, Flesch reading ease and grade, adjective and adverb density, pauses, and sentiment valence (a port of VADER). Each point carries its byte range and totals that merge into chapters or books, and `ProfileValues::normalized` scales values against published novels.
+- The language server offers quick fixes: apply a subject–verb agreement correction, or remove an adverb, filler, intensifier, or hedge where the sentence still stands without it.
+- `Document::has_evidence` tells whether names and dialogue have been read, and `Document::readable` returns the text to quote from.
+
+### Changed
+
+- BluePencil is licensed under Apache-2.0 alone. Versions up to 0.4.0 remain available under MIT or Apache-2.0.
+- The single cliché list is now five that can be turned on and off in `[cliches]`: idioms, fiction, essay and business, redundancies, and machine-prose phrasing. Findings report `cliche-idiom`, `cliche-fiction`, `cliche-essay`, `redundancy`, or `ai-prose`; `cliche` remains for phrases you add. Idioms inside quotation marks are left alone.
+- Hedge findings report `hedge`, `filler`, `intensifier`, or `pacing`, and `[hedges]` and `[filter]` switch parts of their lists. Both skip dialogue by default. `filter` also skips nouns, sensory descriptions, and speech tags.
+- Phrase entries accept pronoun slots, verb inflections, alternatives, filler words, and optional punctuation. Matching spans line breaks, typographic punctuation, and whole words only. An invalid entry in `bluepencil.toml` is now an error. `from_list`, `extend`, and `from_tsv` on the Rust phrase sets return a `Result`.
+- `tags` separates thought and mispunctuated action beats from speech (`dialogue-beat`), and expressive verbs count only beside a quotation. `[tags]` can flag whole registers of speech verb.
+- Syllable counts come from the CMU Pronouncing Dictionary, compiled at build time, so readability scores change slightly. `syllable_exceptions.tsv` is now a short list of overrides.
+- `overused` compares against 50,000 words from wordfreq instead of 15,000 from Google Books. `Lexicons::english_frequency` is an `EnglishFrequency` rather than a map.
+- Passive findings leave out states, intransitive verbs, and adjectives that no verb is behind ("unfinished", "inexperienced").
+- `continuity` no longer reports plurals, possessives, adjectives, Roman numerals, or two common names that sound different. `name_variants` takes the lexicons.
+- Echoes of common words must fall closer together than echoes of distinctive ones.
+- `overused` leaves out character names.
+- The HTML report has section navigation, light and dark themes, sortable flags, and a filter for findings. Selecting a flag shows its findings.
+- The report lists the best example of each kind first, from the passages with the most findings and from different parts of the manuscript.
+- `--explain` sends the surrounding passage and facts about the manuscript with each finding, and samples a long list evenly instead of stopping at the beginning.
+- Language server and VS Code diagnostics name the kind of finding and say why it matters.
+
+### Fixed
+
+- The editor engine no longer leaves echoes marked incomplete forever after an edit discards evidence that was supplied while extraction is off. When Narrative Graph refuses a text for a reason other than its length, the rules that need its evidence are now withdrawn, as they are when the refusal is already known.
+- Manuscripts over 1 MiB are read in parts, so dialogue and character names are recognized in them again. 0.4.0 skipped the rules that need them in the analysis engine, and the CLI treated all dialogue as narration. `Document::graph` stays empty and `Document::graph_error` still holds the reason.
+- `tense` and `pov` ignore every quotation, not only the ones attributed as dialogue.
+- Scrivener imports keep curly quotes, dashes, and paragraph breaks. Before, `\'92` and the like were lost, and dialogue with them.
+- Narration is recognized as first person when a tenth of its classified sentences are, so first-person novels no longer report their third-person sentences as drift.
+- `report` no longer shows numbers cached by an earlier version.
+- Report excerpts keep the flagged words when a long sentence is shortened, and no longer cut words in half.
+- Sentence openings such as "The" and "When" no longer count as character names.
+- Subject–verb agreement makes far fewer wrong suggestions in literary prose.
+
 ## [0.4.0]
 
 ### Changed

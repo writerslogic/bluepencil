@@ -1,9 +1,15 @@
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
+use super::syllable_rules::estimate;
+use super::table;
 use crate::lexicon::embedded;
 
-fn exceptions() -> &'static HashMap<&'static str, usize> {
+/// CMUdict words [`estimate`] miscounts, with their syllable counts.
+static DICTIONARY: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/syllables.bin"));
+
+/// Hand-written counts, which outrank the dictionary.
+fn overrides() -> &'static HashMap<&'static str, usize> {
     static MAP: OnceLock<HashMap<&'static str, usize>> = OnceLock::new();
     MAP.get_or_init(|| {
         embedded::lines(embedded::SYLLABLE_EXCEPTIONS)
@@ -13,40 +19,50 @@ fn exceptions() -> &'static HashMap<&'static str, usize> {
     })
 }
 
-/// Heuristic English syllable count; exact enough for readability formulas.
+fn dictionary(word: &str) -> Option<usize> {
+    table::find(DICTIONARY, 1, word).map(|count| count[0].into())
+}
+
+/// English syllable count: the override list, then CMUdict, then spelling rules.
 pub fn count(word: &str) -> usize {
     let lower = if word.chars().any(char::is_uppercase) {
         std::borrow::Cow::Owned(word.to_lowercase())
     } else {
         std::borrow::Cow::Borrowed(word)
     };
-    if let Some(&n) = exceptions().get(lower.as_ref()) {
-        return n;
-    }
-    let mut w: String = lower.chars().filter(char::is_ascii_alphabetic).collect();
-    if w.is_empty() {
-        return 1;
-    }
-    if w.len() <= 3 {
-        return 1;
-    }
-    let silent_es =
-        w.ends_with("es") && !["ses", "zes", "ces", "ges", "xes", "shes", "ches"].iter().any(|s| w.ends_with(s));
-    let silent_ed = w.ends_with("ed") && !w.ends_with("ted") && !w.ends_with("ded");
-    if silent_es || silent_ed {
-        w.truncate(w.len() - 2);
-    } else if w.ends_with('e') && !w.ends_with("le") && !w.ends_with("ee") {
-        w.pop();
-    }
-    let vowel = |c: char| matches!(c, 'a' | 'e' | 'i' | 'o' | 'u' | 'y');
-    let mut groups = 0;
-    let mut prev = false;
-    for (i, c) in w.chars().enumerate() {
-        let v = vowel(c) && !(c == 'y' && i == 0);
-        if v && !prev {
-            groups += 1;
+    let lower = lower.as_ref();
+    overrides().get(lower).copied().or_else(|| dictionary(lower)).unwrap_or_else(|| estimate(lower))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn counts_come_from_overrides_then_the_dictionary_then_spelling() {
+        assert!(DICTIONARY.len() > 100_000);
+        for (word, n) in [
+            ("any", 2),
+            ("being", 2),
+            ("idea", 3),
+            ("whole", 1),
+            ("something", 2),
+            ("experience", 4),
+            ("Business", 2),
+            ("window", 2),
+            ("fire", 1),
+            ("hours", 1),
+            ("required", 2),
+            ("higher", 2),
+            ("flower", 2),
+            ("diorama", 4),
+            ("chocolate", 3),
+            ("blorptang", 2),
+            ("", 1),
+            ("42", 1),
+        ] {
+            assert_eq!(count(word), n, "{word}");
         }
-        prev = v;
+        assert_eq!(dictionary("window"), None);
     }
-    groups.max(1)
 }

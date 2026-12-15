@@ -7,8 +7,8 @@ pub fn find(doc: &Document, lex: &Lexicons) -> Vec<Finding> {
     super::style::find(doc, lex, &[Diagnostic::Cliches])
 }
 
-pub(crate) fn literal_food_phrase(words: &[Word], at: usize, phrase: &[String]) -> bool {
-    if phrase != ["a", "piece", "of", "cake"] && phrase != ["piece", "of", "cake"] {
+pub(crate) fn literal_food_phrase(words: &[Word], at: usize, phrase: &str) -> bool {
+    if phrase != "piece of cake" {
         return false;
     }
     let before = &words[..at];

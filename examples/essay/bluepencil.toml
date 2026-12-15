@@ -1,6 +1,16 @@
 [project]
 files = ["essay.md"]
 
+[filter]
+# Cognitive verbs ("think", "consider", "realize") are standard in analytical prose.
+cognitive = false
+
+[hedges]
+pacing = false
+
+[cliches]
+fiction = false
+
 [check]
 max_grade = 12.0
 min_mattr = 0.65

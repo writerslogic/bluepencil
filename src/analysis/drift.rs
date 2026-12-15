@@ -21,6 +21,8 @@ pub(crate) struct DriftStream {
     cursor: (usize, usize, usize),
     sentence: [usize; 3],
     counts: [usize; 3],
+    /// Separate stretches of first-person narration; a lone intrusion is one, a narrator recurs.
+    first_runs: usize,
     section: Option<usize>,
     active: Option<Run>,
     runs: Vec<Run>,
@@ -38,6 +40,7 @@ impl DriftStream {
             cursor: (0, 0, 0),
             sentence: [0; 3],
             counts: [0; 3],
+            first_runs: 0,
             section: None,
             active: None,
             runs: Vec::new(),
@@ -73,8 +76,14 @@ impl DriftStream {
             run.span.end = span.end;
         } else {
             self.finish_run();
+            self.first_runs += usize::from(class == 0);
             self.active = Some(Run { class, count: 1, span });
         }
+    }
+
+    /// Third-person pronouns outnumber "I" even in first-person books, so a recurring share decides.
+    fn first_person_narrator(&self) -> bool {
+        self.first_runs >= 3 && self.counts[0] * 10 >= self.counts.iter().sum::<usize>()
     }
 
     pub(crate) fn advance(&mut self, doc: &Document, budget: usize, out: &mut Vec<Finding>) -> bool {
@@ -82,7 +91,9 @@ impl DriftStream {
             if let Some(dominant) = self.dominant {
                 let Some(run) = self.runs.get(self.next) else { return true };
                 self.next += 1;
-                if run.class != dominant {
+                // A first-person narrator describes other people; only second person departs from it.
+                let narrated = matches!(self.signal, Signal::Person) && dominant == 0 && run.class == 2;
+                if run.class != dominant && !narrated {
                     let (rule, class, unit) = match self.signal {
                         Signal::Tense => ("tense-drift", ["Past", "Present"][run.class], "tense"),
                         Signal::Person => ("pov-drift", ["First", "Second", "Third"][run.class], "person"),
@@ -100,6 +111,7 @@ impl DriftStream {
                 self.finish_run();
                 let dominant = match self.signal {
                     Signal::Tense => usize::from(self.counts[1] > self.counts[0]),
+                    Signal::Person if self.first_person_narrator() => 0,
                     Signal::Person => (0..3).max_by_key(|&i| self.counts[i]).expect("three person classes"),
                 };
                 self.dominant = Some(dominant);
@@ -112,6 +124,7 @@ impl DriftStream {
             let sentence = &paragraph.sentences[s];
             if let Some(word) = sentence.words.get(w)
                 && !doc.in_dialogue(word.span)
+                && !paragraph.quoted_at(word.span.start)
             {
                 let class = match self.signal {
                     Signal::Tense => tense::signal(&word.lower),

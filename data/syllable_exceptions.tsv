@@ -1,39 +1,37 @@
-every	3
-everything	4
-everyone	3
-business	2
-chocolate	3
-camera	3
-family	3
-different	3
-interest	3
-quiet	2
-lion	2
-poem	2
-poet	2
-create	2
-created	3
-idea	3
-real	1
-really	2
-being	2
-seeing	2
-fire	1
-hour	1
-flour	1
-busy	2
-someone	2
-sometimes	2
-something	2
-furniture	3
-evening	2
-wednesday	2
-vegetable	4
-colonel	2
-recipe	3
+# Word<TAB>Syllables
+#
+# Overrides only. Counts come from CMUdict (data/cmudict.dict), compiled at build time, and then
+# from spelling rules. List a word here when CMUdict lacks it or its first pronunciation is not
+# the one to count.
+
+# --- Missing from CMUdict ---
+brogue	1
+diorama	4
+meringue	2
+pedagogue	3
+penne	2
 simile	3
-apostrophe	4
-hyperbole	4
-coyote	3
-foreign	2
-clothes	1
+tamale	3
+
+# --- Preferred over CMUdict ---
+anemone	4
+aspirin	3
+beloved	3
+blessed	2
+chocolate	3
+choir	1
+desperate	3
+diamond	3
+diaper	3
+doer	2
+dogged	2
+emerald	3
+extraordinary	5
+ideal	3
+interest	3
+several	3
+sophomore	3
+temperature	4
+theory	3
+valuable	4
+vegetable	4

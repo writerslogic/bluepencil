@@ -61,6 +61,16 @@ enum Person {
     Other,
 }
 
+pub(crate) fn is_adjective(word: &str) -> bool {
+    let flags = tags(word);
+    flags & ADJECTIVE != 0 && flags & USUALLY_NOUN == 0
+}
+
+pub(crate) fn is_only_noun(word: &str) -> bool {
+    let flags = tags(word);
+    flags & (SINGULAR | PLURAL) != 0 && flags & (ADJECTIVE | ADVERB | PARTICIPLE) == 0
+}
+
 #[derive(Clone, Copy)]
 struct Subject {
     head: Span,
@@ -336,7 +346,10 @@ fn existential_tail(doc: &Document, words: &[Word], from: usize) -> Option<Subje
             result = candidate;
         }
     }
-    result
+    // A trailing adjective ("gay, exciting things", "other evils") means the head was never reached.
+    result.filter(|subject| {
+        determiner(first) != 0 || tags(&subject.head.slice(&doc.prose).to_lowercase()) & ADJECTIVE == 0
+    })
 }
 
 fn noun_phrase(doc: &Document, words: &[Word], allow_relative: bool) -> Option<Subject> {
@@ -665,11 +678,13 @@ fn collective(word: &str) -> bool {
             | "committee"
             | "company"
             | "couple"
+            | "data"
             | "crew"
             | "crowd"
             | "family"
             | "government"
             | "group"
+            | "herd"
             | "jury"
             | "lot"
             | "majority"
@@ -677,6 +692,7 @@ fn collective(word: &str) -> bool {
             | "number"
             | "pair"
             | "part"
+            | "party"
             | "percent"
             | "police"
             | "portion"

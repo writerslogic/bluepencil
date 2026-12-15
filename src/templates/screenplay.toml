@@ -1,2 +1,15 @@
 [project]
 files = ["*.fountain"]
+
+[rhythm]
+# Action lines are intentionally punchy; allow longer runs of similar-length sentences.
+run = 6
+
+[hedges]
+in_quotes = false
+
+[cliches]
+essay_corporate = false
+
+[tags]
+mild_bookisms = false

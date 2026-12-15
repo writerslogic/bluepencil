@@ -1,0 +1,146 @@
+//! Findings the writer has read and decided to keep, listed as `[[dismiss]]` in bluepencil.toml.
+
+use anyhow::{Result, bail};
+use bluepencil::analysis::repetition::Repeat;
+use bluepencil::{Document, Finding, Span, rules};
+
+use crate::config::Dismissal;
+
+/// A finding is dismissed while the quoted passage still reads as it did. Changing the sentence
+/// brings the finding back.
+pub struct Dismissals {
+    entries: Vec<(String, Vec<String>)>,
+}
+
+/// The dismissed places in one document.
+pub struct Dismissed<'a> {
+    places: Vec<(Span, &'a [String])>,
+}
+
+impl Dismissals {
+    pub fn new(config: &[Dismissal]) -> Result<Self> {
+        let mut entries = Vec::with_capacity(config.len());
+        for Dismissal { passage, rules } in config {
+            if let Some(unknown) = rules.iter().find(|rule| rules::describe(rule).is_none()) {
+                let known: Vec<_> = rules::RULES.iter().map(|(name, ..)| *name).collect();
+                bail!("dismiss.rules: unknown rule `{unknown}` (known rules: {})", known.join(", "));
+            }
+            let passage = fold(passage.trim()).0;
+            if passage.is_empty() {
+                bail!("dismiss.passage is empty");
+            }
+            entries.push((passage, rules.clone()));
+        }
+        Ok(Self { entries })
+    }
+
+    pub fn within(&self, doc: &Document) -> Dismissed<'_> {
+        let mut places = Vec::new();
+        if !self.entries.is_empty() {
+            let (text, offsets) = fold(doc.readable());
+            for (passage, rules) in &self.entries {
+                places.extend(text.match_indices(passage.as_str()).map(|(at, _)| {
+                    let end = offsets.get(at + passage.len()).copied().unwrap_or(doc.readable().len());
+                    (Span::new(offsets[at], end), rules.as_slice())
+                }));
+            }
+        }
+        Dismissed { places }
+    }
+}
+
+impl Dismissed<'_> {
+    /// A finding belongs to the passage it begins in, so quoting the first sentence of a long
+    /// run is enough to dismiss the run.
+    pub fn covers(&self, rule: &str, span: Span) -> bool {
+        self.places.iter().any(|(place, rules)| {
+            (place.start..place.end).contains(&span.start) && (rules.is_empty() || rules.iter().any(|r| r == rule))
+        })
+    }
+
+    pub fn strike(&self, findings: &mut Vec<Finding>) {
+        if !self.places.is_empty() {
+            findings.retain(|finding| !self.covers(finding.rule, finding.span));
+        }
+    }
+
+    /// Repeated phrases still found `min_count` times outside the dismissed passages.
+    pub fn repeats(&self, mut repeats: Vec<Repeat>, min_count: usize) -> Vec<Repeat> {
+        if !self.places.is_empty() {
+            repeats.retain_mut(|repeat| {
+                repeat.spans.retain(|span| !self.covers("repeated-phrase", *span));
+                repeat.count = repeat.spans.len();
+                repeat.count >= min_count
+            });
+        }
+        repeats
+    }
+
+    pub fn kept(&self, mut findings: Vec<Finding>) -> Vec<Finding> {
+        self.strike(&mut findings);
+        findings
+    }
+}
+
+/// Text with case, typographic quotes, emphasis marks, and runs of whitespace evened out, and for each of its
+/// bytes the offset it came from.
+fn fold(text: &str) -> (String, Vec<usize>) {
+    let mut out = String::with_capacity(text.len());
+    let mut offsets = Vec::with_capacity(text.len());
+    for (at, c) in text.char_indices() {
+        if c.is_whitespace() {
+            if !out.ends_with(' ') {
+                out.push(' ');
+            }
+        } else {
+            match c {
+                '*' | '_' | '\u{AD}' | '\u{2060}' => {}
+                '“' | '”' => out.push('"'),
+                '‘' | '’' => out.push('\''),
+                c => out.extend(c.to_lowercase()),
+            }
+        }
+        offsets.resize(out.len(), at);
+    }
+    (out, offsets)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bluepencil::Format;
+
+    fn dismissed(passage: &str, rules: &[&str], text: &str, rule: &str, at: &str) -> bool {
+        let rules = rules.iter().map(|r| r.to_string()).collect();
+        let list = Dismissals::new(&[Dismissal { passage: passage.into(), rules }]).unwrap();
+        let doc = Document::parse("t.md".to_owned(), text.to_owned(), Format::Markdown);
+        let start = doc.prose.find(at).unwrap();
+        list.within(&doc).covers(rule, Span::new(start, start + at.len()))
+    }
+
+    #[test]
+    fn a_passage_is_dismissed_until_it_changes() {
+        let text = "É late. “She’d been\n  taken away,” he said. He was taken home.";
+        let passage = "\"She'd been taken away,\"";
+        assert!(dismissed(passage, &[], text, "passive", "been"));
+        assert!(dismissed(passage, &["passive"], text, "passive", "been"));
+        assert!(!dismissed(passage, &["echo"], text, "passive", "been"));
+        assert!(!dismissed(passage, &[], text, "passive", "was taken"));
+        assert!(!dismissed(passage, &[], &text.replace("away", "off"), "passive", "been"));
+    }
+
+    #[test]
+    fn emphasis_marks_do_not_matter() {
+        let text = "She was *taken*, and _he_ was left.";
+        for passage in ["She was *taken*, and _he_ was left.", "she was taken, and he was left."] {
+            assert!(dismissed(passage, &[], text, "passive", "was"), "{passage}");
+        }
+    }
+
+    #[test]
+    fn an_unknown_rule_or_empty_passage_is_an_error() {
+        let entry = |passage: &str, rule: &str| Dismissal { passage: passage.into(), rules: vec![rule.into()] };
+        assert!(Dismissals::new(&[entry("She left.", "pasive")]).is_err());
+        assert!(Dismissals::new(&[entry("  ", "passive")]).is_err());
+    }
+}

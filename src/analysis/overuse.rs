@@ -3,7 +3,7 @@ use serde::Serialize;
 
 use crate::document::Document;
 use crate::lexicon::Lexicons;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 #[derive(Debug, Clone, Serialize, JsonSchema)]
 pub struct Overused {
@@ -75,13 +75,8 @@ pub fn overused(docs: &[Document], lex: &Lexicons, min_ratio: f64, min_count: us
     if lex.english_frequency.is_empty() {
         return Vec::new();
     }
-    let total = docs
-        .iter()
-        .flat_map(Document::frequencies)
-        .filter(|(word, _)| !lex.stopwords.contains(word))
-        .map(|(_, count)| count)
-        .sum();
-    rank(docs, lex, total, min_ratio, min_count, |word| lex.english_frequency.get(word).copied())
+    let total = docs.iter().map(Document::word_count).sum();
+    rank(docs, lex, total, min_ratio, min_count, |word| lex.english_frequency.per_million(word))
 }
 
 fn rank(
@@ -95,10 +90,12 @@ fn rank(
     if total == 0 {
         return Vec::new();
     }
+    // A character's name is frequent because the story is about them.
+    let names: HashSet<&str> = docs.iter().flat_map(super::echoes::proper_nouns).collect();
     let mut counts = HashMap::<&str, usize>::new();
     for doc in docs {
         for (word, count) in doc.frequencies() {
-            if lex.stopwords.contains(word) {
+            if lex.stopwords.contains(word) || names.contains(word) {
                 continue;
             }
             *counts.entry(word).or_default() += count;

@@ -1,16 +1,19 @@
 use std::io::{IsTerminal, Read};
 
 use anyhow::{Context as _, Result, bail};
-use bluepencil::lexicon::{Lexicons, WordSet, user};
+use bluepencil::lexicon::{ClicheList, FilterKind, HedgeKind, Lexicons, TagRegister, WordSet, user};
 use bluepencil::{Document, Format};
+use clap::ValueEnum as _;
 
 use crate::cli::{Global, Input, InputFormat};
-use crate::config::{self, Config};
+use crate::config::{self, Config, Register};
+use crate::dismiss::Dismissals;
 use crate::glob;
 
 pub struct Context {
     pub config: Config,
     pub lexicons: Lexicons,
+    pub dismissals: Dismissals,
     pub json: bool,
     pub limit: usize,
     pub explain: bool,
@@ -24,21 +27,21 @@ fn to_format(f: InputFormat) -> Option<Format> {
         InputFormat::Plain => Some(Format::Plain),
         InputFormat::Markdown => Some(Format::Markdown),
         InputFormat::Fountain => Some(Format::Fountain),
-        InputFormat::Docx => None,
+        InputFormat::Html => Some(Format::Html),
+        InputFormat::Latex => Some(Format::Latex),
+        InputFormat::Docx | InputFormat::Epub | InputFormat::Odt | InputFormat::Rtf => None,
     }
-}
-
-fn is_docx_path(path: &std::path::Path) -> bool {
-    path.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("docx"))
 }
 
 impl Context {
     pub fn new(global: &Global) -> Result<Self> {
         let config::Loaded { config, base, path } = config::load(global.config.as_deref())?;
         let lexicons = build_lexicons(&config, &base)?;
+        let dismissals = Dismissals::new(&config.dismiss)?;
         Ok(Self {
             config,
             lexicons,
+            dismissals,
             json: global.json,
             limit: global.limit,
             #[cfg(feature = "explain")]
@@ -78,8 +81,9 @@ impl Context {
         let mut docs = Vec::new();
         let (stdin, paths): (Vec<_>, Vec<_>) = patterns.into_iter().partition(|p| p == "-");
         if !stdin.is_empty() {
-            if matches!(self.format, Some(InputFormat::Docx)) {
-                bail!("`--as docx` is not supported on stdin; docx is a binary archive, pass a file path instead");
+            if let Some(kind) = self.format.filter(|kind| to_format(*kind).is_none()) {
+                let name = kind.to_possible_value().expect("every format has a name");
+                bail!("`--as {}` is not supported on stdin; pass a file path instead", name.get_name());
             }
             let mut text = String::new();
             std::io::stdin().read_to_string(&mut text).context("reading stdin")?;
@@ -93,15 +97,13 @@ impl Context {
                 docs.append(&mut native_docs);
                 continue;
             }
-            let bytes = std::fs::read(&path).with_context(|| format!("reading {}", path.display()))?;
-            let as_docx =
-                matches!(self.format, Some(InputFormat::Docx)) || (self.format.is_none() && is_docx_path(&path));
-            if as_docx {
-                let text = bluepencil::parse::docx::extract(&bytes)
-                    .with_context(|| format!("reading {} as .docx", path.display()))?;
-                docs.push(parse(glob::display(&path), text, Format::Markdown));
+            let kind = self.format.or_else(|| crate::native::converted_format(&path));
+            if let Some(kind) = kind.filter(|kind| to_format(*kind).is_none()) {
+                let (text, format) = crate::native::convert(&path, kind)?;
+                docs.push(parse(glob::display(&path), text, format));
                 continue;
             }
+            let bytes = std::fs::read(&path).with_context(|| format!("reading {}", path.display()))?;
             let text = String::from_utf8(bytes).with_context(|| format!("{} is not UTF-8 text", path.display()))?;
             let format = self.format.and_then(to_format).unwrap_or_else(|| Format::from_path(&path));
             docs.push(parse(glob::display(&path), text, format));
@@ -131,10 +133,53 @@ fn build_lexicons(config: &Config, base: &std::path::Path) -> Result<Lexicons> {
     let l = &config.lexicon;
     lex.stopwords.extend(strs(&l.stopwords));
     lex.not_adverbs.extend(strs(&l.not_adverbs));
-    lex.filter.extend(strs(&l.filter));
-    lex.hedges.extend(strs(&l.hedges));
-    lex.cliches.extend(strs(&l.cliches));
-    lex.tics.extend(strs(&config.tics.words));
+    lex.filter.extend(strs(&l.filter)).context("lexicon.filter")?;
+    lex.hedges.extend(strs(&l.hedges)).context("lexicon.hedges")?;
+    lex.cliches.extend(strs(&l.cliches)).context("lexicon.cliches")?;
+    lex.tics.extend(strs(&config.tics.words)).context("tics.words")?;
+
+    let f = &config.filter;
+    for (kind, enabled) in
+        [(FilterKind::Sensory, f.sensory), (FilterKind::Cognitive, f.cognitive), (FilterKind::Distancing, f.distancing)]
+    {
+        lex.filter.enable(kind, enabled);
+    }
+    lex.filter.in_quotes = f.in_quotes;
+    let h = &config.hedges;
+    for (kind, enabled) in [
+        (HedgeKind::Hedge, h.hedges),
+        (HedgeKind::Filler, h.filler),
+        (HedgeKind::Intensifier, h.intensifiers),
+        (HedgeKind::Pacing, h.pacing),
+    ] {
+        lex.hedges.enable(kind, enabled);
+    }
+    lex.hedges.in_quotes = h.in_quotes;
+    let c = &config.cliches;
+    for (list, enabled) in [
+        (ClicheList::Idioms, c.idioms),
+        (ClicheList::Fiction, c.fiction),
+        (ClicheList::EssayCorporate, c.essay_corporate),
+        (ClicheList::Redundancies, c.redundancies),
+        (ClicheList::AiSlop, c.ai_slop),
+    ] {
+        lex.cliches.enable(list, enabled);
+    }
+    lex.cliches.idioms_in_quotes = c.idioms_in_quotes;
+    let registers: Vec<TagRegister> = config
+        .tags
+        .flag
+        .iter()
+        .map(|register| match register {
+            Register::Core => TagRegister::Core,
+            Register::Neutral => TagRegister::Neutral,
+            Register::Delivery => TagRegister::Delivery,
+            Register::Emotion => TagRegister::Emotion,
+            Register::Phrasal => TagRegister::Phrasal,
+        })
+        .collect();
+    lex.tags.flag(&registers);
+    lex.tags.mild_bookisms = config.tags.mild_bookisms;
 
     for (name, paths) in &l.files {
         for path in paths {
@@ -143,10 +188,10 @@ fn build_lexicons(config: &Config, base: &std::path::Path) -> Result<Lexicons> {
             match name.as_str() {
                 "stopwords" => lex.stopwords.extend(words),
                 "not_adverbs" => lex.not_adverbs.extend(words),
-                "filter" => lex.filter.extend(words),
-                "hedges" => lex.hedges.extend(words),
-                "cliches" => lex.cliches.extend(words),
-                "tics" => lex.tics.extend(words),
+                "filter" => lex.filter.extend(words).with_context(|| format!("reading {}", path.display()))?,
+                "hedges" => lex.hedges.extend(words).with_context(|| format!("reading {}", path.display()))?,
+                "cliches" => lex.cliches.extend(words).with_context(|| format!("reading {}", path.display()))?,
+                "tics" => lex.tics.extend(words).with_context(|| format!("reading {}", path.display()))?,
                 other => bail!("unknown list `{other}` in lexicon.files"),
             }
         }

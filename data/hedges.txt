@@ -1,45 +1,130 @@
 # One word or phrase per line. Matching is case-insensitive.
-just
-really
-very
-quite
-rather
-somewhat
-fairly
-pretty
-pretty much
-sort of
-kind of
+# See cliche-idioms.txt for the slot syntax. Each section reports under its own rule name and
+# can be turned off in [hedges], so keep the section headings.
+
+# --- True Hedges: Epistemic & Uncertainty ---
+allegedly
+apparently
+arguably
+as far as {subj} know
+assumedly
+conceivably
+could be argued
+from what {subj} can tell
+{subj} assume
+{subj} believe
+{subj} feel like
+{subj} guess
+{subj} reckon
+{subj} suppose
+{subj} suspect
+{subj} think
+if memory serves
+in my opinion
+in my view
+it appears
+it could be
+it might be
+it seems
+it would appear
+it would seem
+likely
+maybe
+might be
+ostensibly
+perhaps
+possibly
+presumably
+probably
+purportedly
+reportedly
+seemingly
+supposedly
+to my knowledge
+
+# --- True Hedges: Downtoners & Approximators ---
 a bit
 a little
-slightly
-basically
-actually
-literally
-totally
-completely
-absolutely
-simply
-truly
-definitely
-certainly
-probably
-perhaps
-maybe
-possibly
-seemingly
-apparently
+a little bit
+a touch
 almost
+approximately
+comparatively
+essentially
+fairly
+for the most part
+generally speaking
+in a manner of speaking
+in a sense
+in a way
+in general
+kind of
+kinda
+mildly
+more or less
+mostly
 nearly
-virtually
-in fact
-of course
-to be honest
-needless to say
-it seems
-i think
-i guess
-i suppose
+nominally
+partially
+partly
+practically
+pretty much
+quite
+rather
+relatively
+roughly
+slightly
+so to speak
 some kind of
+some sort of
+somewhat
+sort of
+sorta
+{tend} to
+to a certain degree
+to a certain extent
+to an extent
+to some degree
+to some extent
+virtually
+
+# --- Filler & Throat-Clearing ---
+actually
+at any rate
+basically
+frankly
+honestly
+if you will
+in actual fact
+in essence
+in fact
+just
+needless to say
+of course
+simply
+to be fair
+to be frank
+to be honest
+to tell the truth
+truthfully
+
+# --- Intensifiers / Boosters ---
+absolutely
+certainly
+completely
+definitely
+extremely
+incredibly
+literally
+really
+seriously
+totally
+truly
+undoubtedly
+unquestionably
+utterly
+very
+
+# --- Pacing Crutches ---
 all of a sudden
 suddenly

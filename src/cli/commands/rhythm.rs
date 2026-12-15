@@ -25,7 +25,10 @@ pub fn run(ctx: &Context, args: &RhythmArgs) -> Result<()> {
     let run = args.run.unwrap_or(cfg.run);
     let tolerance = args.tolerance.unwrap_or(cfg.tolerance);
     let long = args.long.unwrap_or(cfg.long);
-    let results: Vec<_> = docs.iter().map(|d| rhythm(d, run, tolerance, long)).collect();
+    let mut results: Vec<_> = docs.iter().map(|d| rhythm(d, run, tolerance, long)).collect();
+    for (doc, result) in docs.iter().zip(&mut results) {
+        ctx.dismissals.within(doc).strike(&mut result.findings);
+    }
 
     if ctx.json {
         let out: Vec<_> = docs

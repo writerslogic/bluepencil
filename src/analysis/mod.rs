@@ -20,13 +20,16 @@ pub mod outline;
 pub mod overuse;
 pub mod passive;
 pub mod pov;
+pub mod profile;
 pub mod readability;
 pub mod repetition;
 pub mod rhythm;
 pub mod starters;
 pub mod style;
+pub mod stylometry;
 pub mod tense;
 pub mod tics;
+pub mod valence;
 
 use schemars::JsonSchema;
 use serde::Serialize;

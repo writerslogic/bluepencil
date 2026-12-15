@@ -1,0 +1,70 @@
+# Tier 2: Fiction & Physical-Tell Clichés
+# Case, typographic apostrophes and dashes, and line breaks are folded before matching, and a
+# match always covers whole words. Slots:
+#   {poss} = my|your|his|her|its|our|their    {subj} = i|you|he|she|it|we|they
+#   {obj}  = me|you|him|her|it|us|them        {refl} = myself|yourself|himself|...
+#   {whose} = {poss}, "the", or a possessive noun ("Mara's")
+#   {send} = send|sends|sent|sending (any verb)    {a} = a|an, and at most one more word
+#   {x|y}  = either; a verb inside one is written {verb:go cold|verb:boil}
+#   shivers? = the s is optional
+#   ...2   = up to two other words    ,  = an optional comma or dash
+
+chills? {verb:run|verb:go|verb:creep} {down|up|through}
+a single tear
+{blood|color|colour} {drain} from
+blood {verb:boil|verb:run cold}
+breath ...1 {verb:catch|verb:hitch} in {whose} throat
+breath {subj} {didn't know|hadn't known|didn't realize|hadn't realized} {subj} {was|were|had been|'d been} holding
+butterflies in {whose} {stomach|belly}
+chills? {verb:run|verb:go|verb:creep} {down|up} {whose} spine
+deafening silence
+every {fiber|fibre} of {poss} being
+eyes {dart}
+eyes ...1 {widen}
+{verb:freeze|verb:stop dead|verb:stop} in {whose} tracks
+hairs? on the back of {whose} neck
+heart ...2 {verb:hammer|verb:pound|verb:race|verb:thud|verb:thump} ...1 {in|against} {whose} {chest|ribs|ribcage}
+heart ...1 {verb:leap|verb:jump} {into|to} {whose} throat
+heart {sink}
+heart {skip} a beat
+{heave} a ...1 sigh
+it was a dark and stormy night
+jaw {drop}
+knots? in {whose} stomach
+knuckles {verb:turn|verb:go|were|had gone} white
+{let} out a ...1 {breath|sigh}
+little did {subj} know
+lump in {whose} throat
+mind {race}
+pale as a ghost
+paralyzed with fear
+piercing blue eyes
+piercing gaze
+{pound} in {whose} chest
+{release} a ...1 breath
+rooted to the spot
+{send} {a|} ...1 {shiver|shivers|chill|chills} {down|up} {whose} spine
+{verb:shatter|verb:break} into a million ...1 pieces
+shivers? ...1 {down|up} {whose} spine
+silence {was|is} deafening
+stomach {churn}
+stomach {verb:drop|verb:lurch}
+tears {prick}
+tears {well}
+time {seem} to {stop|stand still|slow}
+time {stand} still
+vision {go} {black|dark}
+weight of the world
+world {go} {black|dark}
+
+# --- Physical-tell templates ---
+{bite} {poss} {lip|lower lip|bottom lip}
+{clench} {poss} {fists|jaw|teeth}
+{verb:quirk|verb:raise|verb:arch} an eyebrow
+{roll} {poss} eyes
+{run} a ...1 hand through {poss} hair
+{swallow} hard
+goosebumps ...2 {along|down|on|up} {whose} {arms|skin|neck}
+pulse {verb:quicken|verb:race}
+shoulders {verb:slump|verb:sag}
+tears {verb:stream|verb:run|verb:roll} down {whose} {cheeks|face}

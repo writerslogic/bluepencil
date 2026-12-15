@@ -22,7 +22,10 @@ pub(crate) fn words_cached<'a>(
         if !w.chars().any(char::is_alphabetic) {
             continue;
         }
-        let (start, end) = (span.start + i, span.start + i + w.len());
+        // Plain-text manuscripts mark italics as _word_.
+        let trimmed = w.trim_start_matches('_');
+        let start = span.start + i + w.len() - trimmed.len();
+        let end = start + trimmed.trim_end_matches('_').len();
         if let Some(last) = spans.last_mut()
             && HYPHENS.contains(&&text[last.end..start])
         {

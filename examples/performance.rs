@@ -18,7 +18,6 @@ static ALLOCATION_CALLS: AtomicU64 = AtomicU64::new(0);
 static ALLOCATOR: CountingAllocator = CountingAllocator;
 
 // SAFETY: All operations forward the caller's exact layout and pointer to System.
-// Only successful allocations are counted, with no additional allocations.
 unsafe impl GlobalAlloc for CountingAllocator {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
         // SAFETY: The caller supplies the valid allocation layout required by GlobalAlloc.

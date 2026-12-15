@@ -1,4 +1,3 @@
-// Smoke test for the Node binding, run via `npm test` (node --test).
 // Requires the native addon: `npm run build:debug` first.
 
 const test = require('node:test');
@@ -140,6 +139,7 @@ test('retained worker preserves revision, Unicode, cancellation, and local findi
   assert.ok(after.findings.some(f => f.finding.message === 'boldly'));
   assert.strictEqual(after.findings.find(f => f.finding.message === 'quietly').id, retained);
   await assert.rejects(session.replace(2 ** 32, 2 ** 32, 'x'), /32-bit/);
+  await assert.rejects(session.replace(2, 1, 'x'), /invalid UTF-8 edit range/);
   const latest = finalized(13);
   const edits = Array.from({ length: 12 }, (_, index) => session.replace(0, 4, index % 2 ? '😀' : '🧭'));
   const completed = await Promise.all(edits);

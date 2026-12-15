@@ -1,5 +1,5 @@
 use anyhow::Result;
-use bluepencil::analysis::dialogue_tags::{TagKind, attributions};
+use bluepencil::analysis::dialogue_tags::{TagKind, attributions, unquoted_thoughts};
 use schemars::JsonSchema;
 use serde::Serialize;
 
@@ -21,6 +21,10 @@ pub struct TagsOutput {
     pub plain: usize,
     pub adverb: usize,
     pub showy: usize,
+    /// Thought rather than speech, inside or outside quotation marks.
+    pub thought: usize,
+    /// Actions punctuated as speech ("“Fine,” she shrugged").
+    pub beat: usize,
     pub untagged: usize,
     pub tags: Vec<TagRow>,
 }
@@ -28,6 +32,8 @@ pub struct TagsOutput {
 fn bucket(kind: TagKind, adverb: bool) -> &'static str {
     match (kind, adverb) {
         (TagKind::Showy, _) => "showy",
+        (TagKind::Thought, _) => "thought",
+        (TagKind::Beat, _) => "beat",
         (TagKind::Plain, true) => "adverb",
         (TagKind::Plain, false) => "plain",
     }
@@ -39,25 +45,42 @@ pub fn run(ctx: &Context, args: &ListArgs) -> Result<()> {
     let mut rows = Vec::new();
 
     for doc in &docs {
+        let dismissed = ctx.dismissals.within(doc);
         for a in attributions(doc, &ctx.lexicons) {
             let Some(tag_span) = a.tag else {
                 untagged += 1;
                 continue;
             };
             let kind = bucket(a.kind.expect("tag implies kind"), a.adverb);
+            let rule = match kind {
+                "showy" => "dialogue-tag",
+                "beat" => "dialogue-beat",
+                "adverb" => "adverbial-tag",
+                _ => "",
+            };
+            if !rule.is_empty() && dismissed.covers(rule, tag_span) {
+                continue;
+            }
             rows.push(TagRow { location: location(doc, tag_span), kind, verb: doc.text(tag_span).to_lowercase() });
         }
+        rows.extend(unquoted_thoughts(doc, &ctx.lexicons).into_iter().map(|span| TagRow {
+            location: location(doc, span),
+            kind: "thought",
+            verb: doc.text(span).to_lowercase(),
+        }));
     }
 
-    let plain = rows.iter().filter(|r| r.kind == "plain").count();
-    let adverb = rows.iter().filter(|r| r.kind == "adverb").count();
-    let showy = rows.iter().filter(|r| r.kind == "showy").count();
+    let count = |kind: &str| rows.iter().filter(|r| r.kind == kind).count();
+    let (plain, adverb, showy) = (count("plain"), count("adverb"), count("showy"));
+    let (thought, beat) = (count("thought"), count("beat"));
 
     if ctx.json {
         return json::print(&TagsOutput {
             plain,
             adverb,
             showy,
+            thought,
+            beat,
             untagged,
             tags: rows.into_iter().take(ctx.limit).collect(),
         });
@@ -86,6 +109,8 @@ pub fn run(ctx: &Context, args: &ListArgs) -> Result<()> {
         }
         t.print();
     }
-    println!("\n{plain} plain, {adverb} adverb-modified, {showy} showy, {untagged} untagged");
+    println!(
+        "\n{plain} plain, {adverb} adverb-modified, {showy} showy, {thought} thought, {beat} action beats, {untagged} untagged"
+    );
     Ok(())
 }

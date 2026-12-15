@@ -1,4 +1,5 @@
 //! Bounded editing mailbox and a retained engine off the async executor.
+use crate::code_actions::{Fixes, fix};
 use crate::diagnostics::tracked_to_diagnostic;
 use bluepencil::{AnalysisConfig, AnalysisEngine, CancellationToken, Diagnostic, Format, Lexicons, Span};
 use std::collections::HashMap;
@@ -20,6 +21,7 @@ struct OpenDocument {
     cancellation: Arc<Mutex<CancellationToken>>,
     version: Arc<AtomicI32>,
     closed: Arc<AtomicBool>,
+    fixes: Arc<Mutex<Fixes>>,
 }
 
 pub struct Backend {
@@ -27,6 +29,7 @@ pub struct Backend {
     lexicons: Arc<Lexicons>,
     config: AnalysisConfig,
     documents: RwLock<HashMap<Url, OpenDocument>>,
+    versioned_edits: AtomicBool,
 }
 
 impl Backend {
@@ -47,12 +50,15 @@ impl Backend {
                 ..Default::default()
             },
             documents: RwLock::new(HashMap::new()),
+            versioned_edits: AtomicBool::new(false),
         }
     }
     fn format_for(uri: &Url, language_id: &str) -> Format {
         match language_id {
             "markdown" => Format::Markdown,
             "fountain" => Format::Fountain,
+            "html" => Format::Html,
+            "latex" | "tex" => Format::Latex,
             "plaintext" | "text" => Format::Plain,
             _ => uri.to_file_path().map(|p| Format::from_path(&p)).unwrap_or(Format::Plain),
         }
@@ -72,7 +78,10 @@ impl Backend {
 
 #[tower_lsp::async_trait]
 impl LanguageServer for Backend {
-    async fn initialize(&self, _params: InitializeParams) -> Result<InitializeResult> {
+    async fn initialize(&self, params: InitializeParams) -> Result<InitializeResult> {
+        let edits = params.capabilities.workspace.and_then(|workspace| workspace.workspace_edit);
+        let versioned = edits.and_then(|edits| edits.document_changes).unwrap_or(false);
+        self.versioned_edits.store(versioned, Ordering::Release);
         Ok(InitializeResult {
             server_info: Some(ServerInfo {
                 name: "bluepencil-lsp".to_owned(),
@@ -83,6 +92,10 @@ impl LanguageServer for Backend {
                     open_close: Some(true),
                     change: Some(TextDocumentSyncKind::INCREMENTAL),
                     save: Some(TextDocumentSyncSaveOptions::SaveOptions(SaveOptions { include_text: Some(false) })),
+                    ..Default::default()
+                })),
+                code_action_provider: Some(CodeActionProviderCapability::Options(CodeActionOptions {
+                    code_action_kinds: Some(vec![CodeActionKind::QUICKFIX]),
                     ..Default::default()
                 })),
                 ..Default::default()
@@ -104,11 +117,13 @@ impl LanguageServer for Backend {
         let cancellation = Arc::new(Mutex::new(CancellationToken::default()));
         let version = Arc::new(AtomicI32::new(text.version));
         let closed = Arc::new(AtomicBool::new(false));
+        let fixes = Arc::new(Mutex::new(Fixes::default()));
         let open = OpenDocument {
             sender,
             cancellation: cancellation.clone(),
             version: version.clone(),
             closed: closed.clone(),
+            fixes: fixes.clone(),
         };
         if let Some(old) = self.documents.write().await.insert(uri.clone(), open) {
             old.closed.store(true, Ordering::Release);
@@ -131,6 +146,7 @@ impl LanguageServer for Backend {
                 cancellation,
                 version,
                 closed,
+                fixes,
                 runtime,
             );
         });
@@ -158,6 +174,17 @@ impl LanguageServer for Backend {
             }
         }
     }
+    async fn code_action(&self, params: CodeActionParams) -> Result<Option<CodeActionResponse>> {
+        let uri = params.text_document.uri;
+        let documents = self.documents.read().await;
+        let Some(doc) = documents.get(&uri) else { return Ok(None) };
+        let fixes = doc.fixes.lock().unwrap();
+        // Positions from before the last edit would change the wrong words.
+        if fixes.version != doc.version.load(Ordering::Acquire) {
+            return Ok(None);
+        }
+        Ok(Some(fixes.actions(&uri, params.range, &params.context, self.versioned_edits.load(Ordering::Acquire))))
+    }
     async fn did_close(&self, params: DidCloseTextDocumentParams) {
         let uri = params.text_document.uri;
         if let Some(doc) = self.documents.write().await.remove(&uri) {
@@ -181,6 +208,7 @@ fn run_document(
     cancellation: Arc<Mutex<CancellationToken>>,
     latest: Arc<AtomicI32>,
     closed: Arc<AtomicBool>,
+    fixes: Arc<Mutex<Fixes>>,
     runtime: tokio::runtime::Handle,
 ) {
     let mut engine = match AnalysisEngine::new(uri.to_string(), source, format, config, lex) {
@@ -265,8 +293,15 @@ fn run_document(
             && version == latest.load(Ordering::Acquire)
             && !closed.load(Ordering::Acquire)
         {
-            let diagnostics =
-                engine.findings(None).iter().map(|f| tracked_to_diagnostic(engine.document(), &uri, f)).collect();
+            let doc = engine.document();
+            let mut diagnostics = Vec::new();
+            let mut found = Vec::new();
+            for tracked in engine.findings(None) {
+                let diagnostic = tracked_to_diagnostic(doc, &uri, &tracked);
+                found.extend(fix(doc, &tracked, &diagnostic));
+                diagnostics.push(diagnostic);
+            }
+            *fixes.lock().unwrap() = Fixes { version, fixes: found };
             if version == latest.load(Ordering::Acquire) && !closed.load(Ordering::Acquire) {
                 runtime.block_on(client.publish_diagnostics(uri.clone(), diagnostics, Some(version)));
                 published = Some((version, complete));

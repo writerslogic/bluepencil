@@ -264,8 +264,17 @@ def subprocess_batch(name, command, cases, directory):
     resource = {}
     for start in range(0, len(paths), 1000):
         timing = directory / f"{name}-{start}.time"
-        run = subprocess.run(["/usr/bin/time", "-q", "-f", "%e %U %S %M", "-o", str(timing), *command,
-                              *map(str, paths[start:start + 1000])], capture_output=True, text=True)
+        batch = [*command, *map(str, paths[start:start + 1000])]
+        if sys.platform == "darwin":
+            # BSD time has no format option: "-l" ends its report with the peak RSS in bytes.
+            run = subprocess.run(["/usr/bin/time", "-l", "-o", str(timing), *batch], capture_output=True, text=True)
+            report_text = timing.read_text()
+            seconds = re.search(r"([\d.]+) real\s+([\d.]+) user\s+([\d.]+) sys", report_text)
+            peak = re.search(r"(\d+)\s+maximum resident set size", report_text)
+            timing.write_text(f"{seconds[1]} {seconds[2]} {seconds[3]} {int(peak[1]) // 1024}")
+        else:
+            run = subprocess.run(["/usr/bin/time", "-q", "-f", "%e %U %S %M", "-o", str(timing), *batch],
+                                 capture_output=True, text=True)
         if run.returncode not in ({0, 1} if name == "harper" else {0}):
             raise RuntimeError(run.stderr[-2000:])
         wall, user, system, rss = map(float, timing.read_text().split())
@@ -409,7 +418,6 @@ def report(cases, results, forms):
 
 
 def matched_recall(cases, first, second, iterations=1200):
-    # Each group contributes target detections, ground truth, and clean alerts.
     groups = defaultdict(lambda: [0] * 6)
     for case, a, b in zip(cases, first, second, strict=True):
         if a["detection"] is None:

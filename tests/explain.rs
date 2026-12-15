@@ -77,13 +77,13 @@ fn explain_sends_findings_with_context_and_prints_the_note() {
     assert_eq!(body["output_config"]["format"]["type"], "json_schema");
     let user = body["messages"][0]["content"].as_str().unwrap();
     assert!(user.contains("Annotate these 1 findings"), "max_findings = 1 should cap the request:\n{user}");
-    assert!(user.contains("\"rule\": \"hedge\""));
+    assert!(user.contains("\"rule\": \"intensifier\""));
     assert!(user.contains("He was very tired."), "context sentence missing:\n{user}");
 
     let stdout = String::from_utf8_lossy(&out.stdout);
     assert!(stdout.contains("→ fix: Cut it"), "note not printed:\n{stdout}");
     let stderr = String::from_utf8_lossy(&out.stderr);
-    assert!(stderr.contains("explaining the first 1 of"), "cap not reported:\n{stderr}");
+    assert!(stderr.contains("explaining 1 of"), "cap not reported:\n{stderr}");
 }
 
 #[test]

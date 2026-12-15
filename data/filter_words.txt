@@ -1,57 +1,52 @@
-# One word or phrase per line. Matching is case-insensitive.
+# One word or phrase per line. See cliche-idioms.txt for the slot syntax. Each section can be
+# turned off in [filter], so keep the section headings.
+
+# --- Sensory & Perception ---
+detect
+detects
+detected
+detecting
+discern
+discerns
+discerned
+discerning
 feel
 feels
 felt
 feeling
+glimpse
+glimpses
+glimpsed
+glimpsing
+hear
+hears
+heard
+hearing
+listen
+listens
+listened
+listening
+look
+looks
+looked
+looking
+notice
+notices
+noticed
+noticing
+observe
+observes
+observed
+observing
+perceive
+perceives
+perceived
+perceiving
 see
 sees
 saw
 seeing
 seen
-hear
-hears
-heard
-hearing
-notice
-notices
-noticed
-noticing
-realize
-realizes
-realized
-realizing
-realise
-realises
-realised
-realising
-watch
-watches
-watched
-watching
-look
-looks
-looked
-looking
-seem
-seems
-seemed
-seeming
-wonder
-wonders
-wondered
-wondering
-think
-thinks
-thought
-thinking
-know
-knows
-knew
-knowing
-decide
-decides
-decided
-deciding
 sense
 senses
 sensed
@@ -60,24 +55,124 @@ smell
 smells
 smelled
 smelt
+smelling
+spot
+spots
+spotted
+spotting
 taste
 tastes
 tasted
-observe
-observes
-observed
+tasting
+watch
+watches
+watched
+watching
+witness
+witnesses
+witnessed
+witnessing
+
+# --- Cognitive & Internal State ---
+assume
+assumes
+assumed
+assuming
+believe
+believes
+believed
+believing
 consider
 considers
 considered
+considering
+decide
+decides
+decided
+deciding
+figure
+figures
+figured
+figuring
+imagine
+imagines
+imagined
+imagining
+know
+knows
+knew
+knowing
+known
+realize
+realizes
+realized
+realizing
+realise
+realises
+realised
+realising
+recall
+recalls
+recalled
+recalling
+recognize
+recognizes
+recognized
+recognizing
+recognise
+recognises
+recognised
+recognising
 remember
 remembers
 remembered
-could see
-could hear
-could feel
-could smell
-could tell
-began to
-started to
-seemed to
+remembering
+seem
+seems
+seemed
+seeming
+suppose
+supposes
+supposed
+supposing
+suspect
+suspects
+suspected
+suspecting
+think
+thinks
+thought
+thinking
+understand
+understands
+understood
+understanding
+wonder
+wonders
+wondered
+wondering
+
+# --- Distancing & Weak-Start Phrases ---
 appeared to
+became aware of
+began to
+caught sight of
+continued to
+could feel
+could hear
+could make out
+could see
+could sense
+could smell
+could taste
+could tell
+had a feeling
+managed to
+proceeded to
+seemed to
+started to
+tried to
+was able to
+was aware of
+were able to
+were aware of

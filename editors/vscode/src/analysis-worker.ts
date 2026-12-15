@@ -1,7 +1,13 @@
 import { parentPort } from "node:worker_threads";
-import { Manuscript } from "../engine/bluepencil_web";
+import { Manuscript, ruleNote } from "../engine/bluepencil_web";
 
-const rules = JSON.stringify(["adverb", "filter", "hedge", "cliche", "nominal", "passive", "echo", "repeated-phrase", "repeated-starter", "monotony", "long-sentence", "tense-drift", "pov-drift", "dialogue-tag", "adverbial-tag"]);
+const rules = JSON.stringify(["adverb", "filter", "hedge", "filler", "intensifier", "pacing", "cliche-idiom", "cliche-fiction", "cliche-essay", "redundancy", "ai-prose", "nominal", "passive", "echo", "repeated-phrase", "repeated-starter", "monotony", "long-sentence", "tense-drift", "pov-drift", "dialogue-tag", "dialogue-beat", "adverbial-tag"]);
+
+function explain(finding: { rule: string; message: string }): { rule: string; message: string } {
+    const note = ruleNote(finding.rule);
+    return note ? { ...finding, message: `${note[0]}: ${finding.message}\n${note[1]}` } : finding;
+}
+
 let manuscript: Manuscript | undefined;
 let version = 0;
 let generation = 0;
@@ -12,7 +18,7 @@ let reports: number[] = [];
 function publish(): void {
     if (!manuscript) return;
     const review = JSON.parse(manuscript.visible(viewport.from, viewport.to, rules));
-    parentPort!.postMessage({ type: "findings", version, generation, findings: review.findings, complete: review.complete });
+    parentPort!.postMessage({ type: "findings", version, generation, findings: review.findings.map(explain), complete: review.complete });
 }
 function report(id: number): void {
     parentPort!.postMessage({ type: "report", version, generation, id, analysis: JSON.parse(manuscript!.report()) });

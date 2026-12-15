@@ -21,7 +21,7 @@ fn reports_word_count_change_since_a_commit() {
     git(&dir, &["add", "chapters/one.md"]);
     git(&dir, &["commit", "-q", "-m", "second"]);
 
-    // Glob on Windows yields native-separator paths, which once mismatched git-relative ones.
+    // Glob on Windows yields native separators; git paths use `/`.
     let output = Command::new(env!("CARGO_BIN_EXE_bluepencil"))
         .current_dir(&dir)
         .args(["--json", "progress", "--since", "HEAD~1", "chapters/*.md"])
@@ -76,7 +76,6 @@ fn resolves_project_files_when_run_from_an_unrelated_subdirectory() {
     git(&dir, &["config", "user.email", "test@example.com"]);
     git(&dir, &["config", "user.name", "Test"]);
 
-    // Running from `other/` makes `doc.name` absolute and exercises the parent-prefix fallback.
     std::fs::write(dir.join("bluepencil.toml"), "project.files = [\"chapters/*.md\"]\n").unwrap();
     std::fs::write(chapters.join("one.md"), "One two three.\n").unwrap();
     git(&dir, &["add", "-A"]);
@@ -107,7 +106,7 @@ fn follows_a_rename_instead_of_reporting_the_file_as_brand_new() {
     git(&dir, &["config", "user.email", "test@example.com"]);
     git(&dir, &["config", "user.name", "Test"]);
 
-    // Fifty lines plus one added keeps old.md and new.md above git's rename similarity.
+    // Long enough that one added line keeps git's rename similarity.
     let body: String = (1..=50).map(|n| format!("word{n} ")).collect();
     std::fs::write(dir.join("old.md"), &body).unwrap();
     git(&dir, &["add", "old.md"]);
@@ -152,7 +151,6 @@ fn compares_two_historical_points_for_a_file_since_deleted() {
     git(&dir, &["add", "-A"]);
     git(&dir, &["commit", "-q", "-m", "delete"]);
 
-    // The file is absent on disk, so `--until` must resolve both endpoints from git.
     let output = Command::new(env!("CARGO_BIN_EXE_bluepencil"))
         .current_dir(&dir)
         .args(["--json", "progress", "--since", "HEAD~2", "--until", "HEAD~1", "chapter.md"])
@@ -183,7 +181,7 @@ fn resolves_a_relative_path_containing_dot_dot() {
     git(&dir, &["add", "chapter.md"]);
     git(&dir, &["commit", "-q", "-m", "second"]);
 
-    // `git show` does not normalize `..`; the path must resolve via the parent's git prefix or the file reads as new.
+    // `git show` does not normalize `..`.
     let output = Command::new(env!("CARGO_BIN_EXE_bluepencil"))
         .current_dir(&chapters)
         .args(["--json", "progress", "--since", "HEAD~1", "../chapter.md"])
@@ -208,7 +206,6 @@ fn scopes_to_changed_lines_when_run_from_an_unrelated_subdirectory() {
     git(&dir, &["config", "user.email", "test@example.com"]);
     git(&dir, &["config", "user.name", "Test"]);
 
-    // Running from `other/` makes `doc.name` absolute; it must still resolve against the repo root.
     std::fs::write(dir.join("bluepencil.toml"), "project.files = [\"chapters/*.md\"]\n\n[check]\nmax_cliches = 0\n")
         .unwrap();
     std::fs::write(chapters.join("one.md"), "One two three.\n").unwrap();

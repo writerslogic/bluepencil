@@ -83,7 +83,7 @@ export interface AnalysisSnapshot { revision: number; sequence: number; findings
  * A new configure call supplies a complete configuration with defaults for omitted fields.
  */
 export declare class AnalysisSession extends EventEmitter {
-  constructor(source: string, format?: 'plain' | 'markdown' | 'fountain', config?: AnalysisConfig);
+  constructor(source: string, format?: 'plain' | 'markdown' | 'fountain' | 'html' | 'latex', config?: AnalysisConfig);
   readonly ready: Promise<AnalysisDelta>;
   replace(start: number, end: number, replacement: string): Promise<AnalysisDelta>;
   configure(config: AnalysisConfig): Promise<AnalysisDelta>;
