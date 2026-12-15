@@ -245,6 +245,13 @@ pub fn measure(docs: &[Document], lex: &Lexicons) -> Stylometry {
     measure_parts(&parts, lex)
 }
 
+/// The measures of a run of the document's paragraphs, such as `&doc.paragraphs[3..4]` for one of
+/// them. The work grows with the run, not with the document, and quotations opened in an earlier
+/// paragraph still count.
+pub fn measure_paragraphs(doc: &Document, paragraphs: &[Paragraph], lex: &Lexicons) -> Stylometry {
+    measure_parts(&[Part { doc, paragraphs }], lex)
+}
+
 /// A run of paragraphs from one document.
 #[derive(Clone, Copy)]
 struct Part<'a> {
@@ -960,7 +967,7 @@ fn sections<'a>(doc: &'a Document, names: &HashSet<&str>) -> Vec<Unit<'a>> {
 }
 
 fn windows<'a>(doc: &'a Document, size: usize, names: &HashSet<&str>) -> Vec<Unit<'a>> {
-    window_bounds(doc, size)
+    passages(doc, size)
         .into_iter()
         .map(|range| {
             let run = &doc.paragraphs[range];
@@ -972,7 +979,7 @@ fn windows<'a>(doc: &'a Document, size: usize, names: &HashSet<&str>) -> Vec<Uni
 }
 
 /// Runs of whole paragraphs, as many as fit `size` words each, of about equal length.
-fn window_bounds(doc: &Document, size: usize) -> Vec<std::ops::Range<usize>> {
+pub fn passages(doc: &Document, size: usize) -> Vec<std::ops::Range<usize>> {
     let total: usize = doc.paragraphs.iter().map(Paragraph::word_count).sum();
     let count = (total as f64 / size as f64).round().max(1.0) as usize;
     let mut bounds = Vec::with_capacity(count);
@@ -1112,7 +1119,7 @@ pub fn chart(docs: &[Document], lex: &Lexicons) -> StyleChart {
     let reference = &REFERENCE;
     let mut points = Vec::new();
     for doc in docs {
-        for range in window_bounds(doc, CHART_WINDOW) {
+        for range in passages(doc, CHART_WINDOW) {
             let run = &doc.paragraphs[range];
             let style = measure_parts(&[Part { doc, paragraphs: run }], lex);
             if style.words < CHART_WINDOW / 2 {
@@ -1136,7 +1143,7 @@ pub fn chart(docs: &[Document], lex: &Lexicons) -> StyleChart {
     StyleChart { reference, points }
 }
 
-/// A measure by its path in the output, for the measures the chart may be built on.
+/// A measure by its path in the output, for the measures that the chart or [`TYPICAL`] may use.
 pub fn value(style: &Stylometry, measure: &str) -> Option<f64> {
     let (p, o, m) = (&style.punctuation, &style.openings, &style.markers);
     Some(match measure {
@@ -1156,8 +1163,10 @@ pub fn value(style: &Stylometry, measure: &str) -> Option<f64> {
         "/punctuation/semicolons" => p.semicolons,
         "/punctuation/colons" => p.colons,
         "/punctuation/dashes" => p.dashes,
+        "/punctuation/ellipses" => p.ellipses,
         "/punctuation/questions" => p.questions,
         "/punctuation/exclamations" => p.exclamations,
+        "/punctuation/parentheses" => p.parentheses,
         "/openings/pronoun" => o.pronoun,
         "/openings/article" => o.article,
         "/openings/conjunction" => o.conjunction,
@@ -1169,6 +1178,50 @@ pub fn value(style: &Stylometry, measure: &str) -> Option<f64> {
         "/characters/letter_entropy" => style.characters.letter_entropy,
         _ => return None,
     })
+}
+
+/// Where a measure falls in published fiction, and how long a text must be before that says
+/// anything. Nine passages in ten lie from `low` to `high`, but one author can lie outside for most
+/// of a book, so a text outside is unusual rather than wrong.
+#[derive(Debug, Clone, Copy, Serialize, JsonSchema)]
+pub struct TypicalRange {
+    /// The measure's path in the stylometry output, as [`value`] takes it.
+    pub measure: &'static str,
+    /// The 5th percentile. At zero, only `high` can tell a text apart.
+    pub low: f64,
+    pub median: f64,
+    /// The 95th percentile.
+    pub high: f64,
+    /// Shorter texts leave the range too often by chance.
+    pub min_words: usize,
+}
+
+/// Ranges over 500-word passages of 24 novels first published from 1813 to 1926, each novel weighing
+/// the same. `docs/src/quality.md` gives the method. Measures that rise or fall with length,
+/// such as the type-token ratio, have no range.
+pub static TYPICAL: &[TypicalRange] = include!("../../data/typical_ranges.rs");
+
+/// Where a text lies against a [`TypicalRange`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum Place {
+    Below,
+    Within,
+    Above,
+}
+
+impl TypicalRange {
+    /// `None` for a text too short to compare.
+    pub fn place(&self, style: &Stylometry) -> Option<Place> {
+        let value = value(style, self.measure).filter(|_| style.words >= self.min_words)?;
+        Some(if value < self.low {
+            Place::Below
+        } else if value > self.high {
+            Place::Above
+        } else {
+            Place::Within
+        })
+    }
 }
 
 #[cfg(feature = "graph")]
@@ -1344,5 +1397,28 @@ mod tests {
         let found = standouts(&[1.0, 2.0, 3.0, 10.0]);
         close(found[3], 8.0);
         close(found[0], (1.0 - 5.0) / 19f64.sqrt());
+    }
+
+    #[test]
+    fn measuring_every_paragraph_measures_the_document() {
+        let text = "“Come in,” she said, “and sit--\n\n“You’re late.” It wasn't so... He sat.\n\nRain fell; it fell.\n";
+        let (doc, lex) = (Document::mechanical("t", text, crate::Format::Plain), Lexicons::default());
+        let json = |style| serde_json::to_value::<Stylometry>(style).unwrap();
+        let whole = json(measure_paragraphs(&doc, &doc.paragraphs, &lex));
+        assert_eq!(whole, json(measure(std::slice::from_ref(&doc), &lex)));
+        assert_ne!(whole, json(measure_paragraphs(&doc, &doc.paragraphs[1..2], &lex)));
+    }
+
+    #[test]
+    fn a_text_is_placed_only_when_it_is_long_enough() {
+        let mut style = Stylometry::default();
+        for range in TYPICAL {
+            assert!(range.low <= range.median && range.median <= range.high, "{range:?}");
+            style.words = range.min_words - 1;
+            assert_eq!(range.place(&style), None, "{range:?}");
+            style.words = range.min_words;
+            let expected = if range.low > 0.0 { Place::Below } else { Place::Within };
+            assert_eq!(range.place(&style), Some(expected), "{range:?}");
+        }
     }
 }

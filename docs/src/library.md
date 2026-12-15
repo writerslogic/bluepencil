@@ -16,6 +16,25 @@ Narrative Graph extracts entities and dialogue; BluePencil measures. With the `g
 
 `Diagnostic::rules` lists the rule names that a check can report. Every rule belongs to exactly one check.
 
+## Style measures and typical ranges
+
+`stylometry::measure` takes whole documents. `stylometry::measure_paragraphs` takes a run of one document's paragraphs, so the document is parsed once and the work grows with the run alone:
+
+```rust
+use bluepencil::analysis::stylometry::{Place, TYPICAL, measure_paragraphs, value};
+
+let style = measure_paragraphs(&doc, &doc.paragraphs[first..=last], &lexicons);
+for range in TYPICAL {
+    if range.place(&style) == Some(Place::Above) {
+        println!("{} is high: {:?}", range.measure, value(&style, range.measure));
+    }
+}
+```
+
+`TYPICAL` holds the 5th percentile, median, and 95th percentile of 28 measures in published novels, and the words each needs before a comparison means anything. `place` returns `None` for a shorter text. Most measures need 200 words or more, and a paragraph of fiction is usually shorter, so to judge a paragraph, widen the run around it until it is long enough. `stylometry::passages` splits a document into runs of about a given number of words.
+
+The novels date from 1813 to 1926, and one author can lie outside a range for most of a book. See [how the ranges were measured](quality.md#typical-ranges-in-published-fiction) before showing a writer that a value is unusual.
+
 ## Retained sessions
 
 For continuous analysis, retain an `AnalysisEngine`.

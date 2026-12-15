@@ -47,6 +47,49 @@ Edited novels have almost no agreement errors or misspelled names, so most findi
 
 Burrows's, Eder's, and Argamon's Delta did about as well as Cosine Delta; chi-squared, Kullback-Leibler, and Jensen-Shannon did worse. Labbé's distance and compression distance ranked intruders first more often only because they also see different names and subjects; with all but the 300 most common words hidden, their lead fell under three points.
 
+### Typical ranges in published fiction
+
+[`typical_ranges.rs`](https://github.com/writerslogic/bluepencil/blob/main/examples/typical_ranges.rs) measures the 24 novels in 5,295 passages of about 500 words and takes the 5th and 95th percentiles of each measure, with every novel weighing the same. Library users read them from `stylometry::TYPICAL`.
+
+By construction, a tenth of those passages lie outside a range with two ends. Shorter passages leave it more often by chance, so each measure also has a number of words it needs: the shortest length from which, at every length tested up to 8,000 words, at most 15% of passages lie outside. A passage counts as outside when a single mark or opening would put it there, so one ellipsis is never enough. The lengths were chosen on the 16 development novels; "Outside, confirmation" is the share on the other eight at that length. "Novel left out" compares each novel with ranges drawn from the other 23.
+
+| Measure | 5% | Median | 95% | Words needed | Outside, confirmation | Novel left out | Worst novel |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| `/word_length` | 3.807 | 4.217 | 4.627 | 250 | 16% | 11% | 65%, Adventures of Huckleberry Finn |
+| `/long_words` | 0.089 | 0.158 | 0.223 | 250 | 17% | 11% | 68%, Adventures of Huckleberry Finn |
+| `/function_words` | 0.535 | 0.608 | 0.674 | 300 | 12% | 11% | 40%, Moby-Dick |
+| `/contractions` | 0.000 | 2.020 | 36.290 | 50 | 15% | 6% | 49%, Adventures of Huckleberry Finn |
+| `/sentence_words/mean` | 9.275 | 18.000 | 34.667 | 200 | 23% | 11% | 66%, The Sun Also Rises |
+| `/sentence_variation` | 0.452 | 0.678 | 1.035 | 250 | 19% | 10% | 40%, Mrs. Dalloway |
+| `/mtld` | 58.570 | 89.316 | 127.802 | 200 | 15% | 11% | 43%, The Sun Also Rises |
+| `/hdd` | 0.808 | 0.847 | 0.876 | 250 | 21% | 11% | 23%, The Sun Also Rises |
+| `/yule_k` | 77.118 | 105.269 | 157.118 | 250 | 18% | 10% | 26%, The Sun Also Rises |
+| `/vocabulary/mattr` | 0.759 | 0.807 | 0.845 | 300 | 17% | 11% | 48%, The Sun Also Rises |
+| `/vocabulary/simpson_d` | 0.008 | 0.011 | 0.016 | 250 | 19% | 10% | 26%, The Sun Also Rises |
+| `/characters/letter_entropy` | 4.115 | 4.162 | 4.201 | 400 | 11% | 10% | 20%, Great Expectations |
+| `/openings/pronoun` | 0.100 | 0.326 | 0.542 | 400 | 9% | 10% | 50%, Moby-Dick |
+| `/openings/article` | 0.000 | 0.091 | 0.250 | 150 | 12% | 5% | 12%, Frankenstein |
+| `/openings/conjunction` | 0.000 | 0.067 | 0.219 | 200 | 11% | 5% | 29%, Moby-Dick |
+| `/openings/fronted` | 0.000 | 0.077 | 0.222 | 200 | 10% | 5% | 20%, Moby-Dick |
+| `/openings/ing` | 0.000 | 0.000 | 0.053 | 700 | 5% | 5% | 20%, Moby-Dick |
+| `/openings/ly` | 0.000 | 0.000 | 0.053 | 700 | 5% | 5% | 15%, The Time Machine |
+| `/punctuation/commas` | 37.773 | 70.707 | 106.719 | 400 | 8% | 11% | 64%, The Secret Garden |
+| `/punctuation/semicolons` | 0.000 | 6.689 | 25.263 | 50 | 8% | 6% | 40%, Mrs. Dalloway |
+| `/punctuation/colons` | 0.000 | 0.000 | 9.921 | 150 | 6% | 6% | 88%, Jane Eyre |
+| `/punctuation/dashes` | 0.000 | 4.577 | 20.284 | 75 | 11% | 5% | 46%, Emma |
+| `/punctuation/ellipses` | 0.000 | 0.000 | 2.020 | 700 | 7% | 5% | 37%, Dubliners |
+| `/punctuation/questions` | 0.000 | 4.149 | 19.841 | 150 | 14% | 5% | 26%, The Sun Also Rises |
+| `/punctuation/exclamations` | 0.000 | 2.252 | 15.094 | 100 | 9% | 5% | 18%, Moby-Dick |
+| `/punctuation/parentheses` | 0.000 | 0.000 | 3.868 | 300 | 8% | 6% | 66%, Mrs. Dalloway |
+| `/markers/modals` | 2.075 | 12.766 | 32.086 | 400 | 8% | 11% | 33%, The Great Gatsby |
+| `/markers/connectives` | 0.000 | 1.468 | 5.882 | 200 | 5% | 5% | 22%, Pride and Prejudice |
+
+The eight confirmation novels exceed 15% on several measures, most on words per sentence, where 17% of their 500-word passages lie outside as well: much of the difference is between authors, not lengths. One author can lie outside for most of a book, as Charlotte Brontë does with colons, so a value outside a range is unusual, not wrong.
+
+The novels date from 1813 to 1926. Expect current fiction to use more contractions and fewer semicolons; the ranges have not been tested on it. They also include the confirmation novels, so do not use them to tune a rule that those novels then check.
+
+Left out are measures that rise or fall with length, such as the type-token ratio and the share of words used once; the share of dialogue, which runs from none to all; the separate narration and dialogue voices, which many passages lack; and typography, which reflects the transcription.
+
 ### Human and AI-written stories
 
 [`style_reference.py`](https://github.com/writerslogic/bluepencil/blob/main/benchmarks/quality/style_reference.py) draws the chart areas from the WritingPrompts part of the [Ghostbuster data](https://github.com/vivek3141/ghostbuster-data) (Verma et al., 2024, CC BY 3.0), split by prompt: about 630 human and 630 ChatGPT stories to fit, 277 and 273 held out. Claude's 295 stories were never used to fit. Novel figures use 5,295 passages of about 500 words from the 24 novels.
