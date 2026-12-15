@@ -22,7 +22,8 @@ fn is_opener(c: char) -> bool {
 ///
 /// A boundary needs terminal punctuation, optional closing quotes, whitespace, and then a
 /// capital, digit, or opening quote. Lowercase continuations (`"Why?" she asked.`) and
-/// abbreviations (`Mr.`, `U.S.`, initials) do not end a sentence.
+/// abbreviations (`Mr.`, `U.S.`, initials) do not end a sentence. Words that also abbreviate
+/// something (`no`, `sun`, `I`) do, unless what is around them shows the abbreviation.
 pub fn split(text: &str, para: Span) -> Vec<Sentence> {
     split_with(text, para, |span, _| Arc::new(fold(span.slice(text))))
 }
@@ -56,7 +57,7 @@ pub(crate) fn split_with(text: &str, para: Span, mut fold: impl FnMut(Span, usiz
             continue;
         }
         let capital = next.is_uppercase() || next.is_ascii_digit() || is_opener(next);
-        let abbreviated = c == '.' && after == end && is_abbreviation(token_before(s, position));
+        let abbreviated = c == '.' && after == end && abbreviates(&s[..position], following);
         if capital && !abbreviated {
             push(start, end);
             start = next_start;
@@ -66,8 +67,57 @@ pub(crate) fn split_with(text: &str, para: Span, mut fold: impl FnMut(Span, usiz
     sentences
 }
 
-fn token_before(s: &str, pos: usize) -> &str {
-    let head = &s[..pos];
-    let from = head.rfind(char::is_whitespace).map_or(0, |i| i + head[i..].chars().next().map_or(1, char::len_utf8));
-    &head[from..]
+/// Whether the full stop between `before` and `following` belongs to an abbreviation.
+fn abbreviates(before: &str, following: &str) -> bool {
+    let token = last_token(before);
+    let word = token.trim_start_matches(|c: char| !c.is_alphanumeric());
+    match word {
+        // "said I. He left" ends a sentence; "Alfred I. Dupont" and "I. M. Pei" do not.
+        "I" => {
+            let mut next = following.chars();
+            last_token(before[..before.len() - token.len()].trim_end()).starts_with(char::is_uppercase)
+                || next.next().is_some_and(char::is_uppercase) && next.next() == Some('.')
+        }
+        "No" | "no" | "Nos" | "nos" | "Fig" | "fig" => following.starts_with(|c: char| c.is_ascii_digit()),
+        // Days and months only with their capital.
+        "sun" | "sat" | "wed" | "mar" => false,
+        _ => is_abbreviation(token),
+    }
+}
+
+fn last_token(text: &str) -> &str {
+    text.rsplit(char::is_whitespace).next().unwrap_or(text)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sentences(text: &str) -> Vec<&str> {
+        split(text, Span::new(0, text.len())).iter().map(|s| s.span.slice(text)).collect()
+    }
+
+    #[test]
+    fn words_that_also_abbreviate_end_a_sentence_unless_used_as_abbreviations() {
+        for two in [
+            "“No. The door is shut.”",
+            "She said no. He left.",
+            "Rain, frost, and sun. He travelled on.",
+            "There he sat. Nobody spoke.",
+            "“So am I. The road is long.”",
+            "Down cellar went I. The butter was there.",
+        ] {
+            assert_eq!(sentences(two).len(), 2, "{two}");
+        }
+        for one in [
+            "He lived at No. 10 for years.",
+            "See Fig. 3 for the plan.",
+            "It opens Sun. Morning only.",
+            "Alfred I. Dupont built it.",
+            "The architect I. M. Pei drew it.",
+            "Mr. Utterson called on Dr. Jekyll.",
+        ] {
+            assert_eq!(sentences(one).len(), 1, "{one}");
+        }
+    }
 }

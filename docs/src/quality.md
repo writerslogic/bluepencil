@@ -25,13 +25,13 @@ Rules were tuned on 16 novels. Findings in the other eight (653,000 words), befo
 | continuity | 119 | 21 |
 | tense | 140 | 133 |
 | person | 4 | 2 |
-| echoes | 17,355 | 11,138 |
-| filter words | 12,896 | 7,896 |
-| hedges | 6,723 | 3,706 |
+| echoes | 17,355 | 11,139 |
+| filter words | 12,896 | 7,743 |
+| hedges | 6,723 | 3,538 |
 | passive | 4,006 | 3,062 |
 | overused | 10,562 | 7,803 |
-| adverbs | 7,565 | 7,478 |
-| clichés | 10 | 165 |
+| adverbs | 7,565 | 6,442 |
+| clichés | 10 | 160 |
 | nominalizations | 3 | 43 |
 
 Edited novels have almost no agreement errors or misspelled names, so most findings of those two rules are false alarms. For style rules, fewer findings means less to read, not that the rest are useful. Clichés and nominalizations rose because their lists grew.
@@ -59,8 +59,8 @@ By construction, a tenth of those passages lie outside a range with two ends. Sh
 | `/long_words` | 0.089 | 0.158 | 0.223 | 250 | 17% | 11% | 68%, Adventures of Huckleberry Finn |
 | `/function_words` | 0.535 | 0.608 | 0.674 | 300 | 12% | 11% | 40%, Moby-Dick |
 | `/contractions` | 0.000 | 2.020 | 36.290 | 50 | 15% | 6% | 49%, Adventures of Huckleberry Finn |
-| `/sentence_words/mean` | 9.275 | 18.000 | 34.667 | 200 | 23% | 11% | 66%, The Sun Also Rises |
-| `/sentence_variation` | 0.452 | 0.678 | 1.035 | 250 | 19% | 10% | 40%, Mrs. Dalloway |
+| `/sentence_words/mean` | 9.255 | 17.963 | 34.667 | 200 | 23% | 11% | 68%, The Sun Also Rises |
+| `/sentence_variation` | 0.452 | 0.679 | 1.035 | 300 | 17% | 10% | 40%, Mrs. Dalloway |
 | `/mtld` | 58.570 | 89.316 | 127.802 | 200 | 15% | 11% | 43%, The Sun Also Rises |
 | `/hdd` | 0.808 | 0.847 | 0.876 | 250 | 21% | 11% | 23%, The Sun Also Rises |
 | `/yule_k` | 77.118 | 105.269 | 157.118 | 250 | 18% | 10% | 26%, The Sun Also Rises |
@@ -69,7 +69,7 @@ By construction, a tenth of those passages lie outside a range with two ends. Sh
 | `/characters/letter_entropy` | 4.115 | 4.162 | 4.201 | 400 | 11% | 10% | 20%, Great Expectations |
 | `/openings/pronoun` | 0.100 | 0.326 | 0.542 | 400 | 9% | 10% | 50%, Moby-Dick |
 | `/openings/article` | 0.000 | 0.091 | 0.250 | 150 | 12% | 5% | 12%, Frankenstein |
-| `/openings/conjunction` | 0.000 | 0.067 | 0.219 | 200 | 11% | 5% | 29%, Moby-Dick |
+| `/openings/conjunction` | 0.000 | 0.067 | 0.217 | 200 | 11% | 5% | 29%, Moby-Dick |
 | `/openings/fronted` | 0.000 | 0.077 | 0.222 | 200 | 10% | 5% | 20%, Moby-Dick |
 | `/openings/ing` | 0.000 | 0.000 | 0.053 | 700 | 5% | 5% | 20%, Moby-Dick |
 | `/openings/ly` | 0.000 | 0.000 | 0.053 | 700 | 5% | 5% | 15%, The Time Machine |
