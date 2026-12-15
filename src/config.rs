@@ -2,7 +2,7 @@
 use std::fmt::Display;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -433,6 +433,16 @@ impl Config {
     }
 }
 
+impl Config {
+    /// Whether nothing that shapes the word lists differs. Lists kept in files may have changed
+    /// without a trace here.
+    fn shares_lists(&self, other: &Self) -> bool {
+        self.lexicon.files.is_empty()
+            && (&self.tics, &self.filter, &self.hedges, &self.cliches, &self.tags, &self.lexicon)
+                == (&other.tics, &other.filter, &other.hedges, &other.cliches, &other.tags, &other.lexicon)
+    }
+}
+
 /// A configuration with its word lists and dismissals ready to use.
 #[derive(Debug)]
 pub struct Project {
@@ -447,19 +457,22 @@ pub struct Project {
 
 impl Project {
     pub fn new(config: Config, read: impl FnMut(&Path) -> io::Result<String>) -> Result<Self, ConfigError> {
-        let lexicons = Arc::new(config.lexicons(read)?);
+        // Most projects change no list, and building the lists takes longer than reading a chapter.
+        static USUAL: OnceLock<Arc<Lexicons>> = OnceLock::new();
+        let usual = Config::default();
+        let lexicons = if config.shares_lists(&usual) {
+            USUAL.get_or_init(|| Arc::new(usual.lexicons(read).expect("the default lists are valid"))).clone()
+        } else {
+            Arc::new(config.lexicons(read)?)
+        };
         let dismissals = Dismissals::new(&config.dismiss).map_err(ConfigError)?;
         Ok(Self { config, lexicons, dismissals, base: PathBuf::new(), path: None })
     }
 
     /// Shares `previous`'s word lists when nothing that shapes them changed, so that an engine using
-    /// them keeps its findings. Lists kept in files may have changed without a trace here.
+    /// them keeps its findings.
     pub fn share_lexicons(&mut self, previous: &Self) {
-        let (a, b) = (&self.config, &previous.config);
-        if a.lexicon.files.is_empty()
-            && (&a.tics, &a.filter, &a.hedges, &a.cliches, &a.tags, &a.lexicon)
-                == (&b.tics, &b.filter, &b.hedges, &b.cliches, &b.tags, &b.lexicon)
-        {
+        if self.config.shares_lists(&previous.config) {
             self.lexicons = previous.lexicons.clone();
         }
     }

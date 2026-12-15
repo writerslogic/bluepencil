@@ -173,7 +173,9 @@ impl PhraseSet {
 
     fn add(&mut self, pattern: Pattern, group: u8) {
         self.ignored.remove(&pattern.source);
-        if !self.entries.iter().any(|e| e.group == group && e.pattern == pattern) {
+        let alike = self.by_first.get(pattern.first()).into_iter().flatten();
+        let mut alike = alike.map(|candidate| &self.entries[candidate.entry as usize]);
+        if !alike.any(|e| e.group == group && e.pattern == pattern) {
             self.index(self.entries.len(), &pattern);
             self.entries.push(Entry { pattern, group });
         }
@@ -195,7 +197,10 @@ impl PhraseSet {
 
     fn index(&mut self, at: usize, pattern: &Pattern) {
         for (first, second) in pattern.openings() {
-            let list = self.by_first.entry(first.to_owned()).or_default();
+            if !self.by_first.contains_key(first) {
+                self.by_first.insert(first.to_owned(), Vec::new());
+            }
+            let list = self.by_first.get_mut(first).expect("inserted above");
             match list.last_mut().filter(|last| last.entry == at as u32) {
                 Some(last) => match (&mut last.second, second) {
                     (Some(known), Some(more)) => known.extend(more),
@@ -213,7 +218,11 @@ impl PhraseSet {
 
     /// Drops matching entries, and excuses these exact wordings from entries with slots.
     pub fn remove_all<'a>(&mut self, items: impl IntoIterator<Item = &'a str>) {
+        let before = self.ignored.len();
         self.ignored.extend(items.into_iter().map(pattern::normalize));
+        if self.ignored.len() == before {
+            return;
+        }
         let ignored = &self.ignored;
         self.entries.retain(|entry| !ignored.contains(&entry.pattern.source));
         self.by_first.clear();
@@ -495,13 +504,14 @@ impl TagLexicon {
     fn builtin() -> Result<Self, PatternError> {
         use embedded::*;
         let mut speech = PhraseSet::default();
+        let mut listed = HashSet::new();
         let mut tier = 0;
         for line in DIALOGUE_TAGS.lines().map(str::trim) {
             if line.starts_with("# --- TIER") {
                 tier += 1;
             } else if !line.is_empty() && !line.starts_with('#') {
                 // A verb also listed in a later tier keeps its first, plainer register.
-                if !speech.entries.iter().any(|e| e.pattern.source == line) {
+                if listed.insert(line) {
                     speech.extend_group([line], TagRegister::ALL[tier - 1] as u8)?;
                 }
             }

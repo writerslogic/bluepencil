@@ -121,7 +121,8 @@ const IRREGULAR: &[(&str, &str, &str)] = &[
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Node {
-    /// One of several fixed word sequences; a plain word is a single alternative.
+    Word(String),
+    /// One of several fixed word sequences.
     Words(Vec<Vec<String>>),
     Whose,
     Filler(usize),
@@ -154,8 +155,19 @@ impl std::error::Error for PatternError {}
 
 /// Folds case, apostrophes, hyphens and whitespace so equal phrases have equal text.
 pub(crate) fn normalize(text: &str) -> String {
-    let folded: String = text.chars().flat_map(fold_char).collect();
-    folded.split_whitespace().collect::<Vec<_>>().join(" ")
+    let mut folded = String::with_capacity(text.len());
+    let mut space = false;
+    for c in text.chars().flat_map(fold_char) {
+        if c.is_whitespace() {
+            space = !folded.is_empty();
+        } else {
+            if std::mem::take(&mut space) {
+                folded.push(' ');
+            }
+            folded.push(c);
+        }
+    }
+    folded
 }
 
 impl Pattern {
@@ -174,7 +186,7 @@ impl Pattern {
         while let Some(c) = rest.chars().next() {
             let length = if c.is_alphanumeric() {
                 let end = word_end(rest);
-                nodes.push(Node::Words(vec![vec![rest[..end].to_owned()]]));
+                nodes.push(Node::Word(rest[..end].to_owned()));
                 end
             } else if let Some((mark, length)) = mark(rest) {
                 nodes.push(Node::Mark(mark));
@@ -190,19 +202,33 @@ impl Pattern {
         Ok(Self { source, nodes })
     }
 
+    /// One of the words that can begin a match.
+    pub fn first(&self) -> &str {
+        match self.nodes.first() {
+            Some(Node::Word(word)) => word,
+            Some(Node::Words(alternatives)) => &alternatives[0][0],
+            _ => unreachable!("patterns start with a word"),
+        }
+    }
+
     /// The words that can begin a match, each with those that can come next; `None` when the
     /// second word is open or the pattern may end after the first.
-    pub fn openings(&self) -> impl Iterator<Item = (&str, Option<Vec<String>>)> {
-        let Some(Node::Words(first)) = self.nodes.first() else { unreachable!("patterns start with a word") };
+    pub fn openings(&self) -> Vec<(&str, Option<Vec<String>>)> {
         let after = match self.nodes.get(1) {
+            Some(Node::Word(next)) => Some(vec![next.clone()]),
             Some(Node::Words(next)) if next.iter().all(|words| !words.is_empty()) => {
-                Some(next.iter().map(|words| words[0].clone()).collect::<Vec<_>>())
+                Some(next.iter().map(|words| words[0].clone()).collect())
             }
             _ => None,
         };
-        first
-            .iter()
-            .map(move |words| (words[0].as_str(), words.get(1).map_or(after.clone(), |word| Some(vec![word.clone()]))))
+        match self.nodes.first() {
+            Some(Node::Word(word)) => vec![(word, after)],
+            Some(Node::Words(alternatives)) => {
+                let second = |words: &[String]| words.get(1).map_or(after.clone(), |word| Some(vec![word.clone()]));
+                alternatives.iter().map(|words| (words[0].as_str(), second(words))).collect()
+            }
+            _ => unreachable!("patterns start with a word"),
+        }
     }
 
     /// End of the longest match starting exactly at `start`, within `limit`.
@@ -258,7 +284,7 @@ fn parse(source: &str) -> Result<Vec<Node>, &'static str> {
             } else if rest.starts_with('{') {
                 return Err("a slot must be a whole word");
             } else {
-                nodes.push(Node::Words(vec![vec![word.to_owned()]]));
+                nodes.push(Node::Word(word.to_owned()));
             }
         } else if c == '}' || c == '|' {
             return Err("a `}` or `|` is outside a slot");
@@ -268,6 +294,7 @@ fn parse(source: &str) -> Result<Vec<Node>, &'static str> {
     }
     let open = |node: Option<&Node>| matches!(node, None | Some(Node::Filler(_) | Node::Pause));
     match nodes.first() {
+        Some(Node::Word(_)) => {}
         Some(Node::Words(first)) if first.iter().all(|words| !words.is_empty()) => {}
         _ => return Err("a phrase must begin with a word"),
     }
@@ -448,6 +475,10 @@ fn advance(nodes: &[Node], text: Text<'_>, from: usize, pause: bool) -> Option<u
                 .is_some_and(|(i, c)| is_apostrophe(c) && token.text[i + c.len_utf8()..].eq_ignore_ascii_case("s"))
                 || token.text.ends_with(['s', 'S']) && after.is_some_and(is_apostrophe);
             if pronoun || possessive { advance(rest, text, token.end, false) } else { None }
+        }
+        Node::Word(word) => {
+            let token = text.next(from).filter(|token| allowed(token, pause) && folds_to(token.text, word))?;
+            advance(rest, text, token.end, false)
         }
         Node::Words(alternatives) => alternatives
             .iter()
