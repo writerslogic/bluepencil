@@ -6,7 +6,7 @@ pub const RULES: &[(&str, &str, &str)] = &[
     (
         "repeated-phrase",
         "Repeated phrase",
-        "A phrase of three or more words returns. Check whether it is a deliberate refrain or a habit.",
+        "The same phrase appears several times. Check whether it is a deliberate refrain or a habit.",
     ),
     (
         "repeated-starter",

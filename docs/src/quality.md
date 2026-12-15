@@ -24,12 +24,12 @@ Rules were tuned on 16 novels. Findings in the other eight (653,000 words), befo
 | agreement | 128 | 69 |
 | continuity | 119 | 21 |
 | tense | 140 | 133 |
-| person | 4 | 4 |
-| echoes | 17,355 | 11,219 |
+| person | 4 | 2 |
+| echoes | 17,355 | 11,138 |
 | filter words | 12,896 | 7,896 |
 | hedges | 6,723 | 3,706 |
 | passive | 4,006 | 3,062 |
-| overused | 10,562 | 7,833 |
+| overused | 10,562 | 7,803 |
 | adverbs | 7,565 | 7,478 |
 | clichés | 10 | 165 |
 | nominalizations | 3 | 43 |

@@ -8,11 +8,11 @@
   "tense": 9,
   "adverbs": 1796,
   "cliches": 20,
-  "echoes": 1162,
+  "echoes": 1152,
   "filter": 1210,
   "hedges": 704,
   "nominal": 9,
-  "overused": 1251,
+  "overused": 1248,
   "passive": 992
  },
  "The Great Gatsby": {
@@ -28,7 +28,7 @@
   "filter": 624,
   "hedges": 332,
   "nominal": 8,
-  "overused": 715,
+  "overused": 712,
   "passive": 134
  },
  "Dubliners": {
@@ -40,11 +40,11 @@
   "tense": 0,
   "adverbs": 843,
   "cliches": 17,
-  "echoes": 1495,
+  "echoes": 1488,
   "filter": 849,
   "hedges": 323,
   "nominal": 2,
-  "overused": 874,
+  "overused": 870,
   "passive": 315
  },
  "The Adventures of Sherlock Holmes": {
@@ -56,11 +56,11 @@
   "tense": 0,
   "adverbs": 1133,
   "cliches": 26,
-  "echoes": 1139,
+  "echoes": 1131,
   "filter": 268,
   "hedges": 173,
   "nominal": 7,
-  "overused": 1096,
+  "overused": 1089,
   "passive": 627
  },
  "Adventures of Huckleberry Finn": {
@@ -72,11 +72,11 @@
   "tense": 1,
   "adverbs": 182,
   "cliches": 37,
-  "echoes": 2560,
+  "echoes": 2554,
   "filter": 1247,
   "hedges": 627,
   "nominal": 12,
-  "overused": 921,
+  "overused": 920,
   "passive": 189
  },
  "Jane Eyre": {
@@ -88,11 +88,11 @@
   "tense": 12,
   "adverbs": 1888,
   "cliches": 53,
-  "echoes": 2003,
+  "echoes": 1999,
   "filter": 2026,
   "hedges": 863,
   "nominal": 10,
-  "overused": 2200,
+  "overused": 2197,
   "passive": 992
  },
  "Great Expectations": {
@@ -104,11 +104,11 @@
   "tense": 0,
   "adverbs": 1819,
   "cliches": 30,
-  "echoes": 3611,
+  "echoes": 3578,
   "filter": 2638,
   "hedges": 1062,
   "nominal": 12,
-  "overused": 1522,
+  "overused": 1517,
   "passive": 1072
  },
  "Treasure Island": {
@@ -120,11 +120,11 @@
   "tense": 2,
   "adverbs": 548,
   "cliches": 23,
-  "echoes": 982,
+  "echoes": 981,
   "filter": 757,
   "hedges": 481,
   "nominal": 4,
-  "overused": 881,
+  "overused": 880,
   "passive": 307
  },
  "Moby-Dick": {
@@ -132,15 +132,15 @@
   "words": 214007,
   "agreement": 30,
   "continuity": 19,
-  "pov": 12,
-  "tense": 94,
+  "pov": 0,
+  "tense": 0,
   "adverbs": 2880,
   "cliches": 43,
-  "echoes": 5352,
+  "echoes": 5305,
   "filter": 1990,
   "hedges": 1454,
   "nominal": 4,
-  "overused": 2649,
+  "overused": 2628,
   "passive": 1575
  },
  "Emma": {
@@ -152,11 +152,11 @@
   "tense": 0,
   "adverbs": 2156,
   "cliches": 15,
-  "echoes": 2048,
+  "echoes": 2030,
   "filter": 1489,
   "hedges": 1239,
   "nominal": 8,
-  "overused": 1231,
+  "overused": 1227,
   "passive": 1037
  },
  "Middlemarch": {
@@ -168,11 +168,11 @@
   "tense": 4,
   "adverbs": 3957,
   "cliches": 75,
-  "echoes": 3559,
+  "echoes": 3532,
   "filter": 3701,
   "hedges": 2091,
   "nominal": 29,
-  "overused": 2226,
+  "overused": 2222,
   "passive": 1771
  },
  "A Tale of Two Cities": {
@@ -184,11 +184,11 @@
   "tense": 4,
   "adverbs": 1423,
   "cliches": 23,
-  "echoes": 3290,
+  "echoes": 3253,
   "filter": 1102,
   "hedges": 489,
   "nominal": 7,
-  "overused": 1573,
+  "overused": 1563,
   "passive": 976
  },
  "The Secret Garden": {
@@ -204,7 +204,7 @@
   "filter": 1565,
   "hedges": 762,
   "nominal": 5,
-  "overused": 866,
+  "overused": 864,
   "passive": 283
  },
  "The Hound of the Baskervilles": {
@@ -216,11 +216,11 @@
   "tense": 10,
   "adverbs": 561,
   "cliches": 14,
-  "echoes": 600,
+  "echoes": 595,
   "filter": 331,
   "hedges": 147,
   "nominal": 2,
-  "overused": 749,
+  "overused": 746,
   "passive": 293
  },
  "Tess of the d\u2019Urbervilles": {
@@ -232,11 +232,11 @@
   "tense": 5,
   "adverbs": 1873,
   "cliches": 39,
-  "echoes": 1670,
+  "echoes": 1665,
   "filter": 1605,
   "hedges": 873,
   "nominal": 9,
-  "overused": 1670,
+  "overused": 1667,
   "passive": 841
  },
  "Jekyll and Hyde": {
@@ -264,11 +264,11 @@
   "tense": 93,
   "adverbs": 1489,
   "cliches": 43,
-  "echoes": 2592,
+  "echoes": 2570,
   "filter": 2389,
   "hedges": 1030,
   "nominal": 14,
-  "overused": 1222,
+  "overused": 1217,
   "passive": 730
  },
  "Frankenstein": {
@@ -276,15 +276,15 @@
   "words": 75077,
   "agreement": 6,
   "continuity": 0,
-  "pov": 1,
+  "pov": 0,
   "tense": 12,
   "adverbs": 796,
   "cliches": 14,
-  "echoes": 697,
+  "echoes": 674,
   "filter": 661,
   "hedges": 256,
   "nominal": 3,
-  "overused": 1434,
+  "overused": 1429,
   "passive": 601
  },
  "The Time Machine": {
@@ -312,11 +312,11 @@
   "tense": 4,
   "adverbs": 882,
   "cliches": 40,
-  "echoes": 1227,
+  "echoes": 1226,
   "filter": 768,
   "hedges": 294,
   "nominal": 3,
-  "overused": 984,
+  "overused": 979,
   "passive": 385
  },
  "The Age of Innocence": {
@@ -328,11 +328,11 @@
   "tense": 0,
   "adverbs": 1378,
   "cliches": 29,
-  "echoes": 995,
+  "echoes": 982,
   "filter": 1354,
   "hedges": 552,
   "nominal": 7,
-  "overused": 1229,
+  "overused": 1226,
   "passive": 465
  },
  "The Sun Also Rises": {
@@ -340,15 +340,15 @@
   "words": 67843,
   "agreement": 5,
   "continuity": 2,
-  "pov": 1,
+  "pov": 0,
   "tense": 6,
   "adverbs": 416,
   "cliches": 5,
-  "echoes": 2590,
+  "echoes": 2582,
   "filter": 748,
   "hedges": 346,
   "nominal": 4,
-  "overused": 661,
+  "overused": 658,
   "passive": 166
  },
  "The Murder of Roger Ackroyd": {
@@ -360,11 +360,11 @@
   "tense": 14,
   "adverbs": 1262,
   "cliches": 11,
-  "echoes": 1255,
+  "echoes": 1249,
   "filter": 511,
   "hedges": 399,
   "nominal": 8,
-  "overused": 731,
+  "overused": 728,
   "passive": 350
  },
  "Mrs. Dalloway": {
@@ -376,11 +376,11 @@
   "tense": 4,
   "adverbs": 767,
   "cliches": 16,
-  "echoes": 1364,
+  "echoes": 1356,
   "filter": 1359,
   "hedges": 783,
   "nominal": 0,
-  "overused": 887,
+  "overused": 881,
   "passive": 225
  }
 }

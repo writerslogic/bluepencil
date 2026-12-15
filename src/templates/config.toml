@@ -13,9 +13,10 @@ include_names = false
 ignore = []
 
 [repeats]
-min = 3
+# Report phrases of `min` to `max` words that appear at least `count` times.
+min = 4
 max = 6
-count = 2
+count = 3
 
 [rhythm]
 # Flag this many consecutive sentences whose lengths differ by at most `tolerance` words.
