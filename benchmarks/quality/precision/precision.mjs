@@ -153,8 +153,10 @@ function measure(splits) {
       if (!kinds.has(id)) kinds.set(id, { rule: item.rule, confidence: item.priority, found: 0, labels: [], good: 0, bad: 0 });
       const kind = kinds.get(id);
       kind.found += item.uses.length;
-      const label = labels.get(key({ book: number, ...item }));
-      if (!label) continue;
+      const given = labels.get(key({ book: number, ...item }));
+      if (!given) continue;
+      // An edit judged harmful counts only while it is still offered.
+      const label = item.fix ? given : given[0];
       const mistake = MISTAKES.has(item.rule) && !isDraft(number);
       kind.labels.push(label);
       kind.good += mistake ? right(label) : useful(label);

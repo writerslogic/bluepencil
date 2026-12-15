@@ -98,6 +98,10 @@ pub(crate) fn is_quality(word: &str) -> bool {
         )
 }
 
+pub(crate) fn is_participle(word: &str) -> bool {
+    tags(word) & (PARTICIPLE | PAST) != 0 || word.ends_with("ed")
+}
+
 /// A word that can name a thing and does not describe one.
 pub(crate) fn is_noun(word: &str) -> bool {
     tags(word) & (SINGULAR | PLURAL) != 0 && !is_adjective(word)
@@ -742,6 +746,14 @@ fn collective(word: &str) -> bool {
             | "half"
             | "plenty"
             | "news"
+            // The same word for one and for several.
+            | "aircraft"
+            | "deer"
+            | "fish"
+            | "offspring"
+            | "sheep"
+            | "spacecraft"
+            | "species"
     )
 }
 
@@ -763,18 +775,28 @@ fn mandative(words: &[Word]) -> bool {
                 | "insist"
                 | "insists"
                 | "insisted"
+                | "insisting"
+                | "insistence"
+                | "proposal"
+                | "propose"
+                | "proposes"
+                | "proposed"
                 | "recommend"
                 | "recommends"
                 | "recommended"
+                | "recommendation"
                 | "request"
                 | "requests"
                 | "requested"
                 | "require"
                 | "requires"
                 | "required"
+                | "requirement"
                 | "suggest"
                 | "suggests"
                 | "suggested"
+                | "suggesting"
+                | "suggestion"
                 | "essential"
                 | "important"
                 | "necessary"

@@ -103,6 +103,18 @@ fn adverb(word: &Word, lex: &Lexicons) -> bool {
     word.lower.ends_with("ly") && !lex.not_adverbs.contains(&word.lower)
 }
 
+/// Whether the first word from `end` on is an adverb about the tag that ended there. After a comma
+/// it may open a phrase instead: "he said, gently shaking her".
+fn qualified(doc: &Document, words: &[Word], end: usize, lex: &Lexicons) -> bool {
+    let at = words.partition_point(|w| w.span.start < end);
+    let Some(word) = words.get(at).filter(|word| adverb(word, lex)) else { return false };
+    match doc.prose[end..word.span.start].trim() {
+        "" => true,
+        "," => words.get(at + 1).is_none_or(|next| !doc.prose[word.span.end..next.span.start].trim().is_empty()),
+        _ => false,
+    }
+}
+
 /// `the`, `her`, and other words that make the next one a noun or begin a verb's object.
 fn determiner(word: &Word) -> bool {
     matches!(
@@ -189,8 +201,7 @@ fn tag_after(doc: &Document, p: &Paragraph, dialogue: Span, lex: &Lexicons) -> O
                 })
         };
         let found = |span: Span, kind: TagKind| {
-            let qualified = sentence.words[i..].iter().find(|w| w.span.start >= span.end);
-            Some(Tag { span, kind, adverb: qualified.is_some_and(|w| adverb(w, lex)) })
+            Some(Tag { span, kind, adverb: qualified(doc, &sentence.words, span.end, lex) })
         };
         let start = Start::new(&doc.prose, sentence, i);
         if adjacent && !nominal {
@@ -246,7 +257,7 @@ fn tag_before(doc: &Document, p: &Paragraph, dialogue: Span, lex: &Lexicons) -> 
         if let Some((hit, register)) = lex.tags.speech_at(start) {
             let adjacent = lead_in(hit.span.end);
             if adjacent.is_some() || register == TagRegister::Core {
-                let qualified = || sentence.words.get(hit.next).is_some_and(|w| adverb(w, lex));
+                let qualified = || qualified(doc, &sentence.words, hit.span.end, lex);
                 let kind = if lex.tags.is_flagged(register) { TagKind::Showy } else { TagKind::Plain };
                 return Some(Tag { span: hit.span, kind, adverb: adjacent.unwrap_or_else(qualified) });
             }
@@ -372,6 +383,20 @@ mod tests {
         let a = attributions(&d, &lex);
         assert_eq!(a[0].kind, Some(TagKind::Plain));
         assert!(a[0].adverb);
+    }
+
+    #[test]
+    fn an_adverb_about_what_follows_the_tag_is_not_the_tags() {
+        for (text, expected) in [
+            ("\"Hey,\" I said, gently shaking her shoulder.", false),
+            ("\"Stop!\" she shouts, suddenly furious.", false),
+            ("When he said \"Exactly\" it was more often an introduction.", false),
+            ("\"Hey,\" I said, softly.", true),
+            ("\"Hey,\" I said, softly, and left.", true),
+        ] {
+            let a = attributions(&doc(text), &Lexicons::default());
+            assert_eq!(a[0].adverb, expected, "{text}: {a:?}");
+        }
     }
 
     #[test]

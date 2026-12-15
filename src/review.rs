@@ -3,6 +3,7 @@
 
 use crate::dismiss::Dismissed;
 use crate::engine::FindingRef;
+use crate::fixes::{around, denies};
 use crate::{AnalysisEngine, Document, Format, Span};
 use foldhash::{HashMap, HashMapExt, HashSet, HashSetExt};
 
@@ -51,31 +52,46 @@ pub fn findings<'a>(
 
 /// How many findings of this kind, in a hundred, an editor would be likely to mark.
 ///
-/// Measured on 16 published novels whose findings were labeled by hand, with five imaginary findings
-/// at the overall rate added to each kind so that a few labels cannot decide it. Findings whose
-/// offered edit would damage the sentence count against their kind. Published novels have hardly any
-/// slips of tense or person left to mark, so there the number is how many more findings were right
-/// than wrong, and for agreement it is the same count on learners' writing, which has such slips.
-/// `precision.mjs measure development` in `benchmarks/quality/precision` prints the measurements.
+/// Measured on 24 published novels and 429 short amateur stories whose findings were labeled by hand,
+/// with five imaginary findings at the overall rate added to each kind so that a few labels cannot
+/// decide it. Findings whose offered edit would damage the sentence count against their kind.
+/// Published novels have hardly any slips of tense or person left to mark, so there the number is how
+/// many more findings were right than wrong, and for agreement it is the same count on learners'
+/// writing, which has such slips. `precision.mjs measure development confirmation drafts-development`
+/// in `benchmarks/quality/precision` prints the measurements.
 pub fn confidence(doc: &Document, finding: &FindingRef<'_>) -> u8 {
     let text = || doc.text(finding.span);
     let quoted = || overlaps_dialogue(doc, finding.span);
     // Long sentences and runs begin their message with the number of words or sentences.
     let count = || finding.message.split(' ').next().and_then(|n| n.parse::<usize>().ok()).unwrap_or(0);
+    let among = |words: &[&str]| {
+        let text = text().to_lowercase();
+        words.iter().any(|word| text.split_whitespace().eq(word.split(' ')))
+    };
     match finding.rule {
         // The writer chose these words.
         "tic" => 100,
-        "cliche-fiction" => 55,
-        "cliche-idiom" => 46,
-        "ai-prose" => 24,
+        "cliche-fiction" => 64,
+        "cliche-idiom" => 53,
+        "ai-prose" => 28,
         "cliche" | "cliche-essay" => 20,
-        "pacing" => 37,
-        "intensifier" => 23,
-        "adverbial-tag" => 25,
-        "dialogue-tag" if text().to_lowercase().starts_with("exclaim") => 58,
+        "pacing" => 36,
+        "intensifier" if text().eq_ignore_ascii_case("very") && !quoted() && stresses(doc, finding.span) => 46,
+        "intensifier" if among(&["absolutely", "completely", "extremely", "literally", "totally", "utterly"]) => 45,
+        "intensifier" => 10,
+        "adverbial-tag" => 29,
+        "dialogue-tag" if text().to_lowercase().starts_with("exclaim") => 60,
         "dialogue-tag" => 15,
-        "dialogue-beat" => 17,
-        "tense-drift" => 51,
+        // One can talk through a laugh or a sigh, but not shrug or smile the words.
+        "dialogue-beat"
+            if ["laugh", "sigh", "chuckl", "giggl", "snicker", "snort", "cough", "yawn"]
+                .iter()
+                .any(|sound| text().to_lowercase().starts_with(sound)) =>
+        {
+            5
+        }
+        "dialogue-beat" => 68,
+        "tense-drift" => 69,
         "pov-drift" => 0,
         "subject-verb-agreement" => {
             let subject = finding.related.map(|span| doc.text(span).to_lowercase());
@@ -85,35 +101,75 @@ pub fn confidence(doc: &Document, finding: &FindingRef<'_>) -> u8 {
             let pronoun = ["i", "he", "she", "it", "we", "they", "his", "her", "its", "my", "our", "their"]
                 .iter()
                 .any(|word| finding.message.strip_suffix('"').is_some_and(|m| m.ends_with(&format!("\"{word}"))));
-            if pronoun && count() >= 4 { 38 } else { 2 }
+            if pronoun && count() >= 4 { 49 } else { 2 }
         }
-        "monotony" => 7,
-        "hedge" => 10,
-        "filler" => 9,
-        "filter" => 12,
+        "monotony" => 5,
+        "hedge" => 13,
+        "filler" if among(&["actually", "basically", "in fact", "needless to say"]) => 41,
+        "filler" => 12,
+        // "He saw the door open" stands between the reader and the door. "He knew" and "he felt" often
+        // say what nothing else in the sentence does, and "went to see" is an errand.
+        "filter" if !quoted() && among(&["saw", "heard", "noticed", "could see", "could hear", "could notice"]) => 46,
+        "filter" => 7,
         // What a character says is theirs to say badly.
-        "long-sentence" | "nominal" | "redundancy" | "echo" | "passive" | "repeated-phrase" | "adverb" if quoted() => 2,
+        "long-sentence" | "nominal" if quoted() => 8,
+        "redundancy" | "echo" | "passive" | "repeated-phrase" | "adverb" if quoted() => 2,
         "long-sentence" => {
             if count() >= 56 {
-                52
+                47
             } else {
-                1
+                12
             }
         }
         // "Made use of", not "made a strong attempt" or "took a look".
         "nominal" => {
             if text().split_whitespace().count() <= 3 && !text().to_lowercase().contains("look") {
-                53
+                47
             } else {
-                12
+                18
             }
         }
-        "redundancy" => 30,
-        "adverb" => 10,
-        "echo" => 11,
+        "redundancy" => 40,
+        "adverb" => 17,
+        "echo" => 12,
         "passive" | "repeated-phrase" => 7,
         _ => 0,
     }
+}
+
+/// Whether "very" at `span` props up a word that a stronger one could replace: "very tired", not
+/// "not very tired" or "very little".
+fn stresses(doc: &Document, span: Span) -> bool {
+    let Some((_, before, after)) = around(doc, span) else { return false };
+    let denied = before.iter().rev().take(3).any(|word| denies(&word.lower));
+    let measured = after.first().is_none_or(|word| {
+        matches!(
+            word.lower.as_str(),
+            "close"
+                | "different"
+                | "early"
+                | "far"
+                | "few"
+                | "first"
+                | "good"
+                | "last"
+                | "late"
+                | "likely"
+                | "little"
+                | "long"
+                | "many"
+                | "much"
+                | "near"
+                | "next"
+                | "old"
+                | "same"
+                | "small"
+                | "soon"
+                | "well"
+                | "young"
+        )
+    });
+    !denied && !measured
 }
 
 /// How often each repeated phrase is left once dismissed passages are set aside.
@@ -167,7 +223,7 @@ mod tests {
     #[test]
     fn the_strongest_findings_are_shown_and_the_weakest_are_not() {
         let text = "The box of nails were heavy. It sent shivers down her spine. She was very tired. \
-                    She perhaps saw the nails by the door quietly.";
+                    She perhaps felt the nails by the door quietly.";
         let strong = shown(text, CONFIDENCE);
         let rules: Vec<_> = strong.iter().map(|(rule, _)| *rule).collect();
         assert_eq!(rules, ["subject-verb-agreement", "cliche-fiction", "intensifier"]);
@@ -175,6 +231,29 @@ mod tests {
         assert!(strong.iter().all(|finding| all.contains(finding)));
         for rule in ["hedge", "filter", "adverb", "echo"] {
             assert!(all.iter().any(|(found, _)| *found == rule), "{rule}: {all:?}");
+        }
+    }
+
+    #[test]
+    fn the_strong_uses_of_a_word_are_shown_and_the_weak_are_not() {
+        for (text, rule, strong) in [
+            ("She was very tired.", "intensifier", true),
+            ("She was utterly lost.", "intensifier", true),
+            ("She was not very tired.", "intensifier", false),
+            ("There was very little left.", "intensifier", false),
+            ("She really wanted it.", "intensifier", false),
+            ("“Fine,” she shrugged.", "dialogue-beat", true),
+            ("“Fine,” she laughed.", "dialogue-beat", false),
+            ("In fact the door was open.", "filler", true),
+            ("It was just a door.", "filler", false),
+            ("She saw the door open.", "filter", true),
+            ("She could hear the door open.", "filter", true),
+            ("She went to see the door.", "filter", false),
+            ("She felt the door open.", "filter", false),
+        ] {
+            let has = |least| shown(text, least).iter().any(|(found, _)| *found == rule);
+            assert!(has(0), "{text}");
+            assert_eq!(has(CONFIDENCE), strong, "{text}");
         }
     }
 

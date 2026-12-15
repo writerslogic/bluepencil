@@ -1,5 +1,6 @@
 //! Edits a writer can accept for a finding. Only a change that leaves a whole sentence behind is
 //! offered; anything that calls for rewriting has none.
+use crate::analysis::agreement::{is_participle, is_quality};
 use crate::document::{Sentence, Word};
 use crate::engine::FindingRef;
 use crate::{Document, Span};
@@ -78,9 +79,7 @@ pub fn fix(doc: &Document, finding: &FindingRef<'_>) -> Option<Fix> {
 /// The edit that takes `span` out of its sentence along with the space, commas, and capital it
 /// leaves behind, or `None` when its neighbors depend on it.
 fn removal(doc: &Document, span: Span) -> Option<(Span, String)> {
-    let paragraph = doc.paragraphs.get(doc.paragraphs.partition_point(|p| p.span.end <= span.start))?;
-    let sentence = paragraph.sentences.iter().find(|s| s.span.start <= span.start && span.end <= s.span.end)?;
-    let (before, after) = around(sentence, span)?;
+    let (sentence, before, after) = around(doc, span)?;
     if before.len() + after.len() < 2 {
         return None;
     }
@@ -95,7 +94,10 @@ fn removal(doc: &Document, span: Span) -> Option<(Span, String)> {
     let left = doc.source.get(previous.map_or(sentence.span.start, |w| w.span.end)..span.start)?;
     let right = doc.source.get(span.end..next.map_or(sentence.span.end, |w| w.span.start))?;
     let parted = |gap: &str| !gap.trim().is_empty();
-    if depended_on(doc.text(span), previous, next, parted(left), parted(right)) {
+    let removed = spaced(&doc.text(span).to_lowercase());
+    if depended_on(&removed, previous, next, parted(left), parted(right))
+        || leaned_on(doc, &removed, before, after, parted(left), parted(right))
+    {
         return None;
     }
     let lead = capitalized(doc.text(span));
@@ -121,10 +123,19 @@ fn removal(doc: &Document, span: Span) -> Option<(Span, String)> {
     }
 }
 
-fn around(sentence: &Sentence, span: Span) -> Option<(&[Word], &[Word])> {
+/// The sentence holding the words at `span`, and the words on either side of them.
+pub(crate) fn around(doc: &Document, span: Span) -> Option<(&Sentence, &[Word], &[Word])> {
+    let paragraph = doc.paragraphs.get(doc.paragraphs.partition_point(|p| p.span.end <= span.start))?;
+    let sentence = paragraph.sentences.iter().find(|s| s.span.start <= span.start && span.end <= s.span.end)?;
     let first = sentence.words.iter().position(|w| w.span.start == span.start)?;
     let last = sentence.words.iter().rposition(|w| w.span.end == span.end)?;
-    Some((&sentence.words[..first], &sentence.words[last + 1..]))
+    Some((sentence, &sentence.words[..first], &sentence.words[last + 1..]))
+}
+
+/// Whether a word denies what follows it.
+pub(crate) fn denies(word: &str) -> bool {
+    word.ends_with("n't")
+        || matches!(word, "hardly" | "neither" | "never" | "no" | "none" | "nor" | "not" | "nothing" | "without")
 }
 
 /// Whether a neighbor needs the word that would go: "not really", "very slowly", "slowly and
@@ -142,7 +153,8 @@ fn depended_on(
         let word = w.lower.as_str();
         match word {
             "not" | "very" | "so" | "too" | "as" | "how" | "however" | "more" | "most" | "less" | "least" | "quite"
-            | "rather" | "pretty" | "some" | "any" | "every" | "what" | "this" | "these" | "those" | "same" => true,
+            | "rather" | "pretty" | "some" | "any" | "every" | "what" | "this" | "these" | "those" | "same"
+            | "almost" | "bit" | "just" | "little" | "lot" | "only" | "trifle" => true,
             "the" | "a" | "an" | "my" | "your" | "his" | "her" | "its" | "our" | "their" => ends || noun,
             "and" | "or" | "but" | "nor" | "am" | "is" | "are" | "was" | "were" | "be" | "been" | "being" | "do"
             | "does" | "did" => ends,
@@ -150,11 +162,90 @@ fn depended_on(
         }
     });
     let after = next.is_some_and(|w| match w.lower.as_str() {
-        "and" | "or" | "but" | "nor" | "enough" | "of" | "than" | "that" => true,
+        "and" | "or" | "but" | "nor" | "enough" | "of" | "than" | "that" | "well" => true,
+        "few" | "little" | "many" | "much" => removed == "very",
         "a" | "an" => matches!(removed, "quite" | "rather"),
         _ => false,
     });
     before && !parted_left || after && !parted_right
+}
+
+/// Whether the sentence needs the word that would go for a reason its neighbors do not show.
+fn leaned_on(
+    doc: &Document,
+    removed: &str,
+    before: &[Word],
+    after: &[Word],
+    parted_left: bool,
+    parted_right: bool,
+) -> bool {
+    const WANTS_MANNER: [&str; 24] = [
+        "act",
+        "acted",
+        "acting",
+        "acts",
+        "behave",
+        "behaved",
+        "behaves",
+        "behaving",
+        "dress",
+        "dressed",
+        "fared",
+        "feel",
+        "feeling",
+        "feels",
+        "felt",
+        "judge",
+        "judged",
+        "pronounced",
+        "seated",
+        "situated",
+        "treat",
+        "treated",
+        "treating",
+        "treats",
+    ];
+    let adverb = removed.ends_with("ly");
+    let next = after.first().map_or("", |word| word.lower.as_str());
+    // The three words before, up to a comma or other mark.
+    let start = before
+        .windows(2)
+        .rposition(|pair| !doc.prose[pair[0].span.end..pair[1].span.start].trim().is_empty())
+        .map_or(0, |at| at + 1);
+    let nearby = || before[start..].iter().rev().take(3).map(|word| word.lower.as_str());
+    // "Really, really angry"; "suddenly rose, and as suddenly fell".
+    if before.iter().chain(after).any(|word| word.lower.as_str() == removed) {
+        return true;
+    }
+    // "Nothing quite made sense", "she hadn't dressed warmly": what is denied is the word itself.
+    if nearby().any(denies) {
+        return true;
+    }
+    if adverb && nearby().any(|word| WANTS_MANNER.contains(&word)) {
+        return true;
+    }
+    // "Slightly better" is not "better", nor is "technologically superior" "superior".
+    if !parted_right && (removed == "slightly" || removed.ends_with("ically") && is_quality(next)) {
+        return true;
+    }
+    // "The dimly lit room", "her finely touched spirit".
+    let article = before.last().is_some_and(|word| {
+        matches!(word.lower.as_str(), "a" | "an" | "the" | "my" | "your" | "his" | "her" | "its" | "our" | "their")
+    });
+    if adverb && article && !parted_right && is_participle(next) {
+        return true;
+    }
+    // "No joy, just a shallow story", "old, perhaps ancient".
+    if parted_left && !parted_right && !before.is_empty() {
+        return matches!(removed, "just" | "maybe" | "perhaps" | "possibly" | "probably");
+    }
+    // "Directly, sir" answers; it does not describe.
+    adverb
+        && before.is_empty()
+        && parted_right
+        && after.first().is_some_and(|word| {
+            capitalized(doc.text(word.span)) && next != "i" || matches!(next, "madam" | "ma'am" | "miss" | "my" | "sir")
+        })
 }
 
 /// Whether "an" goes before the word. English spelling decides it apart from a few words.
@@ -212,7 +303,7 @@ mod tests {
         for (source, flagged, expected) in [
             ("The door was really heavy.", "really", "The door was heavy."),
             ("Suddenly, the door opened.", "Suddenly", "The door opened."),
-            ("Just then it rained.", "Just", "Then it rained."),
+            ("Just a moment, it rained.", "Just", "A moment, it rained."),
             ("He knew, of course, that it rained.", "of course", "He knew that it rained."),
             ("It was a very old house.", "very", "It was an old house."),
             ("It was an extremely heavy door.", "extremely", "It was a heavy door."),
@@ -235,6 +326,16 @@ mod tests {
             ("He could hardly breathe there.", "hardly"),
             ("It was *really* heavy.", "really"),
             ("Really?", "Really"),
+            ("She was really, really tired.", "really"),
+            ("There was very little of it left.", "very"),
+            ("I know the house fairly well.", "fairly"),
+            ("The girl hadn't dressed warmly.", "warmly"),
+            ("He nodded at me almost imperceptibly.", "imperceptibly"),
+            ("He entered the dimly lit room.", "dimly"),
+            ("It made their lives slightly better.", "slightly"),
+            ("It brought no joy, just a shallow story.", "just"),
+            ("“Directly, sir.”", "Directly"),
+            ("He suddenly redoubled his efforts, and then as suddenly stopped.", "suddenly"),
         ] {
             assert_eq!(fixed(source, flagged), None, "{source}");
         }

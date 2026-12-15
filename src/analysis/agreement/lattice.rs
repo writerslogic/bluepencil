@@ -334,6 +334,11 @@ impl<'a> Site<'a> {
             if earlier("and") && (earlier("between") || earlier("every") || earlier("each")) {
                 lattice.keep(Role::Unresolved, 22);
             }
+            // "The son of a king and a queen is": one son, or a son and a queen.
+            let singular = self.flags & THIRD_VERB != 0 || matches!(lower(self.target), "is" | "was" | "has" | "does");
+            if singular && one_of_a_pair(prefix) {
+                lattice.keep(Role::Unresolved, 22);
+            }
             if coordinated_names(doc, prefix) {
                 lattice.keep(Role::Unresolved, 22);
             }
@@ -429,7 +434,9 @@ impl<'a> Site<'a> {
             if nominal && tags(lower(word)) == 0 {
                 lattice.keep(AgreementRole::Unresolved, 20);
             }
-            if self.completes_phrase(doc, words, index) {
+            if self.completes_phrase(doc, words, index)
+                || nominal && relation == AgreementRelation::Subject && self.ends_compound(doc, words, start)
+            {
                 lattice.keep(AgreementRole::Noun, 22);
             }
             if nominal && self.flags & (SINGULAR | PLURAL | ADJECTIVE | ADVERB) != 0 {
@@ -504,6 +511,17 @@ impl<'a> Site<'a> {
         let before = index.checked_sub(1).filter(|at| *at >= start).map(|at| lower(&words[at]));
         let lexical = matches!(self.verb, Verb::Lexical(_));
         let direct = relation == AgreementRelation::Subject;
+        let joined = self.at.checked_sub(1).map_or("", |at| lower(&words[at]));
+        // "So vivid it felt like they weren't"; "his eyes saw everything clearly yet were hazy".
+        if direct && index + 1 != self.at && matches!(joined, "i" | "he" | "she" | "we" | "they")
+            || relation == AgreementRelation::Relative && matches!(joined, "and" | "but" | "or" | "yet")
+        {
+            return true;
+        }
+        // "Cutting open my face"
+        if lexical && index + 1 == self.at && word.ends_with("ing") && self.flags & ADJECTIVE != 0 {
+            return true;
+        }
         // "How much money do we need"
         if direct
             && !lexical
@@ -527,7 +545,9 @@ impl<'a> Site<'a> {
                     let verb = governor.ends_with("ing")
                         || tags(governor) & (FINITE | THIRD_VERB | PARTICIPLE | PAST) != 0
                             && tags(governor) & (SINGULAR | PLURAL) == 0;
-                    particle || verb && !embedding_verb(governor) && !auxiliary(governor)
+                    // "Cut it close"
+                    let state = self.flags & ADJECTIVE != 0 && tags(governor) & (FINITE | PAST) != 0;
+                    particle || (verb || state) && !embedding_verb(governor) && !auxiliary(governor)
                 });
         }
         if pronoun(word).is_some() {
@@ -725,6 +745,36 @@ impl<'a> Site<'a> {
             return true;
         }
         nominal && subject == "one"
+    }
+
+    /// The target may close a compound with the noun before it: "one city block", "the delivery
+    /// man outfit he wore". Only a word without evidence of use as a verb is taken for a noun.
+    fn ends_compound(&self, doc: &Document, words: &[Word], start: usize) -> bool {
+        let Some(previous) = self.at.checked_sub(1).map(|at| lower(&words[at])) else { return false };
+        let next = words.get(self.at + 1).filter(|next| gap(doc, self.target, next) == Some(""));
+        // "A spotlight worry Jason"
+        let named = next.is_some_and(|next| super::title_case(doc.text(next.span)) && lower(next) != "i");
+        if self.flags & (super::FINITE | THIRD_VERB) != 0
+            || pronoun(previous).is_some()
+            || tags(previous) & SINGULAR == 0
+            || unambiguous_object(doc, words, self.at)
+            || named
+        {
+            return false;
+        }
+        if self.flags & SINGULAR != 0 {
+            return true;
+        }
+        let Some(next) = next else {
+            // "Working on a teleportation spell, he", not "The boy flirt."
+            return words[start..self.at - 1]
+                .iter()
+                .rev()
+                .find(|w| determiner(lower(w)) == 0 && tags(lower(w)) & ADJECTIVE == 0)
+                .is_some_and(|w| preposition(lower(w)));
+        };
+        matches!(lower(next), "of" | "i" | "he" | "she" | "we" | "they")
+            || noun_compound(doc, words, self.at) && nominal_continuation(doc, words, self.at)
     }
 
     fn add_finite(
@@ -999,6 +1049,14 @@ fn elided_modal(prefix: &[Word]) -> bool {
         .is_some_and(|i| prefix[..i].iter().any(|w| verb_requires_base(lower(w))))
 }
 
+/// Whether the prefix is one thing described by a pair: "my breakfast of bacon and eggs".
+fn one_of_a_pair(prefix: &[Word]) -> bool {
+    prefix.iter().position(|w| preposition(lower(w))).is_some_and(|at| {
+        at.checked_sub(1).is_some_and(|head| tags(lower(&prefix[head])) & (SINGULAR | PLURAL) == SINGULAR)
+            && prefix[at..].iter().any(|w| lower(w) == "and")
+    })
+}
+
 /// "Mr. Bingley's heart" and "their ways, their conduct" hide the real subject left of the boundary.
 fn boundary_hides_subject(doc: &Document, words: &[Word], start: usize) -> bool {
     let before = gap(doc, &words[start - 1], &words[start]);
@@ -1243,27 +1301,38 @@ fn contracted_modal(word: &str) -> bool {
 
 fn object_complement(prefix: &[Word]) -> bool {
     let [left @ .., governor, object] = prefix else { return false };
-    (!left.is_empty() || matches!(lower(governor), "let" | "lets" | "make" | "help"))
+    let governor = lower(governor);
+    // "A career of making people laugh"
+    if matches!(governor, "making" | "letting") && tags(lower(object)) & (SINGULAR | PLURAL) != 0 {
+        return true;
+    }
+    (!left.is_empty() || matches!(governor, "let" | "lets" | "make" | "help"))
         && matches!(lower(object), "me" | "him" | "her" | "us" | "them" | "you" | "it")
         && matches!(
-            lower(governor),
+            governor,
             "let"
                 | "lets"
+                | "letting"
                 | "make"
                 | "makes"
                 | "made"
+                | "making"
                 | "help"
                 | "helps"
                 | "helped"
+                | "helping"
                 | "see"
                 | "sees"
                 | "saw"
+                | "seeing"
                 | "hear"
                 | "hears"
                 | "heard"
+                | "hearing"
                 | "watch"
                 | "watches"
                 | "watched"
+                | "watching"
         )
 }
 
@@ -1272,6 +1341,13 @@ fn existential_reading(doc: &Document, s: &Sentence, start: usize, at: usize, ve
         return None;
     }
     let words = &s.words;
+    // "If there was they might have stopped me" leaves out what there was.
+    if at > 0
+        && lower(&words[at - 1]) == "there"
+        && words.get(at + 1).is_some_and(|next| matches!(lower(next), "i" | "he" | "she" | "we" | "they"))
+    {
+        return None;
+    }
     if at > 0
         && let Some(reading) = existential(doc, words, start, at, verb)
     {

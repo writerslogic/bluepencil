@@ -58,6 +58,7 @@ pub(crate) fn find_words(
             && w.lower.ends_with("ly")
             && !lex.not_adverbs.contains(&w.lower)
             && !super::adverbs::places_the_claim(&w.lower)
+            && !super::hedges::in_name(prose, sentence, i)
         {
             out.push(Finding { rule: "adverb", message: w.lower.as_str().to_owned(), span: w.span });
         }
@@ -86,7 +87,9 @@ pub(crate) fn find_words(
             && let Some((hit, kind)) = lex.hedges.match_at(*start)
         {
             next[2] = hit.next;
-            if !super::hedges::other_use(sentence, i, &hit.text, hit.next) {
+            if !super::hedges::other_use(prose, sentence, i, &hit.text, hit.next)
+                && !super::hedges::in_name(prose, sentence, i)
+            {
                 out.push(Finding { rule: kind.rule(), message: hit.text, span: hit.span });
             }
         }

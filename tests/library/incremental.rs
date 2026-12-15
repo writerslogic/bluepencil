@@ -434,6 +434,23 @@ fn agreement_leaves_literary_syntax_alone() {
         "There was no young Mrs. Martin.",
         "Every stride of the horses and every turn of the wheels was a torment.",
         "We can do things today that were impossible then.",
+        "They were rebuilding America, one city block at a time.",
+        "New text scrolled across the television screen, full of errors.",
+        "The fall damage from my time on the mountain was gone.",
+        "The delivery man outfit he was dressed in showed the holes.",
+        "He was working on a teleportation spell, and he vanished.",
+        "Cancer stem cells have been found.",
+        "Attention span of a gnat, apparently.",
+        "He spurned their suggestion that he become an attorney.",
+        "Their spacecraft extend beyond the third dimension.",
+        "A career of making people laugh is hard.",
+        "He brought the knife down, cutting open my face.",
+        "The son of a king and a queen is here.",
+        "My breakfast of freshly cooked bacon and eggs was still steaming.",
+        "Dreams, so vivid it felt like they weren't just actual life.",
+        "If there was they might have stopped me.",
+        "Cut it close at the end.",
+        "His eyes saw everything clearly yet were hazy.",
     ] {
         let mut analyzer = agreement_engine(text, Format::Plain);
         finish(&mut analyzer);
@@ -447,6 +464,10 @@ fn agreement_leaves_literary_syntax_alone() {
         "The restaurants that attracts them are new.",
         "I think it work well.",
         "The money do not matter.",
+        "Public transport pollute less than cars.",
+        "His victim lie still.",
+        "The boy flirt.",
+        "A spotlight worry Jason.",
     ] {
         let mut analyzer = agreement_engine(text, Format::Plain);
         finish(&mut analyzer);

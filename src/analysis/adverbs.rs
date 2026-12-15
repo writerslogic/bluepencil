@@ -34,7 +34,7 @@ mod tests {
 
     #[test]
     fn only_adverbs_of_manner_and_degree_are_reported() {
-        let text = "Presently he left. He certainly ran quickly, and usually he was utterly lost.";
+        let text = "Presently he left. He certainly ran quickly, and usually he was utterly lost. He met Ernest Lilly.";
         let doc = Document::parse("t", text, crate::Format::Plain);
         let found: Vec<_> = find(&doc, &Lexicons::default()).into_iter().map(|finding| finding.message).collect();
         assert_eq!(found, ["quickly", "utterly"]);
