@@ -41,7 +41,7 @@ fn read(ctx: &Context, doc: &Document, least: u8) -> Result<Review> {
     review::visit(&engine, &dismissed, 0, None, |_| all += 1);
     let mut read = Review::default();
     for finding in review::findings(&engine, &dismissed, least, None) {
-        read.confidence.push(review::confidence(engine.document(), &finding));
+        read.confidence.push(review::confidence(engine.document(), &dismissed, &finding));
         let FindingRef { rule, message, span, .. } = finding;
         read.findings.push(Finding { rule, message: message.to_owned(), span });
     }

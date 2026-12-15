@@ -37,6 +37,10 @@ rules = ["passive"]
 
 Every command that lists or counts findings then skips the ones that begin in that passage, wherever it appears. Case, line breaks, emphasis marks, and straight or curly quotation marks don't matter. If you rewrite the passage, the findings come back. Leave out `rules` to dismiss everything in the passage. Rule names are the ones printed beside each finding.
 
+A `habit` is about the whole document, so dismissing it in any sentence that uses the word dismisses it for good.
+
+A kind you keep dismissing is listed less. After the first four, each entry that names a rule lowers that rule's [confidence](commands.md#review) across the project, and 20 more halve it. `review` and the editors then stop listing adverbs on speech tags after 14 dismissals, for instance, and *absolutely* or *utterly* after 30. To bring a kind back, remove entries or lower `confidence` under `[review]`. These numbers were chosen, not measured.
+
 In VS Code, or an editor that runs `bluepencil-lsp`, the quick fix **Dismiss … in this sentence** adds the entry for you. It uses the nearest `bluepencil.toml`, or creates one in the workspace folder.
 
 ## Editors

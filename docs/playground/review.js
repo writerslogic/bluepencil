@@ -25,11 +25,12 @@ export const rules = {
   intensifier: { label: "Intensifier", plural: "Intensifiers", why: "A stronger word often does more than a boosted one." },
   pacing: { label: "Pacing crutch", plural: "Pacing crutches", why: "Announcing suddenness slows it down. Let the event arrive without warning." },
   adverb: { label: "Adverb", plural: "Adverbs", why: "An “-ly” adverb may duplicate the verb or add a useful distinction. Decide from the sentence, not the word alone." },
+  habit: { label: "Word habit", plural: "Word habits", why: "You use this word more often than nearly all of 24 published novels do. This marks its first use; keep the uses that earn their place." },
 };
 
 export const groups = [
   { id: "grammar", label: "Grammar", color: "#a1d5cd", rules: ["subject-verb-agreement"] },
-  { id: "repetition", label: "Repetition", color: "#9bbfff", rules: ["echo", "repeated-phrase", "repeated-starter"] },
+  { id: "repetition", label: "Repetition", color: "#9bbfff", rules: ["habit", "echo", "repeated-phrase", "repeated-starter"] },
   { id: "style", label: "Style", color: "#e2ba75", rules: ["nominal", "cliche-idiom", "cliche-fiction", "cliche-essay", "redundancy", "ai-prose", "passive", "filter", "hedge", "filler", "intensifier", "pacing", "adverb"] },
   { id: "rhythm", label: "Rhythm", color: "#7dcfb2", rules: ["long-sentence", "monotony"] },
   { id: "dialogue", label: "Dialogue", color: "#e3a3c5", rules: ["dialogue-tag", "dialogue-beat", "adverbial-tag"] },

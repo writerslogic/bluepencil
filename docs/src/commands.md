@@ -196,6 +196,10 @@ bluepencil review chapters/one.md --all
 
 Findings are ranked by confidence: how many in a hundred of that kind were [worth marking](quality.md#which-findings-are-shown) in novels and amateur stories. Only those at or above `[review] confidence` (default 20) are listed, so echoes, adverbs, hedges, passives, and most filter words are left out, and the last line says how many. `--all` lists everything, or set `confidence = 0` to do the same in editors. `--json` gives each finding's `confidence`.
 
+A kind you keep dismissing ranks lower in that project, until it is no longer listed: see [Dismissing findings](configuration.md#dismissing-findings).
+
+In a document of 1,000 words or more, a word that the adverb, filter, or hedge rules flag far more often than published novels would is listed once, as a `habit`, at its first use: `"dryly" appears 16 times, more often than in 23 of 24 published novels`. Words that modern writers use more than those novels did, such as *just* and *maybe*, have [a higher limit](https://github.com/writerslogic/bluepencil/blob/main/data/habit-limits.md). A manuscript split over several files is counted one file at a time.
+
 It also leaves out what rarely helps while writing, such as echoes across a heading and repeated openers in dialogue, so counts can be lower than those of the separate commands.
 
 ## rhythm

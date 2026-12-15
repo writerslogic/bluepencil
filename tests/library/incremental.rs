@@ -738,3 +738,51 @@ fn a_diagnostic_reports_only_the_rules_it_names() {
     }
     assert!(seen.len() >= 8, "{seen:?}");
 }
+
+#[test]
+fn habits_follow_edits_and_match_a_fresh_count() {
+    let filler = "The man walked to the door and opened it and sat by the road. ".repeat(40);
+    let text = format!(
+        "She spoke dryly to him at Fernly Park.\n\n{filler}\n\nHe answered dryly. “Actually,” she said, “I actually \
+         do.” He actually left.\n\n{filler}\n\nThey laughed dryly. He knew Fernly and Fernly and Fernly and Fernly \
+         and Fernly. Dryly, he left."
+    );
+    let habits = |engine: &AnalysisEngine| -> Vec<(String, Span)> {
+        let found = engine.findings(None).into_iter().filter(|f| f.finding.rule == "habit");
+        found.map(|f| (f.finding.message, f.finding.span)).collect()
+    };
+    let mut engine = engine(&text, Format::Plain);
+    finish(&mut engine);
+    assert_eq!(habits(&engine), [], "four uses are not a habit");
+
+    // A fifth use before the others, then a quotation mark that changes what the hedge rules read.
+    for (at, replacement) in [(0, "“Well,” he said dryly. "), (0, "“"), (text.len() / 2, " dryly ")] {
+        let at = (at..).find(|&at| engine.document().source.is_char_boundary(at)).unwrap();
+        engine.replace(engine.revision(), Span::new(at, at), replacement).unwrap();
+        assert_fresh(&mut engine);
+        let batch = bluepencil::analysis::habits::find(engine.document(), &Lexicons::shared());
+        let batch: Vec<_> = batch.into_iter().map(|f| (f.message, f.span)).collect();
+        assert_eq!(habits(&engine), batch);
+        assert_eq!(batch.len(), 1, "a name is not a habit: {batch:?}");
+        assert!(batch[0].0.starts_with("\"dryly\" appears "), "{batch:?}");
+    }
+
+    // Without the adverb rule there is nothing to count.
+    let all = engine.config().clone();
+    let mut fewer = all.clone();
+    fewer.diagnostics.retain(|d| *d != Diagnostic::Adverbs);
+    for (config, expected) in [(fewer, 0), (AnalysisConfig { depth: Depth::Local, ..all.clone() }, 0), (all, 1)] {
+        engine.configure(config).unwrap();
+        finish(&mut engine);
+        assert_eq!(habits(&engine).len(), expected);
+    }
+}
+
+#[test]
+fn a_word_the_writer_lists_has_no_limit_to_pass() {
+    let text = "The man walked to the door and opened it and sat by the road. ".repeat(100);
+    let mut lex = Lexicons::default();
+    lex.filter.extend(["door"]).unwrap();
+    let doc = Document::mechanical("t", text, Format::Plain);
+    assert!(bluepencil::analysis::habits::find(&doc, &lex).is_empty());
+}

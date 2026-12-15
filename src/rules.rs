@@ -80,6 +80,11 @@ pub const RULES: &[(&str, &str, &str)] = &[
     ("pacing", "Pacing crutch", "Announcing suddenness slows it down. Let the event arrive without warning."),
     ("adverb", "Adverb", "An “-ly” adverb may duplicate the verb or add a useful distinction."),
     ("tic", "Personal tic", "This is on your list of words to watch."),
+    (
+        "habit",
+        "Word habit",
+        "You use this word more often than nearly all of 24 published novels do. This marks its first use; keep the uses that earn their place.",
+    ),
 ];
 
 /// The label and reason for a rule name.

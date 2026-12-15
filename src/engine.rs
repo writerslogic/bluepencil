@@ -1,5 +1,5 @@
 //! Retained, revisioned analysis. Work is resumed by the caller between editing events.
-use crate::analysis::{self, agreement, dialogue_tags, drift, echoes, repetition, rhythm, starters};
+use crate::analysis::{self, agreement, dialogue_tags, drift, echoes, habits, repetition, rhythm, starters};
 #[cfg(feature = "graph")]
 use crate::evidence::Progress;
 use crate::{Document, Finding, Format, Lexicons, Span};
@@ -82,7 +82,7 @@ impl Diagnostic {
                     ]
                 }
             }
-            Self::Tics => &["tic"],
+            Self::Tics => &["tic", habits::RULE],
             Self::Passive => &["passive"],
             Self::Nominalizations => &["nominal"],
             Self::Rhythm => &["monotony", "long-sentence"],
@@ -213,6 +213,12 @@ impl AnalysisConfig {
     fn mask(&self) -> u16 {
         self.diagnostics.iter().fold(0, |m, d| m | d.bit())
     }
+    /// The diagnostics whose findings are counted for habits, when habits are looked for.
+    fn habit_mask(&self) -> u16 {
+        let sources = habits::SOURCES.into_iter().fold(0, |mask, source| mask | source.bit());
+        if self.mask() & Diagnostic::Tics.bit() == 0 { 0 } else { self.mask() & sources }
+    }
+    #[cfg(feature = "graph")]
     #[cfg(feature = "graph")]
     fn evidence_mask(&self) -> u16 {
         Diagnostic::ALL.into_iter().filter(|d| d.needs_evidence(self)).fold(0, |m, d| m | d.bit())
@@ -578,6 +584,9 @@ enum Job {
     ReleaseEvidence,
     Evidence,
     Wider(Diagnostic),
+    /// Counts the words the local style rules flagged. Its findings are kept with the document-wide
+    /// ones of [`Diagnostic::Tics`].
+    Habits,
 }
 
 pub struct AnalysisEngine {
@@ -895,6 +904,9 @@ impl AnalysisEngine {
             .into_iter()
             .filter(|diagnostic| config.depth < diagnostic.depth() && old.depth >= diagnostic.depth())
             .fold(0, |mask, diagnostic| mask | diagnostic.bit());
+        if (old.habit_mask(), old.depth == Depth::Global) != (config.habit_mask(), config.depth == Depth::Global) {
+            dirty |= Diagnostic::Tics.bit();
+        }
         #[cfg(feature = "graph")]
         if old.extract_evidence && !config.extract_evidence && !self.doc.has_evidence() {
             dirty |= config.evidence_mask();
@@ -1028,7 +1040,7 @@ impl AnalysisEngine {
                 #[cfg(feature = "graph")]
                 Job::ReleaseEvidence => 2,
                 Job::Evidence | Job::Echo | Job::ReleaseRepeats => 2,
-                Job::RepetitionParagraph(_) => 3,
+                Job::RepetitionParagraph(_) | Job::Habits => 3,
                 Job::Wider(d) => {
                     if d.depth() == Depth::Global {
                         3
@@ -1104,16 +1116,7 @@ impl AnalysisEngine {
                     let scan =
                         self.contextual.entry(diagnostic).or_insert_with(|| ContextScan::new(diagnostic, &self.config));
                     let done = scan.advance(&self.doc, &self.lex, &mut findings);
-                    let stored = self.wider.entry(diagnostic).or_default();
-                    for finding in findings {
-                        let id = self.next_finding;
-                        self.next_finding += 1;
-                        let tracked = TrackedFinding { id, owner: 0, finding, related: None, replacement: None };
-                        added.push(tracked.clone());
-                        self.finding_bytes += finding_bytes(&tracked);
-                        self.finding_count += 1;
-                        stored.push(tracked);
-                    }
+                    self.store_wider(diagnostic, findings, &mut added);
                     if !done {
                         self.queue.push_front(job);
                     } else {
@@ -1125,9 +1128,37 @@ impl AnalysisEngine {
                         }
                     }
                 }
+                Job::Habits => {
+                    let mut tally = habits::Tally::default();
+                    for p in &self.doc.paragraphs {
+                        if let Some(cache) = self.local.get(&p.id) {
+                            let findings = cache.findings.iter().map(|f| {
+                                let found = f.project(p.id, p.span.start);
+                                (found.rule, found.message, found.span)
+                            });
+                            tally.add(&self.doc, p, findings);
+                        }
+                    }
+                    let findings = tally.findings(self.doc.word_count());
+                    self.store_wider(Diagnostic::Tics, findings, &mut added);
+                    self.counters.global_passes += 1;
+                }
             }
         }
         self.delta(added, removed, Vec::new(), cancellation.is_cancelled(), limited)
+    }
+
+    fn store_wider(&mut self, diagnostic: Diagnostic, findings: Vec<Finding>, added: &mut Vec<TrackedFinding>) {
+        let stored = self.wider.entry(diagnostic).or_default();
+        for finding in findings {
+            let id = self.next_finding;
+            self.next_finding += 1;
+            let tracked = TrackedFinding { id, owner: 0, finding, related: None, replacement: None };
+            added.push(tracked.clone());
+            self.finding_bytes += finding_bytes(&tracked);
+            self.finding_count += 1;
+            stored.push(tracked);
+        }
     }
 
     /// Explicit materialization, optionally restricted to an overlapping viewport.
@@ -1238,7 +1269,8 @@ impl AnalysisEngine {
                     Assessment::Unassessed
                 } else if diagnostic.local() {
                     let count = self.assessed[diagnostic as usize];
-                    if count == self.doc.paragraphs.len() {
+                    let counting = diagnostic == Diagnostic::Tics && self.habits_wanted();
+                    if count == self.doc.paragraphs.len() && (!counting || self.wider.contains_key(&diagnostic)) {
                         Assessment::Finalized
                     } else if count > 0 || in_progress & diagnostic.bit() != 0 {
                         Assessment::Incomplete
@@ -1577,7 +1609,15 @@ impl AnalysisEngine {
                 self.queue.push_back(Job::Wider(diagnostic));
             }
         }
+        if self.habits_wanted() && !self.wider.contains_key(&Diagnostic::Tics) {
+            self.queue.push_back(Job::Habits);
+        }
     }
+
+    fn habits_wanted(&self) -> bool {
+        self.config.depth == Depth::Global && self.config.habit_mask() != 0
+    }
+
     fn discard_repeats(&mut self, removed: &mut Vec<u64>) {
         self.repeat_scan = None;
         self.repeat_bytes = 0;

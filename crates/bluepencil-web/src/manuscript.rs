@@ -271,14 +271,21 @@ impl BrowserManuscript {
         });
         selected.sort_unstable_by_key(|f| (f.span, f.rule));
         let total = selected.len();
-        let findings =
-            views(self.engine.document(), self.engine.document().source_index(), &selected[..total.min(1000)]);
+        let findings = self.views(&selected[..total.min(1000)]);
         Ok(VisibleReview { findings, total, truncated: total > 1000, rule_counts, complete: self.is_finished() })
     }
 
+    fn dismissed(&self) -> &Dismissed {
+        self.dismissed.get_or_init(|| self.project.dismissals.within(self.engine.document()))
+    }
+
     fn visit<'a>(&'a self, visible: Option<Span>, visit: impl FnMut(FindingRef<'a>)) {
-        let dismissed = self.dismissed.get_or_init(|| self.project.dismissals.within(self.engine.document()));
-        review::visit(&self.engine, dismissed, self.project.config.review.confidence, visible, visit);
+        review::visit(&self.engine, self.dismissed(), self.project.config.review.confidence, visible, visit);
+    }
+
+    fn views(&self, findings: &[FindingRef<'_>]) -> Vec<FindingView> {
+        let doc = self.engine.document();
+        views(doc, doc.source_index(), self.dismissed(), findings)
     }
 
     fn build_chart(&self) -> ChartData {
@@ -323,7 +330,7 @@ impl BrowserManuscript {
             words: self.counts.words,
             sentences: self.counts.sentences,
             paragraphs: self.counts.paragraphs,
-            findings: views(self.engine.document(), self.engine.document().source_index(), &selected),
+            findings: self.views(&selected),
             truncated: self.rule_counts.values().sum::<usize>() > LEGACY_FINDINGS,
         }
     }
@@ -348,7 +355,12 @@ pub fn rule_names() -> impl Iterator<Item = &'static str> {
     bluepencil::rules::RULES.iter().map(|(name, ..)| *name)
 }
 
-fn views(doc: &Document, source_index: &SourceIndex, findings: &[FindingRef<'_>]) -> Vec<FindingView> {
+fn views(
+    doc: &Document,
+    source_index: &SourceIndex,
+    dismissed: &Dismissed,
+    findings: &[FindingRef<'_>],
+) -> Vec<FindingView> {
     findings
         .iter()
         .map(|finding| {
@@ -369,7 +381,7 @@ fn views(doc: &Document, source_index: &SourceIndex, findings: &[FindingRef<'_>]
                 column: start.column,
                 start: start.utf16,
                 end: end.utf16,
-                priority: review::confidence(doc, finding),
+                priority: review::confidence(doc, dismissed, finding),
                 passage: dismiss::passage(doc, finding.span),
                 related: finding.related.map(|span| RangeView { start: utf16(span.start), end: utf16(span.end) }),
                 fix: fixes::fix(doc, finding).map(|fix| FixView {

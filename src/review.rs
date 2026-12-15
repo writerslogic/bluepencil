@@ -1,6 +1,7 @@
 //! Which findings to show a writer, and how sure of each to be. The CLI's `review`, the language
 //! server, and the browser and VS Code sessions all list exactly these.
 
+use crate::analysis::habits;
 use crate::dismiss::Dismissed;
 use crate::engine::FindingRef;
 use crate::fixes::{around, denies};
@@ -9,6 +10,11 @@ use foldhash::{HashMap, HashMapExt, HashSet, HashSetExt};
 
 /// The least [`confidence`] shown unless a writer asks for more: one finding in five.
 pub const CONFIDENCE: u8 = 20;
+
+/// Dismissals of a rule that say nothing yet about the writer, and how many more halve its
+/// [`confidence`]. Both were chosen, not measured.
+const FIRST_DISMISSALS: usize = 4;
+const DISMISSALS: usize = 20;
 
 /// Visits the findings worth showing that overlap `visible`, or all of them, when [`confidence`]
 /// in them is at least `least`.
@@ -24,8 +30,9 @@ pub fn visit<'a>(
     let phrases = undismissed_phrases(engine, dismissed);
     engine.visit_findings(visible, |finding| {
         let shown = worth_showing(doc, &finding)
-            && (least == 0 || confidence(doc, &finding) >= least)
+            && (least == 0 || confidence(doc, dismissed, &finding) >= least)
             && !dismissed.covers(finding.rule, finding.span)
+            && (finding.rule != habits::RULE || !keeps_habit(doc, dismissed, finding.message))
             && (finding.rule != "repeated-phrase"
                 || phrases.as_ref().is_none_or(|left| left[finding.message] >= engine.config().repeat_count))
             // One tag can sit between two quotations.
@@ -59,7 +66,15 @@ pub fn findings<'a>(
 /// many more findings were right than wrong, and for agreement it is the same count on learners'
 /// writing, which has such slips. `precision.mjs measure development confirmation drafts-development`
 /// in `benchmarks/quality/precision` prints the measurements.
-pub fn confidence(doc: &Document, finding: &FindingRef<'_>) -> u8 {
+///
+/// After the first few, every dismissal in the project that names the rule counts as one more finding
+/// an editor would not have marked.
+pub fn confidence(doc: &Document, dismissed: &Dismissed, finding: &FindingRef<'_>) -> u8 {
+    let more = dismissed.times(finding.rule).saturating_sub(FIRST_DISMISSALS);
+    (usize::from(measured(doc, finding)) * DISMISSALS / (DISMISSALS + more)) as u8
+}
+
+fn measured(doc: &Document, finding: &FindingRef<'_>) -> u8 {
     let text = || doc.text(finding.span);
     let quoted = || overlaps_dialogue(doc, finding.span);
     // Long sentences and runs begin their message with the number of words or sentences.
@@ -71,6 +86,7 @@ pub fn confidence(doc: &Document, finding: &FindingRef<'_>) -> u8 {
     match finding.rule {
         // The writer chose these words.
         "tic" => 100,
+        habits::RULE => 49,
         "cliche-fiction" => 64,
         "cliche-idiom" => 53,
         "ai-prose" => 28,
@@ -189,6 +205,19 @@ fn ends_phrase(doc: &Document, span: Span) -> bool {
         })
 }
 
+/// Whether a habit was dismissed where the word stands in any of the dismissed passages, since the
+/// habit itself moves when its first use does.
+fn keeps_habit(doc: &Document, dismissed: &Dismissed, message: &str) -> bool {
+    let Some(word) = habits::word(message) else { return false };
+    let word = format!(" {word} ");
+    dismissed.naming(habits::RULE).any(|place| {
+        let passage = place.slice(doc.readable()).to_lowercase().replace('’', "'");
+        let words: Vec<_> =
+            passage.split(|c: char| !c.is_alphanumeric() && c != '\'').filter(|word| !word.is_empty()).collect();
+        format!(" {} ", words.join(" ")).contains(&word)
+    })
+}
+
 /// How often each repeated phrase is left once dismissed passages are set aside.
 fn undismissed_phrases<'a>(engine: &'a AnalysisEngine, dismissed: &Dismissed) -> Option<HashMap<&'a str, usize>> {
     if dismissed.is_empty() {
@@ -225,15 +254,23 @@ fn overlaps_dialogue(doc: &Document, span: Span) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::dismiss::{Dismissal, Dismissals};
     use crate::{AnalysisConfig, CancellationToken, Lexicons};
 
     fn shown(text: &str, least: u8) -> Vec<(&'static str, String)> {
+        shown_after(text, least, &[])
+    }
+
+    /// What is shown once each passage is dismissed for a rule.
+    fn shown_after(text: &str, least: u8, dismissals: &[(&str, &str)]) -> Vec<(&'static str, String)> {
         let mut engine =
             AnalysisEngine::new("test", text, Format::Plain, AnalysisConfig::default(), Lexicons::default()).unwrap();
         while engine.pending() > 0 {
             engine.advance(usize::MAX, &CancellationToken::default());
         }
-        let found = findings(&engine, &Dismissed::default(), least, None);
+        let entry = |&(passage, rule): &(&str, &str)| Dismissal { passage: passage.into(), rules: vec![rule.into()] };
+        let dismissals = Dismissals::new(&dismissals.iter().map(entry).collect::<Vec<_>>()).unwrap();
+        let found = findings(&engine, &dismissals.within(engine.document()), least, None);
         found.iter().map(|f| (f.rule, engine.document().text(f.span).to_owned())).collect()
     }
 
@@ -286,6 +323,33 @@ mod tests {
             assert!(has(0), "{text}");
             assert_eq!(has(CONFIDENCE), strong, "{text}");
         }
+    }
+
+    #[test]
+    fn a_kind_the_writer_keeps_dismissing_is_shown_no_more() {
+        let text = "“Fine,” she shrugged. It sent shivers down her spine.";
+        let rules = |times| {
+            let dismissals = vec![("A sentence from another chapter.", "dialogue-beat"); times];
+            shown_after(text, CONFIDENCE, &dismissals).into_iter().map(|(rule, _)| rule).collect::<Vec<_>>()
+        };
+        assert_eq!(rules(0), ["dialogue-beat", "cliche-fiction"]);
+        assert_eq!(rules(52), ["dialogue-beat", "cliche-fiction"]);
+        assert_eq!(rules(53), ["cliche-fiction"]);
+    }
+
+    #[test]
+    fn a_habit_stays_dismissed_wherever_its_word_was() {
+        let filler = "The man walked to the door and opened it and sat by the road. ".repeat(80);
+        let text = format!(
+            "She spoke dryly to him. He answered dryly. They all laughed dryly. {filler}They sat dryly by. He left dryly."
+        );
+        let habits = |dismissals: &[(&str, &str)]| {
+            shown_after(&text, CONFIDENCE, dismissals).iter().filter(|(rule, _)| *rule == "habit").count()
+        };
+        assert_eq!(habits(&[]), 1);
+        assert_eq!(habits(&[("They sat dryly by.", "habit")]), 0);
+        assert_eq!(habits(&[("They sat dryly by.", "adverb")]), 1);
+        assert_eq!(habits(&[("The man walked to the door and opened it and sat by the road.", "habit")]), 1);
     }
 
     #[test]

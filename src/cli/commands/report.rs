@@ -3,6 +3,7 @@ use bluepencil::analysis::counts::Counts;
 use bluepencil::analysis::dialogue::{self, DialogueRatio};
 use bluepencil::analysis::diversity::{Diversity, diversity};
 use bluepencil::analysis::{echoes, frequency, overuse, ranked, readability, repetition, rhythm, starters, style};
+use bluepencil::dismiss::Dismissed;
 use bluepencil::engine::FindingRef;
 use bluepencil::stats::readability::Readability;
 use bluepencil::stats::{Summary, per_thousand};
@@ -89,15 +90,15 @@ impl<'a> Reading<'a> {
                 span: echo.second,
             })
             .filter(|finding| !dismissed.covers(finding.rule, finding.span))
-            .map(|finding| weigh(doc, finding))
+            .map(|finding| weigh(doc, &dismissed, finding))
             .collect();
         let starters = starters::starters(doc, cfg.starters.run);
-        findings.extend(dismissed.kept(starters.findings).into_iter().map(|finding| weigh(doc, finding)));
+        findings.extend(dismissed.kept(starters.findings).into_iter().map(|finding| weigh(doc, &dismissed, finding)));
         let rhythm = rhythm::rhythm(doc, cfg.rhythm.run, cfg.rhythm.tolerance, cfg.rhythm.long);
-        findings.extend(dismissed.kept(rhythm.findings).into_iter().map(|finding| weigh(doc, finding)));
+        findings.extend(dismissed.kept(rhythm.findings).into_iter().map(|finding| weigh(doc, &dismissed, finding)));
         let local = dismissed.kept(style::find(doc, lex, &style::LOCAL_DIAGNOSTICS));
         let style = style::counts(&local);
-        findings.extend(local.into_iter().map(|finding| weigh(doc, finding)));
+        findings.extend(local.into_iter().map(|finding| weigh(doc, &dismissed, finding)));
         let repeat = &cfg.repeats;
         let repeats = repetition::repeats(doc, lex, repeat.min, repeat.max, repeat.count);
         let repeats = dismissed.repeats(repeats, repeat.count);
@@ -115,7 +116,7 @@ impl<'a> Reading<'a> {
     }
 }
 
-fn weigh(doc: &Document, finding: Finding) -> (u8, Finding) {
+fn weigh(doc: &Document, dismissed: &Dismissed, finding: Finding) -> (u8, Finding) {
     let seen = FindingRef {
         id: 0,
         owner: 0,
@@ -125,7 +126,7 @@ fn weigh(doc: &Document, finding: Finding) -> (u8, Finding) {
         related: None,
         replacement: None,
     };
-    (review::confidence(doc, &seen), finding)
+    (review::confidence(doc, dismissed, &seen), finding)
 }
 
 pub fn measure(ctx: &Context, docs: &[Document], name: &str) -> Metrics {

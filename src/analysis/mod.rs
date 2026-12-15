@@ -13,6 +13,7 @@ pub(crate) mod drift;
 pub mod echoes;
 pub mod filter_words;
 pub mod frequency;
+pub mod habits;
 pub mod hapax;
 pub mod hedges;
 pub mod nominalization;

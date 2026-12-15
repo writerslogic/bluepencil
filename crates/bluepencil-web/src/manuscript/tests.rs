@@ -283,7 +283,7 @@ fn a_project_gives_the_findings_the_library_review_does() {
         let doc = engine.document();
         let dismissed = project.dismissals.within(doc);
         let found = review::findings(&engine, &dismissed, project.config.review.confidence, None);
-        let expected = serde_json::to_value(views(doc, doc.source_index(), &found)).unwrap();
+        let expected = serde_json::to_value(views(doc, doc.source_index(), &dismissed, &found)).unwrap();
 
         manuscript.configure(config, &lists).unwrap();
         while !manuscript.is_finished() {
