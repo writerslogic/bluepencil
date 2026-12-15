@@ -1,7 +1,7 @@
 //! Names and dialogue read chapter by chapter, so an edit re-extracts only the chapters it touched.
 use crate::{Document, Span};
+use foldhash::{HashMap, HashSet};
 use narrative_graph::MentionKind;
-use std::collections::{HashMap, HashSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};

@@ -27,7 +27,7 @@ pub fn split(text: &str, para: Span) -> Vec<Sentence> {
 pub(crate) fn split_cached<'a>(
     text: &'a str,
     para: Span,
-    cache: &mut std::collections::HashMap<&'a str, std::sync::Arc<String>>,
+    cache: &mut foldhash::HashMap<&'a str, std::sync::Arc<String>>,
 ) -> Vec<Sentence> {
     let s = para.slice(text);
     let mut chars = s.char_indices().peekable();

@@ -1,9 +1,9 @@
 //! Sentence valence from the VADER lexicon and rules (Hutto and Gilbert 2014), adapted for
 //! fiction as `data/valence.md` describes.
 
-use std::collections::HashMap;
 use std::sync::OnceLock;
 
+use foldhash::HashMap;
 const B_INCR: f64 = 0.293;
 const B_DECR: f64 = -0.293;
 const C_INCR: f64 = 0.733;

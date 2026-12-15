@@ -7,8 +7,9 @@ pub use agreement::{
     AgreementController, AgreementExplanation, AgreementNumber, AgreementOutcome, AgreementPerson, AgreementReading,
     AgreementRelation, AgreementRole, AgreementStrategy,
 };
+use foldhash::{HashSet, HashSetExt};
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, VecDeque};
 use std::ops::Range;
 use std::sync::{
     Arc,

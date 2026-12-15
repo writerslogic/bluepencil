@@ -14,7 +14,7 @@ pub fn words(text: &str, span: Span) -> Vec<Word> {
 pub(crate) fn words_cached<'a>(
     text: &'a str,
     span: Span,
-    cache: &mut std::collections::HashMap<&'a str, std::sync::Arc<String>>,
+    cache: &mut foldhash::HashMap<&'a str, std::sync::Arc<String>>,
 ) -> Vec<Word> {
     let slice = span.slice(text);
     let mut spans: Vec<Span> = Vec::new();

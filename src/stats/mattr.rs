@@ -1,4 +1,5 @@
-use std::collections::{HashMap, VecDeque};
+use foldhash::{HashMap, HashMapExt};
+use std::collections::VecDeque;
 
 /// The number of different words among the last `size` read.
 pub(crate) struct Window<'a> {

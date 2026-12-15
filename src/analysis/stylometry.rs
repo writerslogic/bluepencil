@@ -1,8 +1,7 @@
 //! Measures of habit rather than of error: what an author does often enough that it does not
 //! depend on the subject.
 
-use std::collections::{HashMap, HashSet};
-
+use foldhash::{HashMap, HashMapExt, HashSet, HashSetExt};
 use schemars::JsonSchema;
 use serde::Serialize;
 

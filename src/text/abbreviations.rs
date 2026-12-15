@@ -1,7 +1,7 @@
-use std::collections::HashSet;
 use std::sync::OnceLock;
 
 use crate::lexicon::embedded;
+use foldhash::HashSet;
 
 fn set() -> &'static HashSet<&'static str> {
     static SET: OnceLock<HashSet<&'static str>> = OnceLock::new();

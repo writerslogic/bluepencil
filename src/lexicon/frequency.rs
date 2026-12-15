@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use foldhash::HashMap;
 
 /// Words with their Zipf scores in hundredths, compiled from `data/english_frequency.tsv`.
 static TABLE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/frequency.bin"));

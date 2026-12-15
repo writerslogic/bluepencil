@@ -1,10 +1,10 @@
 //! Which findings to show a writer. The CLI's `review`, the language server, and the browser and
 //! VS Code sessions all list exactly these.
-use std::collections::{HashMap, HashSet};
 
 use crate::dismiss::Dismissed;
 use crate::engine::FindingRef;
 use crate::{AnalysisEngine, Document, Format, Span};
+use foldhash::{HashMap, HashMapExt, HashSet, HashSetExt};
 
 /// Visits the findings worth showing that overlap `visible`, or all of them.
 pub fn visit<'a>(

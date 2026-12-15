@@ -1,8 +1,7 @@
-use std::collections::HashMap;
-
 use super::Finding;
 use crate::document::Document;
 use crate::span::Span;
+use foldhash::{HashMap, HashMapExt};
 
 /// Words used exactly once across all documents, as (document index, finding).
 pub fn hapax(docs: &[Document]) -> Vec<(usize, Finding)> {

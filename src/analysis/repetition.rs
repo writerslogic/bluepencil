@@ -1,9 +1,10 @@
+use std::collections::BTreeMap;
 use std::collections::hash_map::{Entry, RandomState};
-use std::collections::{BTreeMap, HashMap};
 use std::hash::{BuildHasher, BuildHasherDefault, Hasher};
 use std::ops::Bound::{Excluded, Unbounded};
 use std::sync::Arc;
 
+use foldhash::HashMap;
 use schemars::JsonSchema;
 use serde::Serialize;
 
@@ -232,7 +233,7 @@ impl Hasher for Fingerprint {
 /// its fingerprint, and in `groups` otherwise.
 #[derive(Default)]
 struct Level {
-    groups: HashMap<u64, Places, BuildHasherDefault<Fingerprint>>,
+    groups: std::collections::HashMap<u64, Places, BuildHasherDefault<Fingerprint>>,
     clashes: HashMap<Box<[u32]>, Places>,
     /// Phrases with two places or more.
     candidates: BTreeMap<Arc<String>, Box<[u32]>>,

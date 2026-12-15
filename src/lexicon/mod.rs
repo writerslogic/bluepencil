@@ -3,12 +3,12 @@ pub mod frequency;
 mod pattern;
 pub mod user;
 
-use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
 
 use crate::document::Sentence;
 use crate::span::Span;
 use crate::text::normalize::fold;
+use foldhash::{HashMap, HashMapExt, HashSet, HashSetExt};
 pub use frequency::EnglishFrequency;
 use pattern::Pattern;
 pub use pattern::PatternError;

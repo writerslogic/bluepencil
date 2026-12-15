@@ -1,9 +1,9 @@
-use std::collections::HashMap;
 use std::sync::OnceLock;
 
 use super::syllable_rules::estimate;
 use super::table;
 use crate::lexicon::embedded;
+use foldhash::HashMap;
 
 /// CMUdict words [`estimate`] miscounts, with their syllable counts.
 static DICTIONARY: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/syllables.bin"));

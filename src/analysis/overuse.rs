@@ -1,9 +1,9 @@
+use foldhash::{HashMap, HashMapExt, HashSet};
 use schemars::JsonSchema;
 use serde::Serialize;
 
 use crate::document::Document;
 use crate::lexicon::Lexicons;
-use std::collections::{HashMap, HashSet};
 
 #[derive(Debug, Clone, Serialize, JsonSchema)]
 pub struct Overused {

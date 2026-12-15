@@ -1,9 +1,9 @@
 //! Per-sentence and per-paragraph style values for charts, with totals a caller can merge into
 //! scenes, chapters, or a whole manuscript.
 
-use std::collections::HashMap;
 use std::sync::OnceLock;
 
+use foldhash::HashMap;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
