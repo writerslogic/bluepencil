@@ -47,7 +47,7 @@ For continuous analysis, retain an `AnalysisEngine`.
 
 Diagnostics, depth, evidence extraction, source admission, and the retained-memory budget are caller-controlled.
 
-With `graph`, attach evidence using `set_evidence` and the revision that produced it. Extract against the document's masked `prose`. Set `extract_evidence: false` to supply evidence explicitly. A source edit that changes the masked prose detaches the old evidence. BluePencil checks the revision and span bounds; the caller supplies the source association because Narrative Graph results carry no source identity. Extraction runs synchronously in the evidence stage. Narrative Graph 0.5 rejects text over 1 MiB; `Document::graph_error` then holds the reason and the rules that need evidence are skipped for that document. Other stages resume in bounded token or occurrence batches.
+With `graph`, attach evidence using `set_evidence` and the revision that produced it. Extract against the document's masked `prose`. Set `extract_evidence: false` to supply evidence explicitly. A source edit that changes the masked prose detaches the old evidence. BluePencil checks the revision and span bounds; the caller supplies the source association because Narrative Graph results carry no source identity. Extraction runs synchronously in the evidence stage. Narrative Graph 0.6 takes at most 1 MiB of text at once, so BluePencil reads names and dialogue from a longer document in parts: `Document::graph` stays empty, `Document::graph_error` holds the reason, and `Document::has_evidence` is true. Other stages resume in bounded token or occurrence batches.
 
 ## How updates stay cheap
 

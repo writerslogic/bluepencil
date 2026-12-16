@@ -20,7 +20,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Changed
 
-- Editors show only the findings most likely to be worth your time. Echoes, adverbs, hedges, passives, and most filter words are hidden; set `confidence = 0` under `[review]` to list everything.
+- Editors show only the findings most likely to be worth your time. Echoes, adverbs, hedges, passives, most filter words, and long sentences under 46 words are hidden; set `confidence = 0` under `[review]` to list everything.
 - The CLI, the language server, VS Code, and the browser engine share one set of defaults. Repeated phrases need four to six words and three uses, and shifts of tense or person need at least 12 sentences that show one, 80% of them in the main tense or person.
 - `adverbs` reports adverbs of manner and degree, and leaves out those that say when, how often, or how sure, such as "recently", "usually", and "certainly".
 - `bluepencil.cli.commands` in VS Code defaults to `review`.

@@ -139,7 +139,7 @@ fn measured(doc: &Document, finding: &FindingRef<'_>) -> u8 {
         "long-sentence" => match count() {
             56.. => 47,
             46..=55 => 28,
-            _ => 8,
+            _ => 12,
         },
         // "Made use of", not "made a strong attempt" or "took a look".
         "nominal" => {
