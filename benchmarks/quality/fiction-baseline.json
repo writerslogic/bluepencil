@@ -82,7 +82,7 @@
  "Jane Eyre": {
   "split": "development",
   "words": 187165,
-  "agreement": 2,
+  "agreement": 0,
   "continuity": 6,
   "pov": 0,
   "tense": 12,
@@ -98,7 +98,7 @@
  "Great Expectations": {
   "split": "development",
   "words": 185485,
-  "agreement": 4,
+  "agreement": 3,
   "continuity": 9,
   "pov": 0,
   "tense": 0,
@@ -114,7 +114,7 @@
  "Treasure Island": {
   "split": "development",
   "words": 68630,
-  "agreement": 1,
+  "agreement": 0,
   "continuity": 2,
   "pov": 0,
   "tense": 2,
@@ -130,7 +130,7 @@
  "Moby-Dick": {
   "split": "development",
   "words": 214007,
-  "agreement": 16,
+  "agreement": 14,
   "continuity": 21,
   "pov": 0,
   "tense": 0,
@@ -162,7 +162,7 @@
  "Middlemarch": {
   "split": "development",
   "words": 318484,
-  "agreement": 4,
+  "agreement": 3,
   "continuity": 13,
   "pov": 5,
   "tense": 5,
@@ -178,7 +178,7 @@
  "A Tale of Two Cities": {
   "split": "development",
   "words": 136523,
-  "agreement": 2,
+  "agreement": 1,
   "continuity": 1,
   "pov": 6,
   "tense": 4,
@@ -258,7 +258,7 @@
  "Dracula": {
   "split": "confirmation",
   "words": 161339,
-  "agreement": 31,
+  "agreement": 28,
   "continuity": 6,
   "pov": 0,
   "tense": 93,
@@ -306,7 +306,7 @@
  "The Picture of Dorian Gray": {
   "split": "confirmation",
   "words": 79179,
-  "agreement": 6,
+  "agreement": 2,
   "continuity": 4,
   "pov": 2,
   "tense": 4,
@@ -338,7 +338,7 @@
  "The Sun Also Rises": {
   "split": "confirmation",
   "words": 67843,
-  "agreement": 4,
+  "agreement": 1,
   "continuity": 2,
   "pov": 0,
   "tense": 6,
@@ -370,7 +370,7 @@
  "Mrs. Dalloway": {
   "split": "confirmation",
   "words": 64048,
-  "agreement": 8,
+  "agreement": 7,
   "continuity": 1,
   "pov": 0,
   "tense": 4,

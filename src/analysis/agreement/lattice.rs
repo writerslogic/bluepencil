@@ -299,7 +299,11 @@ impl<'a> Site<'a> {
                 lattice.keep(Role::Infinitive, 26);
                 return lattice;
             }
-            if verb_requires_base(lower(last)) || contracted_modal(lower(last)) || object_complement(prefix) {
+            if verb_requires_base(lower(last))
+                || contracted_modal(lower(last))
+                || object_complement(prefix)
+                || self.flags & THIRD_VERB == 0 && matches!(self.verb, Verb::Lexical(_)) && perceived(prefix)
+            {
                 lattice.keep(Role::BareComplement, 26);
                 return lattice;
             }
@@ -653,7 +657,7 @@ impl<'a> Site<'a> {
         };
         described
             || target == "long" && follows("ago")
-            || matches!(target, "till" | "further" | "absent" | "wet")
+            || matches!(target, "till" | "further" | "absent" | "wet" | "pale")
             || super::title_case(doc.text(self.target.span))
                 && !doc.text(self.target.span).chars().all(char::is_uppercase)
     }
@@ -710,7 +714,33 @@ impl<'a> Site<'a> {
         {
             return true;
         }
-        if matches!(self.verb, Verb::Lexical(_)) {
+        let lexical = matches!(self.verb, Verb::Lexical(_));
+        let plural = lexical && self.flags & THIRD_VERB == 0 || matches!(target, "were" | "are" | "have" | "do");
+        // "The waves of wind that tear across"; "tales of his cruelty, that were circulated".
+        if plural
+            && matches!(previous, "who" | "which" | "that")
+            && before.iter().rev().skip(1).take(14).any(|w| plural_noun(lower(w)))
+        {
+            return true;
+        }
+        let after = |distance: usize| words.get(self.at + distance).map_or("", lower);
+        // "To point out other people's errors was a duty"
+        if matches!(target, "is" | "was" | "has")
+            && lower(&words[0]) == "to"
+            && words
+                .get(1)
+                .is_some_and(|w| tags(lower(w)) & (FINITE | THIRD_VERB) == FINITE && determiner(lower(w)) == 0)
+        {
+            return true;
+        }
+        // "There was Hands, already halfway towards me"
+        if previous == "there"
+            && words.get(self.at + 1).is_some_and(|name| super::title_case(doc.text(name.span)))
+            && words.get(self.at + 2).is_none_or(|next| gap(doc, &words[self.at + 1], next) != Some(""))
+        {
+            return true;
+        }
+        if lexical {
             // "That delicate poise and transition which determine"
             let pair = self.flags & THIRD_VERB == 0
                 && matches!(previous, "who" | "which" | "that")
@@ -735,20 +765,50 @@ impl<'a> Site<'a> {
             "there" => {
                 let rest = &words[self.at + 1..];
                 let list = &rest[..rest.len().min(12)];
-                joined(list)
+                // "There were a dozen different dishes"
+                let counted = matches!(after(1), "a" | "an" | "half")
+                    && (matches!(
+                        after(2),
+                        "a" | "dozen"
+                            | "couple"
+                            | "few"
+                            | "number"
+                            | "lot"
+                            | "handful"
+                            | "score"
+                            | "hundred"
+                            | "thousand"
+                            | "million"
+                            | "pair"
+                            | "bunch"
+                    ) || matches!(after(2), "good" | "great") && matches!(after(3), "many" | "deal" | "number"));
+                counted
+                    || joined(list)
                     || list.windows(2).take(5).any(|pair| gap(doc, &pair[0], &pair[1]).is_some_and(|g| g.contains(',')))
             }
             _ => {
                 let unreal = target == "were"
-                    && before
-                        .iter()
-                        .any(|w| matches!(lower(w), "unless" | "lest" | "though" | "if" | "would" | "whether"));
+                    && before.iter().any(|w| {
+                        matches!(lower(w), "unless" | "lest" | "though" | "if" | "would" | "whether" | "case")
+                    });
                 let people = back(2) == "the" && tags(previous) & (ADJECTIVE | PARTICIPLE) != 0
                     || back(2) == "the" && matches!(previous, "living" | "dead" | "poor" | "rich" | "wounded");
                 let pair = noun(previous)
                     && (back(2) == "and" && noun(back(3))
                         || determiner(back(2)) != 0 && back(3) == "and" && noun(back(4)));
-                unreal || people || pair
+                // "Standing on this were the shapes of the harpooneers"
+                let first = lower(&words[0]);
+                let fronted = matches!(target, "were" | "are")
+                    && (preposition(first)
+                        || tags(first) & PARTICIPLE != 0
+                        || tags(first) == 0 && first.ends_with("ing"))
+                    && self.at > 1
+                    && words[self.at + 1..]
+                        .iter()
+                        .take(4)
+                        .take_while(|w| !preposition(lower(w)))
+                        .any(|w| plural_noun(lower(w)));
+                unreal || people || pair || fronted
             }
         }
     }
@@ -1328,6 +1388,18 @@ fn gap<'a>(doc: &'a Document, left: &Word, right: &Word) -> Option<&'a str> {
     (span.len() <= MAX_GAP).then(|| span.slice(&doc.prose).trim())
 }
 
+/// Whether a word can be a plural noun, including one listed as a verb ("waves") or not at all.
+fn plural_noun(word: &str) -> bool {
+    match super::entry(word) {
+        Some((_, flags, singular)) => {
+            flags & (SINGULAR | PLURAL) == PLURAL || flags & THIRD_VERB != 0 && tags(singular) & SINGULAR != 0
+        }
+        None => {
+            word.len() > 3 && word.ends_with('s') && !["ss", "us", "is", "'s"].iter().any(|end| word.ends_with(end))
+        }
+    }
+}
+
 fn contracted_modal(word: &str) -> bool {
     word.split_once('\'').is_some_and(|(base, tail)| pronoun(base).is_some() && matches!(tail, "ll" | "d"))
 }
@@ -1373,6 +1445,45 @@ fn object_complement(prefix: &[Word]) -> bool {
                 | "watched"
                 | "watching"
         )
+}
+
+/// Whether the clause so far ends with what someone saw, heard, or felt: "he felt her voice touch".
+fn perceived(prefix: &[Word]) -> bool {
+    for (distance, word) in prefix.iter().rev().take(6).enumerate() {
+        let word = lower(word);
+        if distance > 0
+            && matches!(
+                word,
+                "see"
+                    | "sees"
+                    | "saw"
+                    | "seen"
+                    | "seeing"
+                    | "hear"
+                    | "hears"
+                    | "heard"
+                    | "hearing"
+                    | "feel"
+                    | "feels"
+                    | "felt"
+                    | "feeling"
+                    | "watch"
+                    | "watches"
+                    | "watched"
+                    | "watching"
+                    | "notice"
+                    | "noticed"
+            )
+        {
+            // "Everyone who has seen the film love it"
+            return !prefix[..prefix.len() - distance - 1].iter().any(|w| relativizer(lower(w)));
+        }
+        let described = determiner(word) != 0 || tags(word) & (SINGULAR | PLURAL | ADJECTIVE | PROPER) != 0;
+        if !described || relativizer(word) {
+            return false;
+        }
+    }
+    false
 }
 
 fn existential_reading(doc: &Document, s: &Sentence, start: usize, at: usize, verb: Verb) -> Option<super::Subject> {

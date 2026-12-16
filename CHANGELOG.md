@@ -10,6 +10,7 @@ All notable changes to this project are documented here. The format follows [Kee
 - Narrative Graph 0.6 reads names and speakers differently, so findings and speaker counts can change. Words such as "chapter", "oh", and "English" no longer count as names, so `echoes` and `overused` can report them.
 - `echoes` no longer reports a word that repeats from one heading or contents line to the next, such as "chapter" in a plain-text contents list.
 - `echoes` and `overused` treat a name with a possessive ending as the name, so they no longer report "Elizabeth's".
+- `agreement` makes fewer false reports: it leaves alone a verb after "who", "which", or "that" when a plural noun stands earlier ("the waves of wind that tear"), counts such as "there were a dozen", and what someone sees, hears, or feels happen ("feel her voice touch").
 
 ## [0.5.0]
 
