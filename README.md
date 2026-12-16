@@ -9,7 +9,7 @@ Mechanical prose analysis that runs locally.
 [![OpenSSF Scorecard](https://img.shields.io/ossf-scorecard/github.com/writerslogic/bluepencil)](https://securityscorecards.dev/viewer/?uri=github.com/writerslogic/bluepencil)
 [![crates.io](https://img.shields.io/crates/v/bluepencil.svg)](https://crates.io/crates/bluepencil)
 [![npm](https://img.shields.io/npm/v/bluepencil-node.svg)](https://www.npmjs.com/package/bluepencil-node)
-[![License](https://img.shields.io/badge/license-Apache--2.0-blue)](#license)
+[![License](https://img.shields.io/badge/license-AGPL--3.0-blue)](#license)
 
 [CLI](#cli) • [Library](#library) • [Playground](https://writerslogic.github.io/bluepencil/) • [Guide](https://writerslogic.github.io/bluepencil/docs/introduction.html) • [Contributing](#contributing)
 
@@ -53,7 +53,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md). Report vulnerabilities as described in [
 
 ## License
 
-Apache-2.0. Bundled lexicon and browser asset notices remain alongside their data.
+AGPL-3.0-only, or a commercial license for software not released under the AGPL: see [COMMERCIAL-LICENSE.md](COMMERCIAL-LICENSE.md) or write to licensing@writerslogic.com. Versions up to 0.5.0 were released under Apache-2.0. Bundled lexicon and browser asset notices remain alongside their data.
 
 ## Security
 

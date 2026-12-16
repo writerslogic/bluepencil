@@ -11,7 +11,7 @@ CommonJS `require('bluepencil-node')` and TypeScript use the same API. `index.d.
 
 Build using `npm ci && npm run build`; tests must load an addon successfully. Releases test the packed artifact on all supported targets before publishing it.
 
-Apache-2.0.
+AGPL-3.0-only, or a commercial license from WritersLogic, Inc. ([details](https://github.com/writerslogic/bluepencil/blob/main/COMMERCIAL-LICENSE.md), licensing@writerslogic.com).
 
 Bundled agreement and word-frequency data are available under CC BY-SA 4.0, and syllable counts come from the CMU Pronouncing Dictionary. `THIRD-PARTY.txt` holds the notices.
 

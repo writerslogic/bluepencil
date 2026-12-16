@@ -13,6 +13,10 @@ The Node and WASM adapters are private build artifacts, not crates.io publicatio
 
 Keep changes focused on mechanical prose analysis. Add regression cases for behavior changes, including Unicode offsets. Preserve lexicon provenance and browser asset licenses. Do not commit private manuscripts, caches, generated binaries, or internal reports.
 
+## Licensing of contributions
+
+This project is released under the AGPL-3.0 and also under commercial licenses; see [COMMERCIAL-LICENSE.md](COMMERCIAL-LICENSE.md). By submitting a contribution you license it to WritersLogic, Inc. under the Apache License 2.0, so it can be released under both, and you confirm you have the right to do so.
+
 ## Release
 
 The workspace version is authoritative. The npm and VS Code versions must match it; `tests/cli/version_sync.rs` enforces this.
