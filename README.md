@@ -54,3 +54,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md). Report vulnerabilities as described in [
 ## License
 
 Apache-2.0. Bundled lexicon and browser asset notices remain alongside their data.
+
+## Security
+
+[Report vulnerabilities through the security policy.](SECURITY.md)
