@@ -54,6 +54,7 @@ The scores come from 3,990 findings labeled useful, right but not useful, or wro
 - **Expect about four in ten of the findings shown to be useful in a draft like these**, and fewer in an edited novel. The stories are by amateurs, mostly unrevised, and about 500 words long. No manuscript of a novel was measured.
 - **About four in five useful findings are hidden**, because they sit among many more that are not. Echoes, adverbs, hedges, passives, monotony, and repeated phrases are hidden whole or almost whole: use `--all`, or their own commands, when you revise for one of them. No group of adverbs or echoes tried so far was useful often enough to show.
 - Some words are shown only in the uses that were often useful. "Very tired" is shown, and "not very tired" is not; "she saw the door open" is shown, and "she felt" and "she knew" are not. Filter words are still the weakest common kind: 28% were useful in the 412 stories.
+- Long sentences are shown from 46 words. Between 46 and 55 words, 18 of the 35 labeled in the stories were useful, but only 4 of the 44 in the novels, most of which are from the nineteenth century. In prose of that kind, expect more findings you would leave alone.
 - **Agreement did badly in the 412 stories**: where the subject was a noun, 23 of 31 reports were false alarms, such as "the door handle" read as a verb. The rule has since stopped making ten of the false reports labeled in the stories and novels, and reports where the verb ends its phrase, as a noun would, are hidden. In all 841 stories, 26 of the 37 labeled reports that are still shown are right, but those stories are where the mistakes were found, so that figure is likely too high.
 - **Claude, an AI model, gave all the labels**, and also wrote the rules and chose the scores, so the 412 stories are new text but not an independent judge. No editor has checked any of them. Only findings the rules report were labeled, so nothing here says what they miss. The [README](https://github.com/writerslogic/bluepencil/blob/main/benchmarks/quality/precision/README.md) has the instructions it followed.
 - Findings in dialogue are marked down, partly because the labeling instructions say that what a character says is theirs to say badly.
@@ -71,8 +72,8 @@ uv run --no-project benchmarks/quality/edited_phrases.py target/release/bluepenc
 | --- | ---: | ---: | ---: | ---: | ---: |
 | Shown, before | 4.2 | 18% | 36% | 46% | 12% |
 | Phrases added | 4.8 | 24% | 40% | 36% | 13% |
-| Shown, now | 9.0 | 21% | 38% | 41% | 12% |
-| Hidden, now | 46.6 | 14% | 33% | 52% | 11% |
+| Shown, now | 9.1 | 21% | 38% | 41% | 13% |
+| Hidden, now | 45.4 | 14% | 34% | 52% | 11% |
 
 Most short edits in the corpus fell on words that no rule marks. The last sections of `ai-slop.txt` and `cliche-fiction.txt` hold phrases those editors often changed and published novels seldom use, such as "a mix of", "a pang of", and "seemed to hold". They were chosen from the corpus's other 994 passages and then tested here once. Three longer forms, such as "a stark contrast", were added after that test so that the whole phrase is marked; the table includes them.
 

@@ -136,13 +136,11 @@ fn measured(doc: &Document, finding: &FindingRef<'_>) -> u8 {
         // What a character says is theirs to say badly.
         "long-sentence" | "nominal" if quoted() => 8,
         "redundancy" | "echo" | "passive" | "repeated-phrase" | "adverb" if quoted() => 2,
-        "long-sentence" => {
-            if count() >= 56 {
-                47
-            } else {
-                12
-            }
-        }
+        "long-sentence" => match count() {
+            56.. => 47,
+            46..=55 => 28,
+            _ => 8,
+        },
         // "Made use of", not "made a strong attempt" or "took a look".
         "nominal" => {
             if text().split_whitespace().count() <= 3 && !text().to_lowercase().contains("look") {
@@ -356,7 +354,7 @@ mod tests {
     fn length_and_speech_change_the_confidence() {
         let long = |words: usize| format!("{}end.", "one ".repeat(words - 1));
         let sentence = |text: &str| shown(text, CONFIDENCE).iter().any(|(rule, _)| *rule == "long-sentence");
-        assert!(!sentence(&long(55)) && sentence(&long(56)));
+        assert!(!sentence(&long(45)) && sentence(&long(46)));
         assert!(!sentence(&format!("“{}”", long(56))));
     }
 }
