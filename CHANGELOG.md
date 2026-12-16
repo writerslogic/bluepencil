@@ -4,13 +4,40 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.6.0]
+
+### Added
+
+- `bluepencil review` lists the findings the editors show, in reading order. Each kind has a confidence: how many in a hundred were worth marking in novels and amateur stories. Kinds below `[review] confidence` (default 20) are left out and counted on the last line; `--all` lists them too.
+- `review` and the editors report a `habit` once, at its first use: a word that the adverb, filter, or hedge rules flag far more often in your document than in published novels. The document needs at least 1,000 words.
+- A kind of finding you keep dismissing in a project is listed less, and after enough dismissals not at all.
+- VS Code's bundled engine uses the nearest `bluepencil.toml` and the word lists it names, and offers the language server's quick fixes.
+- The quick fix **Dismiss … in this sentence**, in VS Code and the language server, records a finding you have decided to keep in `bluepencil.toml`.
+- `cliches` reports more stock phrases, such as "pang of" and "seemed to hold". Professional editors often changed them, and published novels seldom use them.
+- Library: `review` chooses and ranks findings, `fixes` builds quick fixes, `dismiss` applies dismissals, and `config`, behind the new `config` feature, reads `bluepencil.toml`.
+- Library: `stylometry::TYPICAL` holds typical ranges of 28 style measures in published novels, `measure_paragraphs` measures part of a document, and `passages` splits one into runs of a given length.
+- Library: `PhraseSet::from_literal` and `extend_literal` take phrases exactly as written, `Diagnostic::rules` lists the rules a check can report, and `TagLexicon::speech_register` looks up a speech verb in any form.
+
 ### Changed
 
+- Editors show only the findings most likely to be worth your time. Echoes, adverbs, hedges, passives, and most filter words are hidden; set `confidence = 0` under `[review]` to list everything.
+- The CLI, the language server, VS Code, and the browser engine share one set of defaults. Repeated phrases need four to six words and three uses, and shifts of tense or person need at least 12 sentences that show one, 80% of them in the main tense or person.
+- `adverbs` reports adverbs of manner and degree, and leaves out those that say when, how often, or how sure, such as "recently", "usually", and "certainly".
+- `bluepencil.cli.commands` in VS Code defaults to `review`.
 - Require Narrative Graph 0.6 (`narrative-graph = "0.6"`). `Document::graph` and `Document::with_graph` take its `DocumentAnalysis`, whose public types gain fields; callers that build one by struct literal must supply them.
+- Library: `AnalysisConfig` gains `echo_ignore`, and `lexicon::user::parse_list`, which takes the text of a word list, replaces `read_list`, which took its path.
 - Narrative Graph 0.6 reads names and speakers differently, so findings and speaker counts can change. Words such as "chapter", "oh", and "English" no longer count as names, so `echoes` and `overused` can report them.
+- After an edit, names and dialogue are read again only in the chapters that changed: a novel as long as *Moby-Dick* is ready in hundredths of a second instead of most of a second. On several cores, `report` on it takes about half the time.
+
+### Fixed
+
+- `agreement` makes fewer false reports. It no longer takes nouns, adjectives, or another clause's words for its subject or verb, and it leaves alone a verb after "who", "which", or "that" when a plural noun stands earlier ("the waves of wind that tear"), counts such as "there were a dozen", and what someone sees, hears, or feels happen ("feel her voice touch").
+- Filter words, hedges, and fillers used in another sense are left alone, such as "he looked tired", "he had just left", and "would rather not".
+- Fewer quick fixes damage the sentence they change.
+- A sentence can end in "no.", "sun.", or "said I."
 - `echoes` no longer reports a word that repeats from one heading or contents line to the next, such as "chapter" in a plain-text contents list.
 - `echoes` and `overused` treat a name with a possessive ending as the name, so they no longer report "Elizabeth's".
-- `agreement` makes fewer false reports: it leaves alone a verb after "who", "which", or "that" when a plural noun stands earlier ("the waves of wind that tear"), counts such as "there were a dozen", and what someone sees, hears, or feels happen ("feel her voice touch").
+- VS Code checks a file when it opens, rather than at the first scroll, edit, or save.
 
 ## [0.5.0]
 
@@ -142,7 +169,8 @@ All notable changes to this project are documented here. The format follows [Kee
 - Commands: `nominal`, `tags`, `speakers`, `cast`, `tense`, `pov`, `arc`, `progress`, `config`, `schema`.
 - Model-backed commands `facts` (continuity ledger), `voice` (character voice consistency), and `scenes` (scene audit), and an `--explain` flag on the word-list commands and `echoes`. Each sends the text to the Claude API, is off unless asked for, and pins every cited quote back to a real `file:line:column`. Configured under `[model]`.
 
-[Unreleased]: https://github.com/writerslogic/bluepencil/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/writerslogic/bluepencil/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/writerslogic/bluepencil/releases/tag/v0.6.0
 [0.5.0]: https://github.com/writerslogic/bluepencil/releases/tag/v0.5.0
 [0.4.0]: https://github.com/writerslogic/bluepencil/releases/tag/v0.4.0
 [0.3.1]: https://github.com/writerslogic/bluepencil/releases/tag/v0.3.1
