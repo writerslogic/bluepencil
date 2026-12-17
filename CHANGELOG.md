@@ -20,6 +20,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Changed
 
+- Licensed under the GNU Affero General Public License 3.0 only (`AGPL-3.0-only`), or under a commercial license from WritersLogic, Inc. for software not released under the AGPL (see `COMMERCIAL-LICENSE.md`). Versions 0.5.0 and earlier stay under Apache-2.0. Contributions are accepted under Apache-2.0 to WritersLogic, Inc. so both licenses can be offered.
 - Editors show only the findings most likely to be worth your time. Echoes, adverbs, hedges, passives, most filter words, and long sentences under 46 words are hidden; set `confidence = 0` under `[review]` to list everything.
 - The CLI, the language server, VS Code, and the browser engine share one set of defaults. Repeated phrases need four to six words and three uses, and shifts of tense or person need at least 12 sentences that show one, 80% of them in the main tense or person.
 - `adverbs` reports adverbs of manner and degree, and leaves out those that say when, how often, or how sure, such as "recently", "usually", and "certainly".

@@ -33,4 +33,4 @@ Install [bluepencil from the VS Code Marketplace](https://marketplace.visualstud
 
 Install Rust, the `wasm32-unknown-unknown` target, wasm-pack, and Node.js. Then run `npm ci` and `npx @vscode/vsce package` from this directory. The prepublish step builds the WebAssembly engine and compiles the extension. The resulting VSIX includes the engine for macOS, Linux, and Windows.
 
-Licensed under Apache-2.0.
+Licensed under AGPL-3.0-only, or a commercial license from WritersLogic, Inc. ([details](https://github.com/writerslogic/bluepencil/blob/main/COMMERCIAL-LICENSE.md), licensing@writerslogic.com).

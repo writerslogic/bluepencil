@@ -10,6 +10,12 @@ version = 2
 allow = ["MIT", "Apache-2.0", "Unicode-3.0", "BSD-3-Clause", "ISC", "Zlib", "CDLA-Permissive-2.0"]
 confidence-threshold = 0.9
 
+# This project's own crate is AGPL-3.0-only (or commercially licensed); dependencies
+# stay permissive so both licenses remain possible.
+[[licenses.exceptions]]
+crate = "bluepencil"
+allow = ["AGPL-3.0-only"]
+
 [bans]
 multiple-versions = "warn"
 wildcards = "deny"

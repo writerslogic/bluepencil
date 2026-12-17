@@ -5,11 +5,10 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
-homepage.workspace = true
 authors.workspace = true
 description = "Mechanical prose analysis for WritersLogic applications and writers"
 readme = "README.md"
-include = ["/src/**", "/data/**", "/build.rs", "/Cargo.toml", "/README.md", "/LICENSE*"]
+include = ["/src/**", "/data/**", "/build.rs", "/Cargo.toml", "/README.md", "/LICENSE*", "/COMMERCIAL-LICENSE.md"]
 autotests = false
 default-run = "bluepencil"
 
@@ -45,9 +44,8 @@ exclude = ["fuzz"]
 version = "0.6.0"
 edition = "2024"
 rust-version = "1.89"
-license = "Apache-2.0"
+license = "AGPL-3.0-only"
 repository = "https://github.com/writerslogic/bluepencil"
-homepage = "https://github.com/writerslogic/bluepencil"
 authors = ["David Condrey"]
 
 [workspace.dependencies]

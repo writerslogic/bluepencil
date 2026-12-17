@@ -4,7 +4,7 @@ bluepencil's deterministic analyses and browser playground run locally. Model-ba
 
 ## Report a vulnerability
 
-If you find a vulnerability, [report it privately through GitHub Security Advisories](https://github.com/writerslogic/bluepencil/security/advisories/new) rather than opening a public issue. Include the affected version, steps to reproduce, and the potential impact. Please avoid including unpublished manuscripts or credentials unless they are essential to reproduce the issue.
+If you find a vulnerability, [report it privately through GitHub Security Advisories](https://github.com/writerslogic/bluepencil/security/advisories/new) or email [security@writerslogic.com](mailto:security@writerslogic.com). Do not open a public issue. Include the affected version, steps to reproduce, and the potential impact. Please avoid including unpublished manuscripts or credentials unless they are essential to reproduce the issue.
 
 ## Response and disclosure
 
