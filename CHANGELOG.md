@@ -4,6 +4,8 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.6.1]
+
 ### Changed
 
 - Require Narrative Graph 0.7.3. Chapters, and texts over its size limit, are read with its names-and-dialogue reader, which skips events and relations. Output is unchanged; on one core `report` on *Moby-Dick* takes 382 ms instead of 486, and the editors finish an edit in about 13 ms instead of 16 (p95).
@@ -179,7 +181,8 @@ All notable changes to this project are documented here. The format follows [Kee
 - Commands: `nominal`, `tags`, `speakers`, `cast`, `tense`, `pov`, `arc`, `progress`, `config`, `schema`.
 - Model-backed commands `facts` (continuity ledger), `voice` (character voice consistency), and `scenes` (scene audit), and an `--explain` flag on the word-list commands and `echoes`. Each sends the text to the Claude API, is off unless asked for, and pins every cited quote back to a real `file:line:column`. Configured under `[model]`.
 
-[Unreleased]: https://github.com/writerslogic/bluepencil/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/writerslogic/bluepencil/compare/v0.6.1...HEAD
+[0.6.1]: https://github.com/writerslogic/bluepencil/releases/tag/v0.6.1
 [0.6.0]: https://github.com/writerslogic/bluepencil/releases/tag/v0.6.0
 [0.5.0]: https://github.com/writerslogic/bluepencil/releases/tag/v0.5.0
 [0.4.0]: https://github.com/writerslogic/bluepencil/releases/tag/v0.4.0
