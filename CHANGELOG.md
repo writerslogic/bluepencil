@@ -25,9 +25,11 @@ All notable changes to this project are documented here. The format follows [Kee
 - The CLI, the language server, VS Code, and the browser engine share one set of defaults. Repeated phrases need four to six words and three uses, and shifts of tense or person need at least 12 sentences that show one, 80% of them in the main tense or person.
 - `adverbs` reports adverbs of manner and degree, and leaves out those that say when, how often, or how sure, such as "recently", "usually", and "certainly".
 - `bluepencil.cli.commands` in VS Code defaults to `review`.
-- Require Narrative Graph 0.6 (`narrative-graph = "0.6"`). `Document::graph` and `Document::with_graph` take its `DocumentAnalysis`, whose public types gain fields; callers that build one by struct literal must supply them.
+- Require Narrative Graph 0.7.1 (`narrative-graph = "0.7.1"`). `Document::graph` and `Document::with_graph` take its `DocumentAnalysis`, whose public types gain fields, such as `confidence` on `DialogueLine` and `CharacterMention`, and no longer implement `Eq`; callers that build one by struct literal must supply the new fields.
+- `speakers` counts a line whose speaker is a guess apart from the rest, under `guessed lines` and `guessed words` (`guessed_lines` and `guessed_words` in `--json`), so `lines` and `words` count only the rest. A guess is a speaker Narrative Graph rates less than 85% likely; by Narrative Graph's measurement, speakers at or above that bar are right about nine times in ten.
+- Library: `dialogue_tags::Attribution` gains `speaker_confidence`, Narrative Graph's chance that `speaker` is right.
 - Library: `AnalysisConfig` gains `echo_ignore`, and `lexicon::user::parse_list`, which takes the text of a word list, replaces `read_list`, which took its path.
-- Narrative Graph 0.6 reads names and speakers differently, so findings and speaker counts can change. Words such as "chapter", "oh", and "English" no longer count as names, so `echoes` and `overused` can report them.
+- Narrative Graph 0.7 reads names and speakers differently, so findings and speaker counts can change. Words such as "chapter", "oh", and "English" no longer count as names, so `echoes` and `overused` can report them.
 - After an edit, names and dialogue are read again only in the chapters that changed: a novel as long as *Moby-Dick* is ready in hundredths of a second instead of most of a second. On several cores, `report` on it takes about half the time.
 
 ### Fixed

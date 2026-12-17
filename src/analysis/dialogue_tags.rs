@@ -29,6 +29,8 @@ pub struct Attribution {
     /// Whether the tag is qualified by an adverb ("she said softly").
     pub adverb: bool,
     pub speaker: Option<String>,
+    /// The chance, from 0 to 1, that `speaker` is right, where Narrative Graph measured it.
+    pub speaker_confidence: Option<f32>,
 }
 
 /// Measures nearby tag verbs and adverbs. Speaker identity comes exclusively from
@@ -36,15 +38,17 @@ pub struct Attribution {
 pub fn attributions(doc: &Document, lex: &Lexicons) -> Vec<Attribution> {
     let mut out = Vec::new();
     #[cfg(feature = "graph")]
-    let spoken: Vec<(Span, &Option<String>)> = {
+    let spoken: Vec<(Span, &Option<String>, Option<f32>)> = {
         let mut spoken: Vec<_> = doc
             .graph
             .iter()
             .flat_map(|graph| &graph.dialogue.lines)
-            .flat_map(|line| line.spoken_spans.iter().map(move |&[a, b]| (Span::new(a, b), &line.speaker)))
-            .chain(doc.part_speakers.iter().map(|(span, speaker)| (*span, speaker)))
+            .flat_map(|line| {
+                line.spoken_spans.iter().map(move |&[a, b]| (Span::new(a, b), &line.speaker, line.confidence))
+            })
+            .chain(doc.part_speakers.iter().map(|(span, speaker, confidence)| (*span, speaker, *confidence)))
             .collect();
-        spoken.sort_by_key(|(span, _)| *span);
+        spoken.sort_by_key(|(span, ..)| *span);
         spoken
     };
     for &dialogue in &doc.dialogue {
@@ -52,20 +56,21 @@ pub fn attributions(doc: &Document, lex: &Lexicons) -> Vec<Attribution> {
         let Some(mut attribution) = nearby(doc, dialogue, lex) else { continue };
         #[cfg(feature = "graph")]
         {
-            let at = spoken.partition_point(|(span, _)| span.start <= dialogue.start);
+            let at = spoken.partition_point(|(span, ..)| span.start <= dialogue.start);
             let found = spoken[..at]
                 .iter()
                 .rev()
-                .take_while(|(span, _)| span.start == dialogue.start)
-                .find(|(span, _)| *span == dialogue)
+                .take_while(|(span, ..)| span.start == dialogue.start)
+                .find(|(span, ..)| *span == dialogue)
                 .or_else(|| {
                     (doc.format == crate::Format::Fountain)
                         .then(|| spoken[..at].last())
                         .flatten()
-                        .filter(|(span, _)| span.contains(dialogue))
+                        .filter(|(span, ..)| span.contains(dialogue))
                 });
-            if let Some((_, speaker)) = found {
+            if let Some((_, speaker, confidence)) = found {
                 attribution.speaker = (*speaker).clone();
+                attribution.speaker_confidence = *confidence;
             }
         }
         out.push(attribution);
@@ -86,6 +91,7 @@ pub(crate) fn nearby(doc: &Document, dialogue: Span, lex: &Lexicons) -> Option<A
         kind: tag.as_ref().map(|tag| tag.kind),
         adverb: tag.is_some_and(|tag| tag.adverb),
         speaker: None,
+        speaker_confidence: None,
     })
 }
 

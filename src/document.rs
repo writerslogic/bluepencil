@@ -233,7 +233,7 @@ pub struct Document {
     pub graph_error: Option<String>,
     /// Speakers of `dialogue` when the text was read in parts and no single graph covers it.
     #[cfg(feature = "graph")]
-    pub(crate) part_speakers: Vec<(Span, Option<String>)>,
+    pub(crate) part_speakers: Vec<(Span, Option<String>, Option<f32>)>,
     #[cfg(feature = "graph")]
     read_in_parts: bool,
 }
@@ -740,8 +740,13 @@ impl Document {
 
     #[cfg(feature = "graph")]
     fn part_speakers_bytes(&self) -> usize {
-        self.part_speakers.capacity() * std::mem::size_of::<(Span, Option<String>)>()
-            + self.part_speakers.iter().filter_map(|(_, speaker)| speaker.as_ref()).map(String::capacity).sum::<usize>()
+        self.part_speakers.capacity() * std::mem::size_of::<(Span, Option<String>, Option<f32>)>()
+            + self
+                .part_speakers
+                .iter()
+                .filter_map(|(_, speaker, _)| speaker.as_ref())
+                .map(String::capacity)
+                .sum::<usize>()
     }
 
     #[cfg(not(feature = "graph"))]
@@ -883,17 +888,17 @@ impl Document {
             };
             self.mentioned_names(name_mentions(&graph, part.start), &mut names);
             speakers.extend(graph.dialogue.lines.into_iter().flat_map(|line| {
-                let speaker = line.speaker;
+                let (speaker, confidence) = (line.speaker, line.confidence);
                 line.spoken_spans
                     .into_iter()
-                    .map(move |[a, b]| (Span::new(a + part.start, b + part.start), speaker.clone()))
+                    .map(move |[a, b]| (Span::new(a + part.start, b + part.start), speaker.clone(), confidence))
             }));
         }
         self.retain_capitalized(&mut names);
         self.names = names;
-        speakers.sort_unstable();
+        speakers.sort_unstable_by(|a, b| (a.0, &a.1).cmp(&(b.0, &b.1)));
         if self.format != Format::Fountain {
-            self.dialogue = speakers.iter().map(|(span, _)| *span).collect();
+            self.dialogue = speakers.iter().map(|(span, ..)| *span).collect();
         }
         self.part_speakers = speakers;
         self.read_in_parts = true;

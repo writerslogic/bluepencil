@@ -103,6 +103,21 @@ fn oversized_text_is_read_in_parts_for_dialogue_and_names() {
     let attributions = analysis::dialogue_tags::attributions(&doc, &Lexicons::shared());
     assert_eq!(attributions.len(), chapters);
     assert!(attributions.iter().all(|a| a.speaker.is_some() && a.speaker == attributions[0].speaker));
+    assert!(attributions.iter().all(|a| a.speaker_confidence.is_some()), "a part's speaker chances were dropped");
+}
+
+#[test]
+fn attributions_carry_each_speaker_chance() {
+    let source = "“Come in,” said Celia.\n\n“Thank you,” said Dorothea.\n\n“Sit down,” said Celia.";
+    let mut graph = narrative_graph::analyze_document(source, &Default::default()).unwrap();
+    let chances = [Some(0.95), Some(0.4), None];
+    assert_eq!(graph.dialogue.lines.len(), chances.len());
+    for (line, chance) in graph.dialogue.lines.iter_mut().zip(chances) {
+        line.confidence = chance;
+    }
+    let doc = Document::with_graph("test", source, Format::Plain, Arc::new(graph));
+    let attributions = analysis::dialogue_tags::attributions(&doc, &Lexicons::shared());
+    assert_eq!(attributions.iter().map(|a| a.speaker_confidence).collect::<Vec<_>>(), chances);
 }
 
 #[test]
