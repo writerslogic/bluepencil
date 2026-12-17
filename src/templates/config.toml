@@ -3,6 +3,10 @@
 [project]
 # Files analyzed when no paths are given on the command line.
 files = ["chapters/*.md"]
+# The prose's language as a BCP 47 tag, such as "es" or "pt-BR". In another language than English only rhythm and
+# starters are assessed, plus echoes and repeated phrases in es, fr, de, pt, it, nl, sv, ru and id, which have a
+# bundled stop word list. `check` and `report` list what goes unmeasured; commands built on English stop.
+language = "en"
 
 [echoes]
 # A word repeated within this many words counts as an echo.

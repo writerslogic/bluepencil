@@ -43,7 +43,7 @@ mod wdiff;
 
 use anyhow::Result;
 use bluepencil::analysis::tally;
-use bluepencil::{Document, Finding, Lexicons};
+use bluepencil::{Diagnostic, Document, Finding, Lexicons};
 
 use crate::cli::{Cli, Command, ListArgs};
 use crate::context::Context;
@@ -59,6 +59,14 @@ pub fn run(cli: Cli) -> Result<Status> {
         _ => {}
     }
     let ctx = Context::new(&cli.global)?;
+    if diagnostic(&cli.command).is_some_and(|d| !ctx.assesses(d)) {
+        let reason = if Diagnostic::Rhythm.supports(&ctx.language) {
+            "its word lists and grammar are English"
+        } else {
+            "it counts words, which this language does not separate with spaces"
+        };
+        anyhow::bail!("this command cannot read prose in {} ([project] language): {reason}", ctx.language);
+    }
     if ctx.explain && !supports_explain(&cli.command) {
         anyhow::bail!(
             "--explain is not supported for this command yet (it works with the word-list commands and `echoes`)"
@@ -106,6 +114,34 @@ pub fn run(cli: Cli) -> Result<Status> {
         Command::Init { .. } | Command::Completions { .. } | Command::Schema { .. } => unreachable!(),
     }?;
     Ok(Status::Ok)
+}
+
+/// The diagnostic a command reports, whose language support it shares. Readability formulas, the
+/// overused-word baseline, and the measures behind `profile`, `arc` and `stylometry` (valence, modifiers,
+/// function words, contractions, adverb and passive rates) are calibrated on English, like the passive
+/// voice rule.
+fn diagnostic(command: &Command) -> Option<Diagnostic> {
+    Some(match command {
+        Command::Tics(_) => Diagnostic::Tics,
+        Command::Filter(_) => Diagnostic::Filter,
+        Command::Hedges(_) => Diagnostic::Hedges,
+        Command::Adverbs(_) => Diagnostic::Adverbs,
+        Command::Cliches(_) => Diagnostic::Cliches,
+        Command::Passive(_) => Diagnostic::Passive,
+        Command::Nominal(_) => Diagnostic::Nominalizations,
+        Command::Echoes(_) => Diagnostic::Echoes,
+        Command::Repeats(_) => Diagnostic::Repetition,
+        Command::Starters(_) => Diagnostic::Starters,
+        Command::Rhythm(_) => Diagnostic::Rhythm,
+        Command::Tense(_) => Diagnostic::Tense,
+        Command::Pov(_) => Diagnostic::Pov,
+        Command::Tags(_) => Diagnostic::DialogueTags,
+        Command::Agreement(_) => Diagnostic::Agreement,
+        Command::Readability(_) => Diagnostic::Passive,
+        Command::Overused(a) if a.author_reference.is_empty() => Diagnostic::Passive,
+        Command::Profile(_) | Command::Arc(_) | Command::Stylometry(_) => Diagnostic::Passive,
+        _ => return None,
+    })
 }
 
 fn supports_explain(command: &Command) -> bool {

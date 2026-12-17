@@ -7,7 +7,7 @@ use bluepencil::dismiss::Dismissed;
 use bluepencil::engine::FindingRef;
 use bluepencil::stats::readability::Readability;
 use bluepencil::stats::{Summary, per_thousand};
-use bluepencil::{Document, Finding, Lexicons, review};
+use bluepencil::{Diagnostic, Document, Finding, Lexicons, review};
 use schemars::JsonSchema;
 use serde::Serialize;
 
@@ -57,12 +57,43 @@ pub struct Metrics {
     pub top_words: Vec<(String, usize)>,
     pub top_repeats: Vec<(String, usize)>,
     pub top_starters: Vec<(String, usize)>,
+    /// Metrics the project's language leaves unmeasured; their values are zero.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub unassessed: Vec<&'static str>,
 }
 
 impl Metrics {
     pub fn per_1k(&self, n: usize) -> f64 {
         per_thousand(n, self.counts.words)
     }
+}
+
+/// The metrics that cannot be measured in `language`, a BCP 47 tag, by their names in `Metrics`.
+pub fn unassessed(language: &str) -> Vec<&'static str> {
+    [
+        ("echoes", Diagnostic::Echoes),
+        ("adverbs", Diagnostic::Adverbs),
+        ("filter", Diagnostic::Filter),
+        ("hedges", Diagnostic::Hedges),
+        ("cliches", Diagnostic::Cliches),
+        ("tics", Diagnostic::Tics),
+        ("passive", Diagnostic::Passive),
+        ("nominal", Diagnostic::Nominalizations),
+        // Syllables and word frequencies are English, like the passive voice rule.
+        ("readability", Diagnostic::Passive),
+        ("overused", Diagnostic::Passive),
+        ("repeated_starter_runs", Diagnostic::Starters),
+        ("monotonous_runs", Diagnostic::Rhythm),
+        ("long_sentences", Diagnostic::Rhythm),
+        // Word counts, like sentence rhythm, need spaces between words.
+        ("sentence_lengths", Diagnostic::Rhythm),
+        ("diversity", Diagnostic::Rhythm),
+        ("dialogue", Diagnostic::Rhythm),
+    ]
+    .into_iter()
+    .filter(|(_, diagnostic)| !diagnostic.supports(language))
+    .map(|(name, _)| name)
+    .collect()
 }
 
 /// What the rules find in one document, outside its dismissed passages.
@@ -81,7 +112,11 @@ impl<'a> Reading<'a> {
         let cfg = &ctx.config;
         let dismissed = ctx.dismissals.within(doc);
         let echo = &cfg.echoes;
-        let echoes = echoes::echoes(doc, lex, echo.window, echo.min_length, &ctx.echo_ignore(), echo.include_names);
+        let echoes = if ctx.assesses(Diagnostic::Echoes) {
+            echoes::echoes(doc, lex, echo.window, echo.min_length, &ctx.echo_ignore(), echo.include_names)
+        } else {
+            Vec::new()
+        };
         let mut findings: Vec<_> = echoes
             .into_iter()
             .map(|echo| Finding {
@@ -92,23 +127,28 @@ impl<'a> Reading<'a> {
             .filter(|finding| !dismissed.covers(finding.rule, finding.span))
             .map(|finding| weigh(doc, &dismissed, finding))
             .collect();
-        let starters = starters::starters(doc, cfg.starters.run);
-        findings.extend(dismissed.kept(starters.findings).into_iter().map(|finding| weigh(doc, &dismissed, finding)));
-        let rhythm = rhythm::rhythm(doc, cfg.rhythm.run, cfg.rhythm.tolerance, cfg.rhythm.long);
-        findings.extend(dismissed.kept(rhythm.findings).into_iter().map(|finding| weigh(doc, &dismissed, finding)));
-        let local = dismissed.kept(style::find(doc, lex, &style::LOCAL_DIAGNOSTICS));
+        let mut openers = Vec::new();
+        if ctx.assesses(Diagnostic::Starters) {
+            let starters = starters::starters(doc, cfg.starters.run);
+            findings
+                .extend(dismissed.kept(starters.findings).into_iter().map(|finding| weigh(doc, &dismissed, finding)));
+            openers = starters.sentence;
+        }
+        if ctx.assesses(Diagnostic::Rhythm) {
+            let rhythm = rhythm::rhythm(doc, cfg.rhythm.run, cfg.rhythm.tolerance, cfg.rhythm.long);
+            findings.extend(dismissed.kept(rhythm.findings).into_iter().map(|finding| weigh(doc, &dismissed, finding)));
+        }
+        let assessed: Vec<_> = style::LOCAL_DIAGNOSTICS.into_iter().filter(|d| ctx.assesses(*d)).collect();
+        let local = dismissed.kept(style::find(doc, lex, &assessed));
         let style = style::counts(&local);
         findings.extend(local.into_iter().map(|finding| weigh(doc, &dismissed, finding)));
         let repeat = &cfg.repeats;
-        let repeats = repetition::repeats(doc, lex, repeat.min, repeat.max, repeat.count);
-        let repeats = dismissed.repeats(repeats, repeat.count);
-        Self {
-            doc,
-            findings,
-            style,
-            openers: starters.sentence,
-            repeats: repeats.into_iter().map(|r| (r.phrase, r.count)).collect(),
-        }
+        let repeats = if ctx.assesses(Diagnostic::Repetition) {
+            dismissed.repeats(repetition::repeats(doc, lex, repeat.min, repeat.max, repeat.count), repeat.count)
+        } else {
+            Vec::new()
+        };
+        Self { doc, findings, style, openers, repeats: repeats.into_iter().map(|r| (r.phrase, r.count)).collect() }
     }
 
     fn count(&self, rule: &str) -> usize {
@@ -137,6 +177,7 @@ pub fn measure(ctx: &Context, docs: &[Document], name: &str) -> Metrics {
 /// The metrics of `docs` taken together. `readings` are theirs, in the same order.
 fn summarize(ctx: &Context, docs: &[Document], readings: &[Reading], name: &str) -> Metrics {
     let lex: &Lexicons = &ctx.lexicons;
+    let unassessed = unassessed(&ctx.language);
     let count = |rule: &str| readings.iter().map(|reading| reading.count(rule)).sum::<usize>();
     let style = |slot: usize| readings.iter().map(|reading| reading.style[slot]).sum::<usize>();
     let words: Vec<&str> = docs.iter().flat_map(Document::words).map(|w| w.lower.as_str()).collect();
@@ -156,13 +197,14 @@ fn summarize(ctx: &Context, docs: &[Document], readings: &[Reading], name: &str)
         tics: style(4),
         passive: style(5),
         nominal: style(6),
-        overused: overuse::overused(docs, lex, 3.0, 3).len(),
+        overused: if unassessed.contains(&"overused") { 0 } else { overuse::overused(docs, lex, 3.0, 3).len() },
         repeated_starter_runs: count("repeated-starter"),
         monotonous_runs: count("monotony"),
         long_sentences: count("long-sentence"),
         top_words: frequency::top(docs, lex, false, 3, 15),
         top_repeats: most_frequent(readings.iter().flat_map(|reading| &reading.repeats), 10),
         top_starters: most_frequent(readings.iter().flat_map(|reading| &reading.openers), 8),
+        unassessed,
     }
 }
 
@@ -309,7 +351,10 @@ pub fn run(ctx: &Context, args: &ReportArgs) -> Result<()> {
     Ok(())
 }
 
+const NOT_ASSESSED: &str = "not assessed in this language";
+
 fn print_human(m: &Metrics, files: &[Metrics]) {
+    let assessed = |metric: &str| !m.unassessed.contains(&metric);
     let c = &m.counts;
     let r = &m.readability;
     let s = &m.sentence_lengths;
@@ -322,31 +367,54 @@ fn print_human(m: &Metrics, files: &[Metrics]) {
     );
     println!("  reading time {}, read aloud {}", minutes(c.reading_minutes), minutes(c.speaking_minutes));
     println!("\nSTYLE");
-    println!("  sentence length   mean {:.1}, median {:.1}, sd {:.1}, longest {}", s.mean, s.median, s.stdev, s.max);
-    println!(
-        "  readability       ease {:.1}, grade {:.1}, fog {:.1}",
-        r.flesch_reading_ease, r.flesch_kincaid_grade, r.gunning_fog
-    );
-    println!("  diversity         MATTR {:.3} ({} unique words)", m.diversity.mattr, thousands(m.diversity.unique));
-    println!("  dialogue          {:.0}% of words", m.dialogue.ratio * 100.0);
+    if assessed("sentence_lengths") {
+        println!(
+            "  sentence length   mean {:.1}, median {:.1}, sd {:.1}, longest {}",
+            s.mean, s.median, s.stdev, s.max
+        );
+    } else {
+        println!("  sentence length   {NOT_ASSESSED}");
+    }
+    if assessed("readability") {
+        println!(
+            "  readability       ease {:.1}, grade {:.1}, fog {:.1}",
+            r.flesch_reading_ease, r.flesch_kincaid_grade, r.gunning_fog
+        );
+    } else {
+        println!("  readability       {NOT_ASSESSED}");
+    }
+    if assessed("diversity") {
+        println!("  diversity         MATTR {:.3} ({} unique words)", m.diversity.mattr, thousands(m.diversity.unique));
+    } else {
+        println!("  diversity         {NOT_ASSESSED}");
+    }
+    if assessed("dialogue") {
+        println!("  dialogue          {:.0}% of words", m.dialogue.ratio * 100.0);
+    } else {
+        println!("  dialogue          {NOT_ASSESSED}");
+    }
 
     println!("\nFLAGS (per 1,000 words)");
     let mut t = Table::new(&[("", Align::Left), ("count", Align::Right), ("per 1k", Align::Right)]);
-    for (label, n) in [
-        ("echoes", m.echoes),
-        ("adverbs", m.adverbs),
-        ("filter words", m.filter),
-        ("hedges", m.hedges),
-        ("cliches", m.cliches),
-        ("tics", m.tics),
-        ("passive", m.passive),
-        ("nominal", m.nominal),
-        ("overused", m.overused),
-        ("repeated openers", m.repeated_starter_runs),
-        ("monotonous runs", m.monotonous_runs),
-        ("long sentences", m.long_sentences),
+    for (label, metric, n) in [
+        ("echoes", "echoes", m.echoes),
+        ("adverbs", "adverbs", m.adverbs),
+        ("filter words", "filter", m.filter),
+        ("hedges", "hedges", m.hedges),
+        ("cliches", "cliches", m.cliches),
+        ("tics", "tics", m.tics),
+        ("passive", "passive", m.passive),
+        ("nominal", "nominal", m.nominal),
+        ("overused", "overused", m.overused),
+        ("repeated openers", "repeated_starter_runs", m.repeated_starter_runs),
+        ("monotonous runs", "monotonous_runs", m.monotonous_runs),
+        ("long sentences", "long_sentences", m.long_sentences),
     ] {
-        t.row(vec![format!("  {label}"), n.to_string(), format!("{:.1}", m.per_1k(n))]);
+        if assessed(metric) {
+            t.row(vec![format!("  {label}"), n.to_string(), format!("{:.1}", m.per_1k(n))]);
+        } else {
+            t.row(vec![format!("  {label}"), "n/a".to_string(), "n/a".to_string()]);
+        }
     }
     t.print();
 
@@ -373,14 +441,15 @@ fn print_human(m: &Metrics, files: &[Metrics]) {
             ("adverbs/1k", Align::Right),
         ]);
         for f in files {
+            let cell = |metric: &str, value: String| if assessed(metric) { value } else { "n/a".to_string() };
             t.row(vec![
                 f.name.clone(),
                 thousands(f.counts.words),
-                format!("{:.1}", f.readability.flesch_kincaid_grade),
-                format!("{:.3}", f.diversity.mattr),
-                format!("{:.0}%", f.dialogue.ratio * 100.0),
-                format!("{:.1}", f.per_1k(f.echoes)),
-                format!("{:.1}", f.per_1k(f.adverbs)),
+                cell("readability", format!("{:.1}", f.readability.flesch_kincaid_grade)),
+                cell("diversity", format!("{:.3}", f.diversity.mattr)),
+                cell("dialogue", format!("{:.0}%", f.dialogue.ratio * 100.0)),
+                cell("echoes", format!("{:.1}", f.per_1k(f.echoes))),
+                cell("adverbs", format!("{:.1}", f.per_1k(f.adverbs))),
             ]);
         }
         t.print();

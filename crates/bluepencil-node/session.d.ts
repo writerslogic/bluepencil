@@ -45,6 +45,8 @@ export interface AnalysisConfig {
   cast?: Cast;
   max_source_bytes?: number;
   memory_budget_bytes?: number;
+  /** The prose's language as a BCP 47 tag, such as `"es"` or `"pt-BR"`; `"en"` by default. Rules the language lacks support for stay unassessed. */
+  language?: string;
 }
 export interface AgreementExplanation {
   revision: number;

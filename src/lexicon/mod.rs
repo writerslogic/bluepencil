@@ -1,6 +1,7 @@
 pub mod embedded;
 pub mod frequency;
 mod pattern;
+mod stopwords;
 pub mod user;
 
 use std::sync::OnceLock;
@@ -12,6 +13,7 @@ use foldhash::{HashMap, HashMapExt, HashSet, HashSetExt};
 pub use frequency::EnglishFrequency;
 use pattern::Pattern;
 pub use pattern::PatternError;
+pub(crate) use stopwords::has_list;
 
 #[derive(Debug, Clone, Default)]
 pub struct WordSet(HashSet<String>);
@@ -643,6 +645,10 @@ pub struct Lexicons {
     pub tags: TagLexicon,
     pub nominalizations: NominalizationSet,
     pub english_frequency: EnglishFrequency,
+    /// A word's opening stop word elided before an apostrophe is not part of it, as in French
+    /// `l'homme` and Italian `dell'anno`. Only a bundled language list sets this: in English `I'd` is
+    /// one word.
+    pub elided_stopwords: bool,
 }
 
 impl Lexicons {
@@ -674,6 +680,7 @@ impl Lexicons {
             tags: TagLexicon::builtin()?,
             nominalizations: NominalizationSet::from_tsv(NOMINALIZATIONS)?,
             english_frequency: EnglishFrequency::default(),
+            elided_stopwords: false,
         })
     }
 }

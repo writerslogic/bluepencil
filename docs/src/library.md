@@ -41,7 +41,7 @@ For continuous analysis, retain an `AnalysisEngine`.
 
 - `replace(base_revision, byte_span, replacement)` validates the edit, returns immediate invalidations and offset relocations, and supersedes pending work.
 - `advance` and native `advance_for` resume the queue, assessing visible paragraphs before contextual and global checks.
-- `snapshot` returns current findings and rule assessment states. An empty queue does not mean every selected rule was assessed: depth or missing evidence can leave rules unassessed.
+- `snapshot` returns current findings and rule assessment states. An empty queue does not mean every selected rule was assessed: depth, missing evidence or the prose's `language` can leave rules unassessed. In a language other than English only rhythm and starters are assessed, plus echoes and repeated phrases in the languages with a bundled stop word list (Spanish, French, German, Portuguese, Italian, Dutch, Swedish, Russian, Indonesian), where every word weighs the same as an echo because there is no frequency table for them, and in Chinese, Japanese, Thai, Lao, Khmer and Burmese, which put no spaces between words, none are.
 - Apply deltas in sequence. Use `(revision, sequence)` to reject stale responses and recover from a gap with a snapshot.
 - Replay removals, paragraph relocations, and additions in that order. A relocation applies to both the finding and its related span.
 

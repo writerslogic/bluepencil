@@ -110,6 +110,23 @@ impl Diagnostic {
             Depth::Contextual
         }
     }
+    /// Whether the diagnostic can assess prose in `language`, a BCP 47 tag. English word lists, morphology and
+    /// evidence serve only English. Rhythm and starters count words, which says nothing in a script written
+    /// without spaces between them. Echoes and repetition also run in a language with a bundled stop word
+    /// list (Spanish, French, German, Portuguese, Italian, Dutch, Swedish, Russian and Indonesian), which
+    /// keeps function words from counting as repeats.
+    pub fn supports(self, language: &str) -> bool {
+        let primary = language.split(['-', '_']).next().unwrap_or(language);
+        let is = |code: &str| primary.eq_ignore_ascii_case(code);
+        if is("en") {
+            true
+        } else if ["zh", "ja", "th", "lo", "km", "my"].into_iter().any(is) {
+            false
+        } else {
+            matches!(self, Self::Rhythm | Self::Starters)
+                || matches!(self, Self::Echoes | Self::Repetition) && crate::lexicon::has_list(primary)
+        }
+    }
     fn needs_evidence(self, config: &AnalysisConfig) -> bool {
         matches!(self, Self::Tense | Self::Pov | Self::DialogueTags) || self == Self::Echoes && !config.include_names
     }
@@ -164,6 +181,9 @@ pub struct AnalysisConfig {
     pub max_source_bytes: usize,
     /// Stops scheduling additional work when estimated retained buffers exceed this limit.
     pub memory_budget_bytes: usize,
+    /// The prose's language as a BCP 47 tag, such as `en`, `pt-BR` or `zh-Hant`. Diagnostics the language
+    /// lacks support for stay unassessed; see [`Diagnostic::supports`].
+    pub language: String,
 }
 impl Default for AnalysisConfig {
     fn default() -> Self {
@@ -192,6 +212,7 @@ impl Default for AnalysisConfig {
             cast: crate::Cast::default(),
             max_source_bytes: 128 * 1024 * 1024,
             memory_budget_bytes: 512 * 1024 * 1024,
+            language: "en".to_string(),
         }
     }
 }
@@ -211,12 +232,20 @@ impl AnalysisConfig {
         {
             return Err("invalid repetition or run bounds");
         }
+        let primary = self.language.split(['-', '_']).next().unwrap_or_default();
+        if !(2..=3).contains(&primary.len()) || !primary.bytes().all(|b| b.is_ascii_alphabetic()) {
+            return Err("language must be a BCP 47 tag, such as en, es or pt-BR");
+        }
         if self.cast.validate().is_err() {
             return Err("the cast gives a name to two characters, or names more than one narrator");
         }
         Ok(())
     }
+    /// The requested diagnostics the language allows.
     fn mask(&self) -> u16 {
+        self.diagnostics.iter().filter(|d| d.supports(&self.language)).fold(0, |m, d| m | d.bit())
+    }
+    fn requested(&self) -> u16 {
         self.diagnostics.iter().fold(0, |m, d| m | d.bit())
     }
     /// The diagnostics whose findings are counted for habits, when habits are looked for.
@@ -598,6 +627,8 @@ enum Job {
 pub struct AnalysisEngine {
     doc: Document,
     lex: Arc<Lexicons>,
+    /// `lex` adapted to the configured language, when that language has its own stop words.
+    view: Option<Arc<Lexicons>>,
     config: AnalysisConfig,
     revision: u64,
     sequence: u64,
@@ -655,7 +686,10 @@ impl AnalysisEngine {
             return Err("source exceeds the configured byte limit");
         }
         #[cfg(feature = "graph")]
-        doc.set_cast(Arc::new(config.cast.clone()));
+        {
+            doc.set_cast(Arc::new(config.cast.clone()));
+            doc.set_language(&config.language);
+        }
         let counters = WorkCounters {
             retokenized_words: doc.word_count(),
             rescanned_bytes: doc.source.len(),
@@ -664,6 +698,7 @@ impl AnalysisEngine {
         let mut engine = Self {
             doc,
             lex: lex.into(),
+            view: None,
             config,
             revision: 0,
             sequence: 0,
@@ -693,6 +728,7 @@ impl AnalysisEngine {
             #[cfg(feature = "graph")]
             chapters: Default::default(),
         };
+        engine.view = engine.language_view();
         engine.requeue();
         Ok(engine)
     }
@@ -927,6 +963,17 @@ impl AnalysisEngine {
             self.doc.set_cast(Arc::new(config.cast.clone()));
             dirty = u16::MAX;
         }
+        let language = |tag: &str| tag.split(['-', '_']).next().unwrap_or_default().to_ascii_lowercase();
+        let language_changed = language(&old.language) != language(&config.language);
+        if language_changed {
+            dirty |= Diagnostic::Echoes.bit() | Diagnostic::Repetition.bit();
+        }
+        // Names and dialogue read in another language are read again, as for a new cast.
+        #[cfg(feature = "graph")]
+        if self.doc.set_language(&config.language) {
+            self.chapters = Default::default();
+            dirty = u16::MAX;
+        }
         if (old.echo_window, old.echo_min_length, old.include_names, &old.echo_ignore)
             != (config.echo_window, config.echo_min_length, config.include_names, &config.echo_ignore)
         {
@@ -956,6 +1003,9 @@ impl AnalysisEngine {
             dirty |= Diagnostic::Tense.bit() | Diagnostic::Pov.bit();
         }
         self.config = config;
+        if language_changed {
+            self.view = self.language_view();
+        }
         if self
             .repetition
             .as_ref()
@@ -969,12 +1019,17 @@ impl AnalysisEngine {
         Ok(self.delta(Vec::new(), removed, Vec::new(), false, false))
     }
 
+    fn language_view(&self) -> Option<Arc<Lexicons>> {
+        self.lex.for_language(&self.config.language).map(Arc::new)
+    }
+
     pub fn set_lexicons(&mut self, lex: impl Into<Arc<Lexicons>>) -> AnalysisDelta {
         let lex = lex.into();
         if Arc::ptr_eq(&lex, &self.lex) {
             return self.delta(Vec::new(), Vec::new(), Vec::new(), false, false);
         }
         self.lex = lex;
+        self.view = self.language_view();
         let removed = self.invalidate_mask(u16::MAX);
         self.requeue();
         self.delta(Vec::new(), removed, Vec::new(), false, false)
@@ -1131,7 +1186,7 @@ impl AnalysisEngine {
                     let mut findings = Vec::new();
                     let scan =
                         self.contextual.entry(diagnostic).or_insert_with(|| ContextScan::new(diagnostic, &self.config));
-                    let done = scan.advance(&self.doc, &self.lex, &mut findings);
+                    let done = scan.advance(&self.doc, self.view.as_deref().unwrap_or(&self.lex), &mut findings);
                     self.store_wider(diagnostic, findings, &mut added);
                     if !done {
                         self.queue.push_front(job);
@@ -1279,9 +1334,10 @@ impl AnalysisEngine {
         };
         Diagnostic::ALL
             .into_iter()
-            .filter(|d| self.config.mask() & d.bit() != 0)
+            .filter(|d| self.config.requested() & d.bit() != 0)
             .map(|diagnostic| {
-                let assessment = if self.config.depth < diagnostic.depth() {
+                let assessment = if self.config.depth < diagnostic.depth() || self.config.mask() & diagnostic.bit() == 0
+                {
                     Assessment::Unassessed
                 } else if diagnostic.local() {
                     let count = self.assessed[diagnostic as usize];
@@ -1366,40 +1422,47 @@ impl AnalysisEngine {
     fn advance_repetition(&mut self, added: &mut Vec<TrackedFinding>) -> bool {
         let index = self.repetition.as_ref().expect("n-gram index precedes diagnostics");
         let scan = self.repeat_scan.get_or_insert_with(|| repetition::RepetitionScan::new(index));
-        let done = scan.advance(index, &self.doc, &self.lex, self.config.repeat_count, WORDS_PER_JOB, |occurrence| {
-            let batch = if let Some(last) = self.repeats.last_mut()
-                && Arc::ptr_eq(&last.phrase, &occurrence.phrase)
-            {
-                last
-            } else {
-                let message = format!("\"{}\" appears {} times", occurrence.phrase, occurrence.count);
-                self.repeat_bytes += message.capacity() + size_of::<RepeatBatch>();
-                self.repeats.push(RepeatBatch {
-                    phrase: occurrence.phrase,
-                    message,
-                    occurrences: Vec::new(),
-                    ordered: true,
+        let done = scan.advance(
+            index,
+            &self.doc,
+            self.view.as_deref().unwrap_or(&self.lex),
+            self.config.repeat_count,
+            WORDS_PER_JOB,
+            |occurrence| {
+                let batch = if let Some(last) = self.repeats.last_mut()
+                    && Arc::ptr_eq(&last.phrase, &occurrence.phrase)
+                {
+                    last
+                } else {
+                    let message = format!("\"{}\" appears {} times", occurrence.phrase, occurrence.count);
+                    self.repeat_bytes += message.capacity() + size_of::<RepeatBatch>();
+                    self.repeats.push(RepeatBatch {
+                        phrase: occurrence.phrase,
+                        message,
+                        occurrences: Vec::new(),
+                        ordered: true,
+                    });
+                    self.repeats.last_mut().expect("inserted repetition batch")
+                };
+                let id = self.next_finding;
+                self.next_finding += 1;
+                let span = occurrence.span;
+                if batch.ordered && batch.occurrences.last().is_some_and(|(_, previous)| *previous > span) {
+                    batch.ordered = false;
+                }
+                let capacity = batch.occurrences.capacity();
+                batch.occurrences.push((id, span));
+                self.repeat_bytes += (batch.occurrences.capacity() - capacity) * size_of::<(u64, Span)>();
+                self.finding_count += 1;
+                added.push(TrackedFinding {
+                    id,
+                    owner: 0,
+                    related: None,
+                    replacement: None,
+                    finding: Finding { rule: "repeated-phrase", message: batch.message.clone(), span },
                 });
-                self.repeats.last_mut().expect("inserted repetition batch")
-            };
-            let id = self.next_finding;
-            self.next_finding += 1;
-            let span = occurrence.span;
-            if batch.ordered && batch.occurrences.last().is_some_and(|(_, previous)| *previous > span) {
-                batch.ordered = false;
-            }
-            let capacity = batch.occurrences.capacity();
-            batch.occurrences.push((id, span));
-            self.repeat_bytes += (batch.occurrences.capacity() - capacity) * size_of::<(u64, Span)>();
-            self.finding_count += 1;
-            added.push(TrackedFinding {
-                id,
-                owner: 0,
-                related: None,
-                replacement: None,
-                finding: Finding { rule: "repeated-phrase", message: batch.message.clone(), span },
-            });
-        });
+            },
+        );
         if done {
             self.repeat_scan = None;
             self.wider.insert(Diagnostic::Repetition, Vec::new());
@@ -1426,7 +1489,7 @@ impl AnalysisEngine {
                     &self.doc.prose,
                     p,
                     sentence,
-                    &self.lex,
+                    self.view.as_deref().unwrap_or(&self.lex),
                     scan.mask,
                     scan.word..end,
                     &mut scan.next,
@@ -1500,10 +1563,16 @@ impl AnalysisEngine {
             let p = &self.doc.paragraphs[scan.paragraph];
             let (owner, offset) = (p.id, p.span.start);
             let sentence = &p.sentences[scan.sentence];
-            let result = sentence
-                .words
-                .get(scan.word)
-                .and_then(|_| scan.window.observe(&self.doc, &self.lex, &scan.ignore, p, scan.sentence, scan.word));
+            let result = sentence.words.get(scan.word).and_then(|_| {
+                scan.window.observe(
+                    &self.doc,
+                    self.view.as_deref().unwrap_or(&self.lex),
+                    &scan.ignore,
+                    p,
+                    scan.sentence,
+                    scan.word,
+                )
+            });
             scan.word += 1;
             if scan.word >= sentence.words.len() {
                 scan.word = 0;
@@ -1578,6 +1647,7 @@ impl AnalysisEngine {
             .config
             .diagnostics
             .iter()
+            .filter(|d| self.config.mask() & d.bit() != 0)
             .any(|d| !d.local() && d.depth() <= self.config.depth && d.needs_evidence(&self.config));
         if evidence_missing && needs_evidence && self.config.extract_evidence {
             self.queue.push_back(Job::Evidence);

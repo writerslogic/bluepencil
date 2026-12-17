@@ -4,6 +4,22 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.7.0]
+
+### Added
+
+- `[project] language`, `AnalysisConfig::language` and Node's `language` take the prose's BCP 47 tag, such as `es` or `pt-BR`; the default is `en`. In another language only the rules that can read it run: rhythm and starters, plus echoes and repeated phrases in Spanish, French, German, Portuguese, Italian, Dutch, Swedish, Russian and Indonesian, which use that language's Snowball stop words (BSD 3-Clause). Chinese, Japanese, Thai, Lao, Khmer and Burmese put no spaces between words, so none run.
+- `check` lists the limits a language leaves unmeasured, under `unassessed` in JSON, and `report` shows them as `n/a`. Commands built on English word lists, grammar or calibration, such as `adverbs`, `readability` and `profile`, stop with an error in another language.
+- Names and dialogue are read with Narrative Graph's reader for the language, so a German noun is not taken for a name.
+
+### Changed
+
+- `AnalysisConfig` has a new public field, `language`; code that builds it field by field needs `..Default::default()`.
+- Sentences end at 。！？．︒︕︖ ؟ । ॥ without a following space; French spaced guillemets stay with their sentence; „“ „” ‚‘ «» ‹› 「」『』 are read as quotes; ZWNJ, ZWJ and the Hebrew maqaf stay inside words, and bidi controls and tatweel are dropped from word keys.
+- Echoes drop a stop word elided before an apostrophe (French l', d', qu'; Italian dell', nell').
+- In Fountain, a single period before a letter or digit forces a scene heading in any language; ". " and "..." no longer do.
+- Require Narrative Graph 0.7.4.
+
 ## [0.6.1]
 
 ### Changed

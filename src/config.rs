@@ -60,6 +60,8 @@ pub struct Config {
 #[serde(default, deny_unknown_fields)]
 pub struct ProjectFiles {
     pub files: Vec<String>,
+    /// The prose's language as a BCP 47 tag; English when unset.
+    pub language: Option<String>,
 }
 
 #[derive(Debug, Deserialize, Serialize, JsonSchema)]
@@ -367,6 +369,7 @@ impl Config {
             rhythm_tolerance: self.rhythm.tolerance,
             starter_run: self.starters.run,
             cast: self.cast.clone(),
+            language: self.project.language.clone().unwrap_or_else(|| AnalysisConfig::default().language),
             ..Default::default()
         }
     }

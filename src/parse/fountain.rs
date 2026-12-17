@@ -100,8 +100,10 @@ fn title_page(all: &[(usize, &str)], mask: &mut Mask) -> usize {
     i
 }
 
+/// A single period before a letter or digit forces a heading in any language (fountain.io/syntax);
+/// only the English prefixes are recognized without it.
 fn is_scene_heading(t: &str) -> bool {
-    if t.starts_with('.') && !t.starts_with("..") {
+    if t.strip_prefix('.').is_some_and(|rest| rest.starts_with(char::is_alphanumeric)) {
         return true;
     }
     let upper = t.to_ascii_uppercase();
@@ -156,6 +158,13 @@ mod tests {
             assert!(prose.contains("She leaves."), "{source:?}");
             assert!(!prose.contains("unclosed"), "{source:?}");
         }
+    }
+
+    #[test]
+    fn a_leading_period_forces_a_heading_in_any_language_but_an_ellipsis_does_not() {
+        let parsed = parse(".INNEN KÜCHE – TAG\n\nAnna wartet.\n\n.ИНТ. КУХНЯ – ДЕНЬ\n\n...und dann nichts.\n");
+        let titles: Vec<_> = parsed.headings.iter().map(|h| h.title.as_str()).collect();
+        assert_eq!(titles, ["INNEN KÜCHE – TAG", "ИНТ. КУХНЯ – ДЕНЬ"]);
     }
 
     #[test]

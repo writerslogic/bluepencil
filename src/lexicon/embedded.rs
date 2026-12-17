@@ -1,4 +1,5 @@
 pub const STOPWORDS: &str = include_str!("../../data/stopwords.txt");
+pub const SNOWBALL_STOPWORDS: &str = include_str!("../../data/snowball-stopwords.txt");
 pub const FILTER_WORDS: &str = include_str!("../../data/filter_words.txt");
 pub const HEDGES: &str = include_str!("../../data/hedges.txt");
 pub const CLICHE_IDIOMS: &str = include_str!("../../data/cliche-idioms.txt");

@@ -112,23 +112,31 @@ impl EchoWindow {
             }
             self.recent.pop_front();
         }
-        if word.lower.len() < self.min_length
-            || word.lower.chars().take(self.min_length).count() < self.min_length
-            || lex.stopwords.contains(&word.lower)
-            || ignore.contains(&word.lower)
+        let elided = lex
+            .elided_stopwords
+            .then(|| word.lower.split_once('\''))
+            .flatten()
+            .filter(|(prefix, _)| lex.stopwords.contains(prefix))
+            .map(|(_, rest)| rest);
+        let lower = elided.unwrap_or(&word.lower);
+        if lower.len() < self.min_length
+            || lower.chars().take(self.min_length).count() < self.min_length
+            || lex.stopwords.contains(lower)
+            || ignore.contains(lower)
         {
             return None;
         }
         #[cfg(feature = "graph")]
-        if !self.include_names
-            && [word.lower.as_str(), super::cast::base(&word.lower)].iter().any(|name| doc.names.contains(*name))
-        {
+        if !self.include_names && [lower, super::cast::base(lower)].iter().any(|name| doc.names.contains(*name)) {
             return None;
         }
         #[cfg(not(feature = "graph"))]
         let _ = self.include_names;
 
-        let key = doc.stem_identity(word);
+        let key = match elided {
+            Some(rest) => Arc::new(crate::text::lemma::stem(rest)),
+            None => doc.stem_identity(word),
+        };
         self.recent.push_back((position, key.clone()));
         let opening = opening(doc, paragraph, sentence, index);
         let previous = self.last.insert(
@@ -140,7 +148,7 @@ impl EchoWindow {
             || (opening == Opening::Parallel && previous.opening == Opening::Parallel)
             || (opening == Opening::Quoted && previous.opening == Opening::Quoted && distance <= 8)
             || (distance == 1 && intentional_pause(doc, previous.span, word.span))
-            || distance as f64 > self.window as f64 * salience(lex, &word.lower)
+            || distance as f64 > self.window as f64 * salience(lex, lower)
             || (doc.prose[previous.span.end..word.span.start].contains('\n')
                 && on_title_line(&doc.prose, previous.paragraph, previous.span)
                 && on_title_line(&doc.prose, paragraph.span, word.span))

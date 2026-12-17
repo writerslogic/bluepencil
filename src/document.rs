@@ -239,6 +239,15 @@ pub struct Document {
     /// The characters the author named, given to Narrative Graph when names and dialogue are read here.
     #[cfg(feature = "graph")]
     pub(crate) cast: Arc<crate::Cast>,
+    /// The language Narrative Graph reads names and dialogue in.
+    #[cfg(feature = "graph")]
+    reader: narrative_graph::Language,
+}
+
+/// Narrative Graph's reader for `language`, a BCP 47 tag: English for a language it has no reader for.
+#[cfg(feature = "graph")]
+fn reader(language: &str) -> narrative_graph::Language {
+    narrative_graph::Language::from_tag(language).unwrap_or_default()
 }
 
 impl Document {
@@ -258,8 +267,21 @@ impl Document {
         format: Format,
         cast: impl Into<Arc<crate::Cast>>,
     ) -> Self {
+        Self::parse_in(name, source, format, cast, "en")
+    }
+
+    /// [`Document::parse_with_cast`] for prose in `language`, a BCP 47 tag.
+    #[cfg(feature = "graph")]
+    pub fn parse_in(
+        name: impl Into<String>,
+        source: impl Into<String>,
+        format: Format,
+        cast: impl Into<Arc<crate::Cast>>,
+        language: &str,
+    ) -> Self {
         let mut doc = Self::mechanical(name, source, format);
         doc.cast = cast.into();
+        doc.reader = reader(language);
         doc.ensure_graph();
         doc
     }
@@ -282,8 +304,21 @@ impl Document {
         format: Format,
         cast: impl Into<Arc<crate::Cast>>,
     ) -> Self {
+        Self::parse_by_chapter_in(name, source, format, cast, "en")
+    }
+
+    /// [`Document::parse_by_chapter_with_cast`] for prose in `language`, a BCP 47 tag.
+    #[cfg(feature = "graph")]
+    pub fn parse_by_chapter_in(
+        name: impl Into<String>,
+        source: impl Into<String>,
+        format: Format,
+        cast: impl Into<Arc<crate::Cast>>,
+        language: &str,
+    ) -> Self {
         let mut doc = Self::mechanical(name, source, format);
         doc.cast = cast.into();
+        doc.reader = reader(language);
         doc.read_by_chapter();
         doc
     }
@@ -341,6 +376,8 @@ impl Document {
             names: Default::default(),
             #[cfg(feature = "graph")]
             cast: Default::default(),
+            #[cfg(feature = "graph")]
+            reader: Default::default(),
         };
         let protected = if format == Format::Fountain { &doc.dialogue } else { &parsed.block_quotes };
         let paragraphs = segment_blocks(&parsed.prose, &parsed.breaks, protected);
@@ -826,6 +863,28 @@ impl Document {
         self.cast = cast;
     }
 
+    /// Reads names and dialogue in `language` from now on. Whether that changes the reader.
+    #[cfg(feature = "graph")]
+    pub(crate) fn set_language(&mut self, language: &str) -> bool {
+        let reader = reader(language);
+        if reader == self.reader {
+            return false;
+        }
+        if self.graph.is_none() && self.read_in_parts {
+            self.retire_graph();
+        }
+        self.reader = reader;
+        true
+    }
+
+    /// Narrative Graph's options for this document's cast and language.
+    #[cfg(feature = "graph")]
+    pub(crate) fn graph_options(&self) -> narrative_graph::Options {
+        let mut options = self.cast.options();
+        options.language = self.reader;
+        options
+    }
+
     /// Forgets everything read from prose that has since changed.
     #[cfg(feature = "graph")]
     fn retire_graph(&mut self) -> Option<Arc<narrative_graph::DocumentAnalysis>> {
@@ -931,7 +990,7 @@ impl Document {
     fn read_parts(&mut self, limit: usize) {
         let mut names = HashSet::new();
         let mut speakers = Vec::new();
-        let (options, context) = (self.cast.options(), self.cast.context());
+        let (options, context) = (self.graph_options(), self.cast.context());
         for part in part_spans(&self.paragraphs, limit) {
             let Ok(graph) = narrative_graph::analyze_names_and_dialogue_in(part.slice(&self.prose), &options, &context)
             else {
@@ -958,7 +1017,7 @@ impl Document {
     #[cfg(feature = "graph")]
     pub fn ensure_graph(&mut self) {
         if self.graph.is_none() && self.graph_error.is_none() {
-            match narrative_graph::analyze_document_in(&self.prose, &self.cast.options(), &self.cast.context()) {
+            match narrative_graph::analyze_document_in(&self.prose, &self.graph_options(), &self.cast.context()) {
                 Ok(graph) => self.set_graph(Arc::new(graph)).expect("upstream spans are valid"),
                 Err(err) => {
                     if let narrative_graph::NarrativeGraphError::TextTooLong { limit, .. } = err {

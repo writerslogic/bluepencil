@@ -6,7 +6,7 @@ Every setting is optional. Run `bluepencil init` for a commented template.
 
 | Section | Keys |
 | --- | --- |
-| `[project]` | `files` |
+| `[project]` | `files`, `language` |
 | `[echoes]` | `window`, `min_length`, `include_names`, `ignore` |
 | `[repeats]` | `min`, `max`, `count` |
 | `[rhythm]` | `run`, `tolerance`, `long` |
@@ -25,6 +25,12 @@ Every setting is optional. Run `bluepencil init` for a commented template.
 | `[model]` | `provider`, `model`, `effort`, `api_key_env`, `max_findings`, `timeout_secs`, `fallback`, `base_url`; see [Model providers](output.md#model-providers) |
 
 Command-line options override config values. `bluepencil config` prints the merged result and the file it came from.
+
+## Language
+
+`[project] language` is the prose's BCP 47 tag, such as `es`, `pt-BR` or `de`; it defaults to `en`. In another language only the rules that can read it run: rhythm and starters, plus echoes and repeated phrases in Spanish, French, German, Portuguese, Italian, Dutch, Swedish, Russian and Indonesian, which use that language's stop words. Chinese, Japanese, Thai, Lao, Khmer and Burmese put no spaces between words, so none run. Names and dialogue are read with Narrative Graph's reader for Spanish, Portuguese, Italian, German, French or Chinese, and with its English reader otherwise, so a capitalized German noun still counts as an echo.
+
+`check` skips the limits the language leaves unmeasured and lists them, under `unassessed` in JSON. `report` shows those metrics as `n/a`. Commands built on English word lists, grammar or calibration stop with an error in another language: `adverbs`, `filter`, `hedges`, `cliches`, `tics`, `passive`, `nominal`, `tense`, `pov`, `tags`, `agreement`, `readability`, `profile`, `arc`, `stylometry`, and `overused` without `--author-reference`. `echoes`, `repeats`, `rhythm` and `starters` follow the rules above. `count`, `freq`, `unique`, `hapax`, `dialogue`, `speakers`, `cast` and `continuity` run in any language.
 
 ## Dismissing findings
 

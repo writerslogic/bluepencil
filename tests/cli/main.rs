@@ -5,6 +5,7 @@ mod continuity;
 mod docx;
 mod git_history;
 mod init;
+mod language;
 mod native_imports;
 mod report;
 mod schema;

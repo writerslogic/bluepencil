@@ -74,7 +74,7 @@ impl ChapterReader {
             }
         }
         if !unread.is_empty() {
-            let found = read_all(&unread, &doc.cast.options());
+            let found = read_all(&unread, &doc.graph_options());
             let extracted = found.iter().filter(|evidence| evidence.is_ok()).count();
             self.read.extend(unread.iter().map(|(key, _)| *key).zip(found));
             return Progress::Extracted(extracted);

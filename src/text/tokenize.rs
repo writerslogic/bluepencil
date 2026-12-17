@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use unicode_segmentation::UnicodeSegmentation;
 
-use super::normalize::fold;
+use super::normalize::{fold, is_bidi_control};
 use crate::document::Word;
 use crate::span::Span;
 
@@ -24,11 +24,13 @@ pub(crate) fn words_with(
     let add = |spans: &mut Vec<Span>, start: usize, end: usize| {
         // Plain-text manuscripts mark italics as _word_.
         let word = &slice[start..end];
-        let trimmed = word.trim_start_matches('_');
+        // Bidi controls are Format characters, which UAX 29 attaches to the word before them.
+        let edge = |c: char| c == '_' || is_bidi_control(c);
+        let trimmed = word.trim_start_matches(edge);
         let start = span.start + end - trimmed.len();
-        let end = start + trimmed.trim_end_matches('_').len();
+        let end = start + trimmed.trim_end_matches(edge).len();
         if let Some(last) = spans.last_mut()
-            && matches!(&text[last.end..start], "-" | "\u{2010}" | "\u{2011}")
+            && matches!(&text[last.end..start], "-" | "\u{2010}" | "\u{2011}" | "\u{5BE}")
         {
             last.end = end;
         } else {
@@ -168,5 +170,20 @@ mod tests {
             check(&(0..8).map(next).collect::<String>());
         }
         assert_eq!(common_words("naïve 中", |_, _| {}), None);
+    }
+
+    #[test]
+    fn bidi_controls_stay_out_of_words_and_joiners_stay_in() {
+        let text = "\u{200F}hello\u{200E} \u{2067}שלום\u{2069} می\u{200C}روم";
+        let all = words(text, Span::new(0, text.len()));
+        let found: Vec<_> = all.iter().map(|w| w.span.slice(text)).collect();
+        assert_eq!(found, ["hello", "שלום", "می\u{200C}روم"]);
+    }
+
+    #[test]
+    fn maqaf_joins_a_hebrew_compound() {
+        let text = "בית\u{5BE}ספר גדול";
+        let found: Vec<_> = words(text, Span::new(0, text.len())).iter().map(|w| w.span.slice(text)).collect();
+        assert_eq!(found, ["בית\u{5BE}ספר", "גדול"]);
     }
 }

@@ -5,7 +5,7 @@ use anyhow::{Context as _, Result, bail};
 use bluepencil::config::{Config, Project};
 use bluepencil::dismiss::Dismissals;
 use bluepencil::lexicon::{Lexicons, WordSet};
-use bluepencil::{Document, Format};
+use bluepencil::{AnalysisConfig, Diagnostic, Document, Format};
 use clap::ValueEnum as _;
 
 use crate::cli::{Global, Input, InputFormat};
@@ -14,6 +14,8 @@ use crate::glob;
 pub struct Context {
     pub config: Config,
     pub lexicons: Arc<Lexicons>,
+    /// The prose's BCP 47 language tag, from `[project] language`.
+    pub language: String,
     pub dismissals: Dismissals,
     pub json: bool,
     pub limit: usize,
@@ -39,9 +41,15 @@ impl Context {
         let cwd = std::env::current_dir()?;
         let found = global.config.clone().or_else(|| Project::locate(&cwd));
         let Project { config, lexicons, dismissals, base, path } = Project::load(found.as_deref(), &cwd)?;
+        let defaults = AnalysisConfig::default();
+        let tag = AnalysisConfig { language: config.project.language.clone().unwrap_or(defaults.language), ..defaults };
+        tag.validate().map_err(|err| anyhow::anyhow!("[project] language: {err}"))?;
+        let language = tag.language;
+        let lexicons = lexicons.for_language(&language).map_or(lexicons, Arc::new);
         Ok(Self {
             config,
             lexicons,
+            language,
             dismissals,
             json: global.json,
             limit: global.limit,
@@ -55,16 +63,23 @@ impl Context {
         })
     }
 
+    /// Whether `diagnostic` can read prose in the project's language.
+    pub fn assesses(&self, diagnostic: Diagnostic) -> bool {
+        diagnostic.supports(&self.language)
+    }
+
     pub fn documents(&self, input: &Input) -> Result<Vec<Document>> {
         let cast = Arc::new(self.config.cast.clone());
-        self.documents_with(input, |name, source, format| Document::parse_with_cast(name, source, format, cast.clone()))
+        self.documents_with(input, |name, source, format| {
+            Document::parse_in(name, source, format, cast.clone(), &self.language)
+        })
     }
 
     /// Documents with the names and dialogue the editors use, without speakers.
     pub fn chaptered_documents(&self, input: &Input) -> Result<Vec<Document>> {
         let cast = Arc::new(self.config.cast.clone());
         self.documents_with(input, |name, source, format| {
-            Document::parse_by_chapter_with_cast(name, source, format, cast.clone())
+            Document::parse_by_chapter_in(name, source, format, cast.clone(), &self.language)
         })
     }
 

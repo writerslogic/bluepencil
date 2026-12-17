@@ -21,7 +21,7 @@ fn finish(engine: &mut AnalysisEngine) {
 fn normalized(engine: &AnalysisEngine) -> Vec<(String, String, Span)> {
     engine.findings(None).into_iter().map(|f| (f.finding.rule.to_owned(), f.finding.message, f.finding.span)).collect()
 }
-fn assert_fresh(engine: &mut AnalysisEngine) {
+fn assert_matches_fresh(engine: &mut AnalysisEngine) -> AnalysisEngine {
     finish(engine);
     let mut fresh = AnalysisEngine::new(
         "test",
@@ -33,6 +33,10 @@ fn assert_fresh(engine: &mut AnalysisEngine) {
     .unwrap();
     finish(&mut fresh);
     assert_eq!(normalized(engine), normalized(&fresh));
+    fresh
+}
+fn assert_fresh(engine: &mut AnalysisEngine) {
+    let fresh = assert_matches_fresh(engine);
     let expected_echoes: Vec<_> = bluepencil::analysis::echoes::echoes(
         engine.document(),
         &Lexicons::shared(),
@@ -845,4 +849,105 @@ fn changing_the_cast_reads_evidence_again_and_matches_fresh() {
     e.configure(AnalysisConfig { cast, ..e.config().clone() }).unwrap();
     assert!(!e.document().has_evidence(), "evidence read without the cast was kept");
     assert_fresh(&mut e);
+}
+
+#[test]
+fn rules_the_language_lacks_stay_unassessed_and_return_with_english() {
+    let text = "A lantern glowed. She grabbed the lantern and moved slowly.";
+    let mut e = engine(text, Format::Plain);
+    finish(&mut e);
+    assert!(e.findings(None).iter().any(|f| f.finding.rule == "echo"));
+    let english = e.config().clone();
+    let style = [Diagnostic::Rhythm, Diagnostic::Starters];
+    let prose = [Diagnostic::Rhythm, Diagnostic::Starters, Diagnostic::Echoes, Diagnostic::Repetition];
+    for (language, assessed) in [("es-419", &prose[..]), ("tr", &style[..]), ("zh-Hant", &[])] {
+        e.configure(AnalysisConfig { language: language.into(), ..english.clone() }).unwrap();
+        finish(&mut e);
+        for status in e.status() {
+            let expected =
+                if assessed.contains(&status.diagnostic) { Assessment::Finalized } else { Assessment::Unassessed };
+            assert_eq!(status.assessment, expected, "{language} {:?}", status.diagnostic);
+        }
+        let rules = assessed.iter().flat_map(|d| d.rules()).copied().collect::<Vec<_>>();
+        assert!(e.findings(None).iter().all(|f| rules.contains(&f.finding.rule)), "{language}");
+    }
+    assert!(e.configure(AnalysisConfig { language: "e".into(), ..english.clone() }).is_err());
+    e.configure(english).unwrap();
+    assert_fresh(&mut e);
+}
+
+const SPANISH: &str = "Ella dijo que la casa de la abuela era el hogar de la familia, y que la luz de la linterna \
+    mostraba que la puerta de la entrada estaba en la sombra de la pared. Entonces que la linterna se apagó.";
+const GERMAN: &str = "Er sagte, dass der Weg der Familie und die Tür der Küche und die Zeit der Nacht der Mann und \
+    die Frau sei. Sie flüsterte, und danach flüsterte der Wind.";
+
+fn echo_and_repeat_words(e: &AnalysisEngine) -> Vec<String> {
+    e.findings(None)
+        .into_iter()
+        .filter(|f| f.finding.rule == "echo" || f.finding.rule == "repeated-phrase")
+        .map(|f| f.finding.message)
+        .collect()
+}
+
+#[test]
+fn function_words_do_not_echo_or_repeat_in_languages_with_stop_words() {
+    for (language, text, content) in [("es", SPANISH, "linterna"), ("de", GERMAN, "flüster")] {
+        let config = AnalysisConfig { language: language.into(), ..Default::default() };
+        let mut e = AnalysisEngine::new("test", text, Format::Plain, config.clone(), Lexicons::default()).unwrap();
+        finish(&mut e);
+        let found = echo_and_repeat_words(&e);
+        assert!(found.iter().any(|m| m.starts_with("echo") && m.contains(content)), "{language}: {found:?}");
+        assert!(found.iter().all(|m| m.contains(content)), "{language}: {found:?}");
+        let english = AnalysisConfig { language: "en".into(), ..config.clone() };
+        e.configure(english).unwrap();
+        finish(&mut e);
+        let _ = assert_matches_fresh(&mut e);
+        assert!(echo_and_repeat_words(&e).iter().any(|m| m.contains(content)), "{language} read as English");
+        e.configure(config).unwrap();
+        let _ = assert_matches_fresh(&mut e);
+        assert!(echo_and_repeat_words(&e).iter().all(|m| m.contains(content)), "{language}");
+    }
+}
+
+#[cfg(feature = "graph")]
+#[test]
+fn german_nouns_echo_once_the_german_reader_keeps_them_out_of_the_names() {
+    let text = "Anna öffnete die Tür und trat in das Haus. Das Haus war still, und Anna wartete.";
+    let echoes = |e: &AnalysisEngine, word: &str| echo_and_repeat_words(e).iter().any(|m| m.contains(word));
+    let config = AnalysisConfig { language: "de".into(), ..Default::default() };
+    let mut e = AnalysisEngine::new("test", text, Format::Plain, config.clone(), Lexicons::default()).unwrap();
+    finish(&mut e);
+    assert!(echoes(&e, "haus") && !echoes(&e, "anna"), "{:?}", echo_and_repeat_words(&e));
+    e.configure(AnalysisConfig { language: "en".into(), ..config.clone() }).unwrap();
+    finish(&mut e);
+    let _ = assert_matches_fresh(&mut e);
+    assert!(!echoes(&e, "haus"), "the English reader takes a capitalized noun for a name");
+    e.configure(config).unwrap();
+    finish(&mut e);
+    let _ = assert_matches_fresh(&mut e);
+    assert!(echoes(&e, "haus"), "{:?}", echo_and_repeat_words(&e));
+}
+
+#[test]
+fn an_elided_article_does_not_hide_an_echo() {
+    for (language, text, content) in [
+        ("fr", "Un homme entra dans la salle. Elle regarda l\u{2019}homme.", "homm"),
+        ("it", "Un anno passò in fretta. Alla fine dell'anno partì.", "anno"),
+    ] {
+        let config = AnalysisConfig { language: language.into(), ..Default::default() };
+        let mut e = AnalysisEngine::new("test", text, Format::Plain, config, Lexicons::default()).unwrap();
+        finish(&mut e);
+        let found = echo_and_repeat_words(&e);
+        assert!(found.iter().any(|m| m.starts_with("echo") && m.contains(content)), "{language}: {found:?}");
+    }
+}
+
+#[test]
+fn author_stop_words_still_apply_in_another_language() {
+    let mut lex = Lexicons::default();
+    lex.stopwords.extend(["linterna"]);
+    let config = AnalysisConfig { language: "es".into(), ..Default::default() };
+    let mut e = AnalysisEngine::new("test", SPANISH, Format::Plain, config, lex).unwrap();
+    finish(&mut e);
+    assert!(echo_and_repeat_words(&e).is_empty(), "{:?}", echo_and_repeat_words(&e));
 }

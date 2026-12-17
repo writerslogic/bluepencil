@@ -35,32 +35,39 @@ pub struct Violation {
 pub struct CheckOutput {
     pub passed: bool,
     pub violations: Vec<Violation>,
+    /// Configured limits the project's language leaves unmeasured.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub unassessed: Vec<&'static str>,
 }
 
 pub fn run(ctx: &Context, args: &CheckArgs) -> Result<Status> {
     let docs = ctx.chaptered_documents(&args.input)?;
     let limits = &ctx.config.check;
     let mut violations = Vec::new();
+    let mut unassessed = Vec::new();
 
     for doc in &docs {
         match &args.since {
             Some(since) => {
                 let ranges = gitdiff::changed_lines(since, &doc.name)?;
                 if !ranges.is_empty() {
-                    evaluate_scoped(ctx, doc, &ranges, &mut violations);
+                    evaluate_scoped(ctx, doc, &ranges, &mut violations, &mut unassessed);
                 }
             }
             None => {
                 let m = measure(ctx, std::slice::from_ref(doc), &doc.name);
-                evaluate(limits, &m, &mut violations);
+                evaluate(limits, &m, &mut violations, &mut unassessed);
             }
         }
     }
     let failed = violations.iter().any(|v| v.severity == Severity::Error);
+    let status = if failed { Status::Failed } else { Status::Ok };
 
     if ctx.json {
-        json::print(&CheckOutput { passed: !failed, violations })?;
-    } else if violations.is_empty() {
+        json::print(&CheckOutput { passed: !failed, violations, unassessed })?;
+        return Ok(status);
+    }
+    if violations.is_empty() {
         println!("All checks passed ({} files).", docs.len());
     } else {
         for v in &violations {
@@ -76,19 +83,43 @@ pub fn run(ctx: &Context, args: &CheckArgs) -> Result<Status> {
         );
         println!("\n{errors} error(s), {warnings} warning(s).");
     }
-    if args.since.is_some() && !ctx.json {
+    if !unassessed.is_empty() {
+        println!("(language {}: skipped limits it cannot measure: {})", ctx.language, unassessed.join(", "));
+    }
+    if args.since.is_some() {
         println!("(--since: skipped whole-document rules: {})", NOT_LINE_SCOPED.join(", "));
     }
-    Ok(if failed { Status::Failed } else { Status::Ok })
+    Ok(status)
 }
 
 fn trim(v: f64) -> String {
     if v.fract() == 0.0 { format!("{v:.0}") } else { format!("{v:.2}") }
 }
 
-fn evaluate(c: &Check, m: &Metrics, out: &mut Vec<Violation>) {
-    let mut max = |key: &str, rule: &'static str, limit: Option<f64>, actual: f64| {
+/// The `Metrics` field the limit named `key` reads.
+fn metric(key: &str) -> &str {
+    match key {
+        "sentence_words" => "sentence_lengths",
+        "grade" => "readability",
+        "mattr" => "diversity",
+        "dialogue_ratio" => "dialogue",
+        other => other,
+    }
+}
+
+/// Whether the limit named `key` reads a metric in `unmeasured`, noting it in `unassessed` once.
+fn skips(unmeasured: &[&str], key: &'static str, unassessed: &mut Vec<&'static str>) -> bool {
+    let skip = unmeasured.contains(&metric(key));
+    if skip && !unassessed.contains(&key) {
+        unassessed.push(key);
+    }
+    skip
+}
+
+fn evaluate(c: &Check, m: &Metrics, out: &mut Vec<Violation>, unassessed: &mut Vec<&'static str>) {
+    let mut max = |key: &'static str, rule: &'static str, limit: Option<f64>, actual: f64| {
         if let Some(limit) = limit
+            && !skips(&m.unassessed, key, unassessed)
             && actual > limit
         {
             out.push(Violation { file: m.name.clone(), rule, limit, actual, severity: c.severity_of(key) });
@@ -119,8 +150,9 @@ fn evaluate(c: &Check, m: &Metrics, out: &mut Vec<Violation>) {
     max("grade", "Flesch-Kincaid grade", c.max_grade, m.readability.flesch_kincaid_grade);
     max("dialogue_ratio", "dialogue ratio", c.max_dialogue_ratio, m.dialogue.ratio);
 
-    let mut min = |key: &str, rule: &'static str, limit: Option<f64>, actual: f64| {
+    let mut min = |key: &'static str, rule: &'static str, limit: Option<f64>, actual: f64| {
         if let Some(limit) = limit
+            && !skips(&m.unassessed, key, unassessed)
             && actual < limit
         {
             out.push(Violation { file: m.name.clone(), rule, limit, actual, severity: c.severity_of(key) });
@@ -137,7 +169,14 @@ fn in_ranges(ranges: &[RangeInclusive<usize>], line: usize) -> bool {
 /// Evaluates only the rules whose findings carry a location, counted against the word
 /// count of the changed lines rather than the whole file so the rate isn't diluted by
 /// everything the diff didn't touch. See `NOT_LINE_SCOPED` for what's excluded.
-fn evaluate_scoped(ctx: &Context, doc: &Document, ranges: &[RangeInclusive<usize>], out: &mut Vec<Violation>) {
+fn evaluate_scoped(
+    ctx: &Context,
+    doc: &Document,
+    ranges: &[RangeInclusive<usize>],
+    out: &mut Vec<Violation>,
+    unassessed: &mut Vec<&'static str>,
+) {
+    let unmeasured = super::report::unassessed(&ctx.language);
     let c = &ctx.config.check;
     let lex = &ctx.lexicons;
     let cfg = &ctx.config;
@@ -153,8 +192,9 @@ fn evaluate_scoped(ctx: &Context, doc: &Document, ranges: &[RangeInclusive<usize
     let total = doc.words().filter(|w| in_ranges(ranges, doc.position(w.span.start).line)).count().max(1);
     let per_1k = |n: usize| n as f64 / total as f64 * 1000.0;
 
-    let mut max = |key: &str, rule: &'static str, limit: Option<f64>, actual: f64| {
+    let mut max = |key: &'static str, rule: &'static str, limit: Option<f64>, actual: f64| {
         if let Some(limit) = limit
+            && !skips(&unmeasured, key, unassessed)
             && actual > limit
         {
             out.push(Violation { file: doc.name.clone(), rule, limit, actual, severity: c.severity_of(key) });
