@@ -16,6 +16,11 @@ confidence-threshold = 0.9
 crate = "bluepencil"
 allow = ["AGPL-3.0-only"]
 
+# Narrative Graph is WritersLogic, Inc.'s own crate, under AGPL-3.0-only from 0.7.0.
+[[licenses.exceptions]]
+crate = "narrative-graph"
+allow = ["AGPL-3.0-only"]
+
 [bans]
 multiple-versions = "warn"
 wildcards = "deny"
