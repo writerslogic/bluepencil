@@ -27,7 +27,10 @@ pub fn run(ctx: &Context, input: &Input) -> Result<()> {
     for doc in &docs {
         for a in attributions(doc, &ctx.lexicons) {
             let guessed = a.speaker_confidence.is_some_and(|chance| chance < WORTH_QUOTING);
-            let speaker = a.speaker.unwrap_or_else(|| "(unattributed)".to_string());
+            let speaker = match a.speaker {
+                Some(id) => ctx.config.cast.name_of(&id).map_or(id, str::to_owned),
+                None => "(unattributed)".to_string(),
+            };
             let words = doc.text(a.dialogue).split_whitespace().count();
             let entry = tallies.entry(speaker).or_default();
             if guessed {

@@ -22,8 +22,8 @@ pub(crate) struct Evidence {
 }
 
 impl Evidence {
-    fn read(chapter: &str) -> Result<Self, String> {
-        let graph = narrative_graph::analyze_document(chapter, &Default::default()).map_err(|err| err.to_string())?;
+    fn read(chapter: &str, options: &narrative_graph::Options) -> Result<Self, String> {
+        let graph = narrative_graph::analyze_document(chapter, options).map_err(|err| err.to_string())?;
         // Narrative Graph refuses text long before its offsets outgrow 32 bits.
         let offsets = |span: [usize; 2]| span.map(|at| at as u32);
         let names = graph.mentions.iter().filter(|m| m.kind == MentionKind::Name).map(|m| offsets(m.span));
@@ -32,7 +32,8 @@ impl Evidence {
     }
 }
 
-/// Evidence by chapter text, with a resumable pass over one revision.
+/// Evidence by chapter text, with a resumable pass over one revision. Chapters are keyed by text
+/// alone, so a reader serves one cast: the engine starts a new reader when the cast changes.
 #[derive(Debug, Default)]
 pub(crate) struct ChapterReader {
     read: HashMap<u64, Result<Evidence, String>>,
@@ -73,7 +74,7 @@ impl ChapterReader {
             }
         }
         if !unread.is_empty() {
-            let found = read_all(&unread);
+            let found = read_all(&unread, &doc.cast.options());
             let extracted = found.iter().filter(|evidence| evidence.is_ok()).count();
             self.read.extend(unread.iter().map(|(key, _)| *key).zip(found));
             return Progress::Extracted(extracted);
@@ -128,13 +129,13 @@ pub(crate) fn capacity() -> usize {
 }
 
 /// Reads chapters on the caller's thread and on any cores that are or become idle.
-fn read_all(chapters: &[(u64, &str)]) -> Vec<Result<Evidence, String>> {
+fn read_all(chapters: &[(u64, &str)], options: &narrative_graph::Options) -> Vec<Result<Evidence, String>> {
     let results: Vec<OnceLock<_>> = chapters.iter().map(|_| OnceLock::new()).collect();
     let next = AtomicUsize::new(0);
     let read_next = || {
         let at = next.fetch_add(1, Relaxed);
         let Some((_, text)) = chapters.get(at) else { return false };
-        results[at].set(Evidence::read(text)).expect("each chapter is taken once");
+        results[at].set(Evidence::read(text, options)).expect("each chapter is taken once");
         true
     };
     std::thread::scope(|scope| {

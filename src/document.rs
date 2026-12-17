@@ -236,6 +236,9 @@ pub struct Document {
     pub(crate) part_speakers: Vec<(Span, Option<String>, Option<f32>)>,
     #[cfg(feature = "graph")]
     read_in_parts: bool,
+    /// The characters the author named, given to Narrative Graph when names and dialogue are read here.
+    #[cfg(feature = "graph")]
+    pub(crate) cast: Arc<crate::Cast>,
 }
 
 impl Document {
@@ -247,17 +250,48 @@ impl Document {
         doc
     }
 
+    /// [`Document::parse`], reading names and speakers with the characters the author named.
+    #[cfg(feature = "graph")]
+    pub fn parse_with_cast(
+        name: impl Into<String>,
+        source: impl Into<String>,
+        format: Format,
+        cast: impl Into<Arc<crate::Cast>>,
+    ) -> Self {
+        let mut doc = Self::mechanical(name, source, format);
+        doc.cast = cast.into();
+        doc.ensure_graph();
+        doc
+    }
+
     /// Parses and reads names and dialogue chapter by chapter, exactly as [`crate::AnalysisEngine`]
     /// does. Leaves `graph` and speakers empty; use [`Document::parse`] when those are needed.
     pub fn parse_by_chapter(name: impl Into<String>, source: impl Into<String>, format: Format) -> Self {
         #[allow(unused_mut)]
         let mut doc = Self::mechanical(name, source, format);
         #[cfg(feature = "graph")]
-        {
-            let mut reader = crate::evidence::ChapterReader::default();
-            while let crate::evidence::Progress::Extracted(_) = reader.advance(&mut doc, usize::MAX) {}
-        }
+        doc.read_by_chapter();
         doc
+    }
+
+    /// [`Document::parse_by_chapter`], reading names with the characters the author named.
+    #[cfg(feature = "graph")]
+    pub fn parse_by_chapter_with_cast(
+        name: impl Into<String>,
+        source: impl Into<String>,
+        format: Format,
+        cast: impl Into<Arc<crate::Cast>>,
+    ) -> Self {
+        let mut doc = Self::mechanical(name, source, format);
+        doc.cast = cast.into();
+        doc.read_by_chapter();
+        doc
+    }
+
+    #[cfg(feature = "graph")]
+    fn read_by_chapter(&mut self) {
+        let mut reader = crate::evidence::ChapterReader::default();
+        while let crate::evidence::Progress::Extracted(_) = reader.advance(self, usize::MAX) {}
     }
 
     #[cfg(feature = "graph")]
@@ -305,6 +339,8 @@ impl Document {
             read_in_parts: false,
             #[cfg(feature = "graph")]
             names: Default::default(),
+            #[cfg(feature = "graph")]
+            cast: Default::default(),
         };
         let protected = if format == Format::Fountain { &doc.dialogue } else { &parsed.block_quotes };
         let paragraphs = segment_blocks(&parsed.prose, &parsed.breaks, protected);
@@ -777,6 +813,19 @@ impl Document {
             + self.vocabulary_bytes
     }
 
+    /// Gives the document the characters an author named. Names and dialogue read here with other
+    /// characters are forgotten, so that they are read again; evidence a caller supplied stays.
+    #[cfg(feature = "graph")]
+    pub(crate) fn set_cast(&mut self, cast: Arc<crate::Cast>) {
+        if *cast == *self.cast {
+            return;
+        }
+        if self.graph.is_none() && self.read_in_parts {
+            self.retire_graph();
+        }
+        self.cast = cast;
+    }
+
     /// Forgets everything read from prose that has since changed.
     #[cfg(feature = "graph")]
     fn retire_graph(&mut self) -> Option<Arc<narrative_graph::DocumentAnalysis>> {
@@ -882,8 +931,9 @@ impl Document {
     fn read_parts(&mut self, limit: usize) {
         let mut names = HashSet::new();
         let mut speakers = Vec::new();
+        let (options, context) = (self.cast.options(), self.cast.context());
         for part in part_spans(&self.paragraphs, limit) {
-            let Ok(graph) = narrative_graph::analyze_document(part.slice(&self.prose), &Default::default()) else {
+            let Ok(graph) = narrative_graph::analyze_document_in(part.slice(&self.prose), &options, &context) else {
                 continue;
             };
             self.mentioned_names(name_mentions(&graph, part.start), &mut names);
@@ -907,7 +957,7 @@ impl Document {
     #[cfg(feature = "graph")]
     pub fn ensure_graph(&mut self) {
         if self.graph.is_none() && self.graph_error.is_none() {
-            match narrative_graph::analyze_document(&self.prose, &Default::default()) {
+            match narrative_graph::analyze_document_in(&self.prose, &self.cast.options(), &self.cast.context()) {
                 Ok(graph) => self.set_graph(Arc::new(graph)).expect("upstream spans are valid"),
                 Err(err) => {
                     if let narrative_graph::NarrativeGraphError::TextTooLong { limit, .. } = err {

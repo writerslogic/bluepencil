@@ -15,7 +15,7 @@ use bluepencil::analysis::{
 use bluepencil::lexicon::WordSet;
 use bluepencil::stats::{Summary, per_thousand};
 use bluepencil::text::normalize::visible;
-use bluepencil::{Document, Finding, Format, Lexicons, Span};
+use bluepencil::{Cast, Character, Document, Finding, Format, Lexicons, Span};
 use napi_derive::napi;
 
 const EXCERPT_CHARS: usize = 80;
@@ -447,6 +447,50 @@ pub fn sentence_starters(text: String, options: Option<StarterOptions>) -> napi:
 pub struct FormatOptions {
     /// `"markdown"` (default), `"plain"`, `"fountain"`, `"html"`, or `"latex"`.
     pub format: Option<String>,
+    /// The characters, so that their names are known and their lines attributed to them.
+    pub cast: Option<CastOptions>,
+}
+
+#[napi(object)]
+pub struct CastOptions {
+    pub characters: Vec<CastCharacter>,
+    /// Whether `characters` lists everyone who speaks, so that dialogue is given only to them.
+    pub complete: Option<bool>,
+}
+
+#[napi(object)]
+pub struct CastCharacter {
+    /// The name to show, such as "Elizabeth Bennet".
+    pub name: String,
+    /// Other names the text uses for the character, such as "Lizzy" or "Miss Bennet".
+    pub aliases: Option<Vec<String>>,
+    /// The character who tells the story as "I".
+    pub narrator: Option<bool>,
+}
+
+fn cast_of(options: Option<CastOptions>) -> napi::Result<Cast> {
+    let Some(options) = options else { return Ok(Cast::default()) };
+    let cast = Cast {
+        characters: options
+            .characters
+            .into_iter()
+            .map(|c| Character {
+                name: c.name,
+                aliases: c.aliases.unwrap_or_default(),
+                narrator: c.narrator.unwrap_or(false),
+            })
+            .collect(),
+        complete: options.complete.unwrap_or(false),
+    };
+    cast.validate().map_err(napi::Error::from_reason)?;
+    Ok(cast)
+}
+
+/// Parses with the cast in `options`, which it returns for naming speakers.
+fn parse_with(text: String, options: Option<FormatOptions>) -> napi::Result<(Document, Cast)> {
+    let (format, cast) = options.map_or((None, None), |o| (o.format, o.cast));
+    let cast = cast_of(cast)?;
+    Ok((Document::parse_with_cast("<text>", text, format_of(format)?, cast.clone()), cast))
 }
 
 #[napi(object)]
@@ -458,7 +502,11 @@ pub struct Attribution {
     pub kind: Option<String>,
     /// Whether the tag carries an adverb ("she said softly").
     pub adverb: bool,
+    /// The cast name of a listed character, or Narrative Graph's ID for anyone else.
     pub speaker: Option<String>,
+    /// The chance, from 0 to 1, that `speaker` is right, where Narrative Graph measured it. Below
+    /// 0.85, the speaker is a guess.
+    pub speaker_confidence: Option<f64>,
 }
 
 #[napi(object)]
@@ -482,7 +530,7 @@ pub struct SectionDialogue {
 /// with its tag classified.
 #[napi]
 pub fn analyze_dialogue(text: String, options: Option<FormatOptions>) -> napi::Result<DialogueReport> {
-    let doc = parse(text, options.and_then(|o| o.format))?;
+    let (doc, cast) = parse_with(text, options)?;
     let lex = Lexicons::shared();
     let attributions: Vec<Attribution> = dialogue_tags::attributions(&doc, &lex)
         .into_iter()
@@ -496,7 +544,8 @@ pub fn analyze_dialogue(text: String, options: Option<FormatOptions>) -> napi::R
                 TagKind::Beat => "beat".to_string(),
             }),
             adverb: a.adverb,
-            speaker: a.speaker,
+            speaker: a.speaker.map(|id| cast.name_of(&id).map_or(id, str::to_owned)),
+            speaker_confidence: a.speaker_confidence.map(f64::from),
         })
         .collect();
     let plain_tags = u(attributions.iter().filter(|a| a.kind.as_deref() == Some("plain")).count());
@@ -533,7 +582,7 @@ pub struct SectionArc {
 /// rhythm, and style density.
 #[napi]
 pub fn section_arc(text: String, options: Option<FormatOptions>) -> napi::Result<Vec<SectionArc>> {
-    let doc = parse(text, options.and_then(|o| o.format))?;
+    let (doc, _) = parse_with(text, options)?;
     let lex = Lexicons::shared();
     Ok(arc::arc(&doc, &lex)
         .into_iter()

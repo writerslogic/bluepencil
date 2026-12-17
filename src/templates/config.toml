@@ -121,6 +121,13 @@ ignore = []
 # passage = "She was taken from them in the night."
 # rules = ["passive"]
 
+# The characters, so that `speakers` shows their names and counts every name and alias of one
+# as the same person. `narrator` marks who tells the story as "I". Set
+# `complete = true` under `[cast]` only if the list includes everyone who speaks.
+# [[cast.characters]]
+# name = "Elizabeth Bennet"
+# aliases = ["Elizabeth", "Lizzy", "Eliza"]
+
 [model]
 # Settings for the features that use a language model: `--explain`, which adds an editor's note
 # (fix / consider / keep) to each finding, when built with the `explain` feature.

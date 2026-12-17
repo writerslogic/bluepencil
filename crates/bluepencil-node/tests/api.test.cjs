@@ -66,6 +66,16 @@ test('sentenceStarters flags runs opening the same way', { skip }, () => {
   assert.ok(s.findings.some((f) => f.rule === 'repeated-starter'));
 });
 
+test('analyzeDialogue names speakers from the cast and rejects a shared alias', { skip }, () => {
+  const text = '“Come in,” said Lizzy.\n\n“Thank you,” said Jane.';
+  const cast = { characters: [{ name: 'Elizabeth Bennet', aliases: ['Lizzy'] }] };
+  const [first] = addon.analyzeDialogue(text, { format: 'plain', cast }).attributions;
+  assert.strictEqual(first.speaker, 'Elizabeth Bennet');
+  assert.strictEqual(typeof first.speakerConfidence, 'number');
+  const shared = { characters: [{ name: 'Elizabeth Bennet', aliases: ['Lizzy'] }, { name: 'Jane', aliases: ['Lizzy'] }] };
+  assert.throws(() => addon.analyzeDialogue(text, { cast: shared }), /names both/);
+});
+
 test('analyzeDialogue classifies tags and measures the ratio', { skip }, () => {
   const d = addon.analyzeDialogue(prose);
   assert.ok(d.ratio.dialogueWords > 0 && d.ratio.ratio > 0 && d.ratio.ratio < 1);

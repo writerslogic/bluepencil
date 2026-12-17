@@ -158,6 +158,8 @@ pub struct AnalysisConfig {
     pub agreement_min_margin: u8,
     /// Invoke Narrative Graph only in a deferred work unit when evidence is needed.
     pub extract_evidence: bool,
+    /// The characters the author named, for the names and dialogue read when evidence is extracted.
+    pub cast: crate::Cast,
     /// Admission limit for source bytes, independent of the retained-state budget.
     pub max_source_bytes: usize,
     /// Stops scheduling additional work when estimated retained buffers exceed this limit.
@@ -187,6 +189,7 @@ impl Default for AnalysisConfig {
             agreement_strategy: AgreementStrategy::default(),
             agreement_min_margin: 6,
             extract_evidence: true,
+            cast: crate::Cast::default(),
             max_source_bytes: 128 * 1024 * 1024,
             memory_budget_bytes: 512 * 1024 * 1024,
         }
@@ -207,6 +210,9 @@ impl AnalysisConfig {
             || self.min_dominance_percent > 100
         {
             return Err("invalid repetition or run bounds");
+        }
+        if self.cast.validate().is_err() {
+            return Err("the cast gives a name to two characters, or names more than one narrator");
         }
         Ok(())
     }
@@ -640,7 +646,7 @@ impl AnalysisEngine {
     }
 
     pub fn from_document(
-        doc: Document,
+        #[allow(unused_mut)] mut doc: Document,
         config: AnalysisConfig,
         lex: impl Into<Arc<Lexicons>>,
     ) -> Result<Self, &'static str> {
@@ -648,6 +654,8 @@ impl AnalysisEngine {
         if doc.source.len() > config.max_source_bytes {
             return Err("source exceeds the configured byte limit");
         }
+        #[cfg(feature = "graph")]
+        doc.set_cast(Arc::new(config.cast.clone()));
         let counters = WorkCounters {
             retokenized_words: doc.word_count(),
             rescanned_bytes: doc.source.len(),
@@ -910,6 +918,14 @@ impl AnalysisEngine {
         #[cfg(feature = "graph")]
         if old.extract_evidence && !config.extract_evidence && !self.doc.has_evidence() {
             dirty |= config.evidence_mask();
+        }
+        // Names and dialogue read with other characters are read again, and every rule that reads
+        // them runs again; a cast changes seldom enough that rerunning all of them costs little.
+        #[cfg(feature = "graph")]
+        if old.cast != config.cast {
+            self.chapters = Default::default();
+            self.doc.set_cast(Arc::new(config.cast.clone()));
+            dirty = u16::MAX;
         }
         if (old.echo_window, old.echo_min_length, old.include_names, &old.echo_ignore)
             != (config.echo_window, config.echo_min_length, config.include_names, &config.echo_ignore)

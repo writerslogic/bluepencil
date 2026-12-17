@@ -16,6 +16,9 @@ All notable changes to this project are documented here. The format follows [Kee
 - `cliches` reports more stock phrases, such as "pang of" and "seemed to hold". Professional editors often changed them, and published novels seldom use them.
 - Library: `review` chooses and ranks findings, `fixes` builds quick fixes, `dismiss` applies dismissals, and `config`, behind the new `config` feature, reads `bluepencil.toml`.
 - Library: `stylometry::TYPICAL` holds typical ranges of 28 style measures in published novels, `measure_paragraphs` measures part of a document, and `passages` splits one into runs of a given length.
+- `[cast]` in `bluepencil.toml` lists the characters, their aliases, and the narrator. `speakers` counts every name of a character as one speaker and shows the name given, and `complete = true` gives lines only to the characters listed.
+- Library: `Cast`, `Document::parse_with_cast`, `Document::parse_by_chapter_with_cast`, and `AnalysisConfig::cast` give Narrative Graph the characters.
+- Node: `analyzeDialogue`, `sectionArc`, and an analysis session's configuration take a `cast`, and each attribution carries `speakerConfidence`.
 - Library: `PhraseSet::from_literal` and `extend_literal` take phrases exactly as written, `Diagnostic::rules` lists the rules a check can report, and `TagLexicon::speech_register` looks up a speech verb in any form.
 
 ### Changed

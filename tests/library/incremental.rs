@@ -832,3 +832,17 @@ fn a_word_the_writer_lists_has_no_limit_to_pass() {
     let doc = Document::mechanical("t", text, Format::Plain);
     assert!(bluepencil::analysis::habits::find(&doc, &lex).is_empty());
 }
+
+#[cfg(feature = "graph")]
+#[test]
+fn changing_the_cast_reads_evidence_again_and_matches_fresh() {
+    let text = "“Come here, Lizzy,” said Jane. Then Lizzy went out to the yard.\n\n“Later,” said Lizzy.";
+    let mut e = engine(text, Format::Plain);
+    finish(&mut e);
+    let lizzy =
+        bluepencil::Character { name: "Elizabeth Bennet".into(), aliases: vec!["Lizzy".into()], narrator: false };
+    let cast = bluepencil::Cast { characters: vec![lizzy], complete: true };
+    e.configure(AnalysisConfig { cast, ..e.config().clone() }).unwrap();
+    assert!(!e.document().has_evidence(), "evidence read without the cast was kept");
+    assert_fresh(&mut e);
+}

@@ -272,3 +272,22 @@ fn a_possessive_name_is_still_a_name() {
     assert!(overused.iter().any(|row| row.word == "lantern"));
     assert!(overused.iter().all(|row| !row.word.starts_with("elizabeth")), "{overused:?}");
 }
+
+#[test]
+fn the_cast_names_speakers_and_the_narrator() {
+    use bluepencil::{Cast, Character};
+    let source = "“Come in,” said Lizzy.\n\n“Thank you,” I said.";
+    let cast = Cast {
+        characters: vec![
+            Character { name: "Elizabeth Bennet".into(), aliases: vec!["Lizzy".into()], narrator: false },
+            Character { name: "Ishmael".into(), aliases: Vec::new(), narrator: true },
+        ],
+        complete: false,
+    };
+    let doc = Document::parse_with_cast("test", source, Format::Plain, cast.clone());
+    let speakers: Vec<_> = analysis::dialogue_tags::attributions(&doc, &Lexicons::shared())
+        .into_iter()
+        .map(|a| a.speaker.and_then(|id| cast.name_of(&id).map(str::to_owned)))
+        .collect();
+    assert_eq!(speakers, [Some("Elizabeth Bennet".to_owned()), Some("Ishmael".to_owned())]);
+}

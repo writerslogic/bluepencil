@@ -56,19 +56,27 @@ impl Context {
     }
 
     pub fn documents(&self, input: &Input) -> Result<Vec<Document>> {
-        self.documents_with(input, Document::parse)
+        let cast = Arc::new(self.config.cast.clone());
+        self.documents_with(input, |name, source, format| Document::parse_with_cast(name, source, format, cast.clone()))
     }
 
     /// Documents with the names and dialogue the editors use, without speakers.
     pub fn chaptered_documents(&self, input: &Input) -> Result<Vec<Document>> {
-        self.documents_with(input, Document::parse_by_chapter)
+        let cast = Arc::new(self.config.cast.clone());
+        self.documents_with(input, |name, source, format| {
+            Document::parse_by_chapter_with_cast(name, source, format, cast.clone())
+        })
     }
 
     pub fn mechanical_documents(&self, input: &Input) -> Result<Vec<Document>> {
         self.documents_with(input, Document::mechanical)
     }
 
-    fn documents_with(&self, input: &Input, parse: fn(String, String, Format) -> Document) -> Result<Vec<Document>> {
+    fn documents_with(
+        &self,
+        input: &Input,
+        parse: impl Fn(String, String, Format) -> Document + Sync,
+    ) -> Result<Vec<Document>> {
         let cwd = std::env::current_dir()?;
         let (patterns, base) = if !input.files.is_empty() {
             (input.files.clone(), cwd)

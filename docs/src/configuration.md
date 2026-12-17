@@ -21,6 +21,7 @@ Every setting is optional. Run `bluepencil init` for a commented template.
 | `[check]` | see [Thresholds](thresholds.md) |
 | `[continuity]` | `ignore` |
 | `[[dismiss]]` | `passage`, `rules`; see [Dismissing findings](#dismissing-findings) |
+| `[cast]` | `complete`, `[[cast.characters]]` with `name`, `aliases`, `narrator`; see [Characters](#characters) |
 | `[model]` | `provider`, `model`, `effort`, `api_key_env`, `max_findings`, `timeout_secs`, `fallback`, `base_url`; see [Model providers](output.md#model-providers) |
 
 Command-line options override config values. `bluepencil config` prints the merged result and the file it came from.
@@ -42,6 +43,27 @@ A `habit` is about the whole document, so dismissing it in any sentence that use
 A kind you keep dismissing is listed less. After the first four, each entry that names a rule lowers that rule's [confidence](commands.md#review) across the project, and 20 more halve it. `review` and the editors then stop listing adverbs on speech tags after 14 dismissals, for instance, and *absolutely* or *utterly* after 30. To bring a kind back, remove entries or lower `confidence` under `[review]`. These numbers were chosen, not measured.
 
 In VS Code, or an editor that runs `bluepencil-lsp`, the quick fix **Dismiss … in this sentence** adds the entry for you. It uses the nearest `bluepencil.toml`, or creates one in the workspace folder.
+
+## Characters
+
+List the characters, and Narrative Graph counts every name and alias of one as the same person when it reads who speaks. `speakers` then shows the name you gave.
+
+```toml
+[[cast.characters]]
+name = "Elizabeth Bennet"
+aliases = ["Elizabeth", "Lizzy", "Miss Eliza"]
+
+[[cast.characters]]
+name = "Ishmael"
+narrator = true
+```
+
+- A capitalized alias matches where the text writes it that way. An alias in lower case, such as "the old man", matches the phrase however it is written.
+- `narrator` marks the one character who tells the story as "I", so that their lines go to them.
+- A name or alias can belong to only one character.
+- `complete = true` under `[cast]` gives lines only to the characters listed. Set it only when the list includes everyone who speaks; otherwise the lines of anyone left out lose their speaker.
+
+The list changes who speaks. It does not make a word Narrative Graph rejects as a name, such as "Sunday", count as one, so `echoes` can still report it.
 
 ## Editors
 

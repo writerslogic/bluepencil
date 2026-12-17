@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::dismiss::{Dismissal, Dismissals};
 use crate::lexicon::{ClicheList, FilterKind, HedgeKind, Lexicons, TagRegister, user};
-use crate::{AnalysisConfig, Diagnostic};
+use crate::{AnalysisConfig, Cast, Diagnostic};
 
 pub const FILE_NAME: &str = "bluepencil.toml";
 pub const TEMPLATE: &str = include_str!("templates/config.toml");
@@ -51,6 +51,8 @@ pub struct Config {
     pub review: Review,
     /// Findings to stop reporting.
     pub dismiss: Vec<Dismissal>,
+    /// The characters, so that their names are known and their lines attributed to them.
+    pub cast: Cast,
     pub model: Model,
 }
 
@@ -344,7 +346,9 @@ fn strs(v: &[String]) -> Vec<&str> {
 
 impl Config {
     pub fn parse(text: &str) -> Result<Self, ConfigError> {
-        toml::from_str(text).map_err(|err| ConfigError(err.to_string()))
+        let config: Self = toml::from_str(text).map_err(|err| ConfigError(err.to_string()))?;
+        config.cast.validate().map_err(|err| ConfigError::at("[cast]", err))?;
+        Ok(config)
     }
 
     /// The engine settings every interface runs with.
@@ -362,6 +366,7 @@ impl Config {
             rhythm_run: self.rhythm.run,
             rhythm_tolerance: self.rhythm.tolerance,
             starter_run: self.starters.run,
+            cast: self.cast.clone(),
             ..Default::default()
         }
     }

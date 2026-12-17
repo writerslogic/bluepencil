@@ -8,5 +8,6 @@ mod init;
 mod native_imports;
 mod report;
 mod schema;
+mod speakers;
 mod split;
 mod version_sync;

@@ -1,6 +1,7 @@
 //! Text analysis engine behind the `bluepencil` CLI.
 
 pub mod analysis;
+pub mod cast;
 #[cfg(feature = "config")]
 pub mod config;
 pub mod dismiss;
@@ -19,6 +20,7 @@ pub mod stats;
 pub mod text;
 
 pub use analysis::Finding;
+pub use cast::{Cast, Character};
 pub use document::{Document, Format, Heading, Paragraph, Sentence, Word};
 pub use engine::{
     AgreementExplanation, AgreementStrategy, AnalysisConfig, AnalysisDelta, AnalysisEngine, CancellationToken, Depth,

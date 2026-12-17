@@ -4,6 +4,20 @@ export type Diagnostic = 'adverbs' | 'filter' | 'hedges' | 'cliches' | 'tics' | 
 export interface ByteSpan { start: number; end: number }
 export type AgreementStrategy = 'incumbent' | 'lattice' | 'selective' | 'learned'
   | 'contextual' | 'contextual-always' | 'contextual-structure';
+/** A character the author names. */
+export interface CastCharacter {
+  /** The name to show, such as "Elizabeth Bennet". */
+  name: string;
+  /** Other names the text uses for the character, such as "Lizzy" or "Miss Bennet". */
+  aliases?: string[];
+  /** The character who tells the story as "I". */
+  narrator?: boolean;
+}
+export interface Cast {
+  characters?: CastCharacter[];
+  /** Whether `characters` lists everyone who speaks, so that dialogue is given only to them. */
+  complete?: boolean;
+}
 export interface AnalysisConfig {
   diagnostics?: Diagnostic[];
   depth?: 'immediate' | 'local' | 'contextual' | 'global';
@@ -27,6 +41,8 @@ export interface AnalysisConfig {
   agreement_strategy?: AgreementStrategy;
   agreement_min_margin?: number;
   extract_evidence?: boolean;
+  /** The characters, for the names and dialogue read when evidence is extracted. */
+  cast?: Cast;
   max_source_bytes?: number;
   memory_budget_bytes?: number;
 }

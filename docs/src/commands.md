@@ -212,7 +212,7 @@ Prints the JSON Schema (Draft 2020-12) of a command's `--json` output: `bluepenc
 
 ## speakers
 
-Who speaks and how much, by lines and words. Narrative Graph names each line's speaker from its tag or, without one, from the lines around it. A speaker less than 85% likely to be right is counted apart, under `guessed lines` and `guessed words` (`guessed_lines` and `guessed_words` in `--json`); Narrative Graph finds speakers at or above that bar right about nine times in ten. Dialogue with no speaker counts as `(unattributed)`.
+Who speaks and how much, by lines and words. Narrative Graph names each line's speaker from its tag or, without one, from the lines around it. A speaker less than 85% likely to be right is counted apart, under `guessed lines` and `guessed words` (`guessed_lines` and `guessed_words` in `--json`); Narrative Graph finds speakers at or above that bar right about nine times in ten. Dialogue with no speaker counts as `(unattributed)`. Characters listed under [`[cast]`](configuration.md#characters) appear under the name given there.
 
 ## split
 
