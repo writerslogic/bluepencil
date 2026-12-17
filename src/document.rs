@@ -863,7 +863,7 @@ impl Document {
             }
         }
         let mut names = HashSet::new();
-        self.mentioned_names(name_mentions(&graph, 0), &mut names);
+        self.mentioned_names(name_mentions(&graph.mentions, 0), &mut names);
         self.retain_capitalized(&mut names);
         self.names = names;
         if self.format != Format::Fountain {
@@ -933,10 +933,11 @@ impl Document {
         let mut speakers = Vec::new();
         let (options, context) = (self.cast.options(), self.cast.context());
         for part in part_spans(&self.paragraphs, limit) {
-            let Ok(graph) = narrative_graph::analyze_document_in(part.slice(&self.prose), &options, &context) else {
+            let Ok(graph) = narrative_graph::analyze_names_and_dialogue_in(part.slice(&self.prose), &options, &context)
+            else {
                 continue;
             };
-            self.mentioned_names(name_mentions(&graph, part.start), &mut names);
+            self.mentioned_names(name_mentions(&graph.mentions, part.start), &mut names);
             speakers.extend(graph.dialogue.lines.into_iter().flat_map(|line| {
                 let (speaker, confidence) = (line.speaker, line.confidence);
                 line.spoken_spans
@@ -1077,8 +1078,8 @@ fn sentence_shape(paragraphs: &[Paragraph]) -> impl Iterator<Item = SentenceShap
 }
 
 #[cfg(feature = "graph")]
-fn name_mentions(graph: &narrative_graph::DocumentAnalysis, offset: usize) -> impl Iterator<Item = Span> {
-    let names = graph.mentions.iter().filter(|m| m.kind == narrative_graph::MentionKind::Name);
+fn name_mentions(mentions: &[narrative_graph::CharacterMention], offset: usize) -> impl Iterator<Item = Span> {
+    let names = mentions.iter().filter(|m| m.kind == narrative_graph::MentionKind::Name);
     names.map(move |m| Span::new(m.span[0] + offset, m.span[1] + offset))
 }
 

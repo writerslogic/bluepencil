@@ -20,6 +20,19 @@ fn precomputed_evidence_reuses_extraction_and_preserves_unicode_offsets() {
 }
 
 #[test]
+fn chapters_read_the_same_names_and_dialogue_as_a_supplied_graph() {
+    let source = "Mara met Julian at the station. “I waited for you,” Mara said.\n\nJulian answered, “I came as soon as I could.” Mara smiled.";
+    let graph = Arc::new(narrative_graph::analyze_document(source, &Default::default()).unwrap());
+    let supplied = Document::with_graph("t", source, Format::Plain, graph);
+    let read = Document::parse_by_chapter("t", source, Format::Plain);
+    assert_eq!(read.dialogue.len(), 2);
+    assert_eq!(read.dialogue, supplied.dialogue);
+    let names = analysis::echoes::proper_nouns(&read);
+    assert!(names.contains("julian"));
+    assert_eq!(names, analysis::echoes::proper_nouns(&supplied));
+}
+
+#[test]
 fn smog_requires_thirty_complete_sentences() {
     assert!(analysis::readability::smog(&Document::parse("short", "A sentence.", Format::Plain)).is_none());
     let text = "Communication improves understanding. ".repeat(30);

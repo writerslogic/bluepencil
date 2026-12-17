@@ -4,6 +4,10 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Changed
+
+- Require Narrative Graph 0.7.3. Chapters, and texts over its size limit, are read with its names-and-dialogue reader, which skips events and relations. Output is unchanged; on one core `report` on *Moby-Dick* takes 382 ms instead of 486, and the editors finish an edit in about 13 ms instead of 16 (p95).
+
 ## [0.6.0]
 
 ### Added

@@ -23,7 +23,7 @@ pub(crate) struct Evidence {
 
 impl Evidence {
     fn read(chapter: &str, options: &narrative_graph::Options) -> Result<Self, String> {
-        let graph = narrative_graph::analyze_document(chapter, options).map_err(|err| err.to_string())?;
+        let graph = narrative_graph::analyze_names_and_dialogue(chapter, options).map_err(|err| err.to_string())?;
         // Narrative Graph refuses text long before its offsets outgrow 32 bits.
         let offsets = |span: [usize; 2]| span.map(|at| at as u32);
         let names = graph.mentions.iter().filter(|m| m.kind == MentionKind::Name).map(|m| offsets(m.span));
