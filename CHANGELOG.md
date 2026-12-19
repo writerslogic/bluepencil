@@ -4,6 +4,12 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.8.0]
+
+### Changed
+
+- Require Narrative Graph 0.8.1 and read English with its part-of-speech tagger, which the `graph` feature turns on. An `-ly` word it reads as an adjective or a name ("a kindly star", "Mr. Fernly") is no longer an adverb finding. An agreement repair is withdrawn when the word follows a determiner, number, preposition, adjective or verb and the tagger reads it as something other than a verb ("Setting sail to the rising wind"). After a noun or a pronoun the agreement rule still decides alone, since an agreement error misleads the tagger too ("The boy flirt"). In the 24 novels and 841 drafts: 181 fewer adverb findings, mostly names, adjectives and hyphenated nouns, and 9 fewer agreement reports; the 8 of those that were labeled were all wrong, and no labeled adverb or agreement finding that was right is lost.
+
 ## [0.7.0]
 
 ### Added

@@ -991,7 +991,19 @@ pub(crate) struct Check {
     pub model_used: bool,
 }
 
+/// The decision for the verb at `at`. A repair is withdrawn when the part-of-speech tagger reads the word as
+/// something other than a verb after a word that cannot be its subject, such as the noun in "this vow".
 pub(crate) fn check(doc: &Document, p: &Paragraph, s: &Sentence, at: usize, config: &crate::AnalysisConfig) -> Check {
+    let check = decide(doc, p, s, at, config);
+    match check.decision {
+        Decision::Repair { span, .. } if crate::analysis::pos::Tags::of(&doc.prose, s).not_verb(span) => {
+            Check { decision: Decision::Abstain, subject: None, model_used: check.model_used }
+        }
+        _ => check,
+    }
+}
+
+fn decide(doc: &Document, p: &Paragraph, s: &Sentence, at: usize, config: &crate::AnalysisConfig) -> Check {
     if config.agreement_strategy == AgreementStrategy::Incumbent {
         return Check {
             decision: super::observe(doc, p, s, at, config.agreement_in_quotes),
@@ -1032,6 +1044,9 @@ pub(crate) fn explain(
     let site = Site::new(p, s, at)?;
     let (lattice, ranking, scores, model_used) = site.assess(doc, p, config);
     let mut outcome = ranking.outcome(config.agreement_min_margin);
+    if outcome == AgreementOutcome::Repair && crate::analysis::pos::Tags::of(&doc.prose, s).not_verb(site.target.span) {
+        outcome = AgreementOutcome::Abstain;
+    }
     let form = |replacement| preserve_form(doc.text(site.target.span), lower(site.target), replacement);
     let mut readings = Vec::with_capacity(lattice.len);
     for (index, &path) in lattice.paths().iter().enumerate() {

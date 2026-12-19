@@ -453,6 +453,7 @@ fn agreement_leaves_literary_syntax_alone() {
         "Everybody present, except the prisoner, looked up.",
         "There was no young Mrs. Martin.",
         "Every stride of the horses and every turn of the wheels was a torment.",
+        "Setting sail to the rising wind, the lonely boat was swiftly drawn away.",
         "We can do things today that were impossible then.",
         "They were rebuilding America, one city block at a time.",
         "New text scrolled across the television screen, full of errors.",

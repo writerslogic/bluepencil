@@ -51,6 +51,7 @@ pub(crate) fn find_words(
     let tics = enabled(Diagnostic::Tics) && !lex.tics.is_empty();
     let filter = enabled(Diagnostic::Filter);
     let (hedges, cliches) = (enabled(Diagnostic::Hedges), enabled(Diagnostic::Cliches));
+    let tags = LazyCell::new(|| super::pos::Tags::of(prose, sentence));
     for (i, w) in sentence.words[words.clone()].iter().enumerate() {
         let i = i + words.start;
         if enabled(Diagnostic::Adverbs)
@@ -59,6 +60,7 @@ pub(crate) fn find_words(
             && !lex.not_adverbs.contains(&w.lower)
             && !super::adverbs::places_the_claim(&w.lower)
             && !super::hedges::in_name(prose, sentence, i)
+            && !tags.not_adverb(w.span)
         {
             out.push(Finding { rule: "adverb", message: w.lower.as_str().to_owned(), span: w.span });
         }

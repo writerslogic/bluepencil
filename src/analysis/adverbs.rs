@@ -39,4 +39,14 @@ mod tests {
         let found: Vec<_> = find(&doc, &Lexicons::default()).into_iter().map(|finding| finding.message).collect();
         assert_eq!(found, ["quickly", "utterly"]);
     }
+
+    #[cfg(feature = "graph")]
+    #[test]
+    fn adjectives_and_names_in_ly_are_not_adverbs() {
+        let text = "A kindly star twinkled above. She smiled kindly at Mr. Fernly. Gravely the men turned.";
+        let doc = Document::parse("t", text, crate::Format::Plain);
+        let found: Vec<_> = find(&doc, &Lexicons::default()).into_iter().map(|f| (f.message, f.span.start)).collect();
+        let at = |word: &str| text.find(word).expect("in the text");
+        assert_eq!(found, [("kindly".to_owned(), at("kindly at")), ("gravely".to_owned(), at("Gravely"))]);
+    }
 }

@@ -20,6 +20,7 @@ pub mod nominalization;
 pub mod outline;
 pub mod overuse;
 pub mod passive;
+pub(crate) mod pos;
 pub mod pov;
 pub mod profile;
 pub mod readability;
