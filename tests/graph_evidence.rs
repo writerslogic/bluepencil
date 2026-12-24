@@ -8,6 +8,11 @@ use std::sync::Arc;
 fn precomputed_evidence_reuses_extraction_and_preserves_unicode_offsets() {
     let source = "😀 Mara said, \"The café is quiet.\"";
     let evidence = Arc::new(narrative_graph::analyze_document(source, &Default::default()).unwrap());
+    let mut invalid = (*evidence).clone();
+    invalid.story.voices[0].roles[0].evidence.push([1, 4]);
+    let mut doc = Document::mechanical("test", source, Format::Plain);
+    assert!(doc.set_graph(Arc::new(invalid)).is_err());
+    assert!(doc.graph.is_none());
     let doc = Document::with_graph("test", source, Format::Plain, evidence.clone());
     assert!(Arc::ptr_eq(doc.graph.as_ref().unwrap(), &evidence));
     assert!(analysis::dialogue::ratio(&doc).dialogue_words > 0);
@@ -45,7 +50,7 @@ fn identical_masked_prose_reuses_evidence_across_source_revisions() {
     let doc = Document::mechanical("source.md", "# One\n\nMara said, “The café is quiet.”", Format::Markdown);
     let evidence = Arc::new(narrative_graph::analyze_document(&doc.prose, &Default::default()).unwrap());
     let mut engine = AnalysisEngine::from_document(doc, AnalysisConfig::default(), Lexicons::shared()).unwrap();
-    engine.set_evidence(0, evidence.clone()).unwrap();
+    engine.set_graph_document(0, evidence.clone()).unwrap();
     engine.replace(0, Span::new(2, 5), "Two").unwrap();
     assert_eq!(engine.revision(), 1);
     assert!(Arc::ptr_eq(engine.document().graph.as_ref().unwrap(), &evidence));
@@ -303,4 +308,17 @@ fn the_cast_names_speakers_and_the_narrator() {
         .map(|a| a.speaker.and_then(|id| cast.name_of(&id).map(str::to_owned)))
         .collect();
     assert_eq!(speakers, [Some("Elizabeth Bennet".to_owned()), Some("Ishmael".to_owned())]);
+}
+
+#[test]
+fn graph_feedback_checks_the_editor_revision_before_replacing_evidence() {
+    let doc = Document::mechanical("editor", "Mara met Inez. “Wait.”", Format::Plain);
+    let mut engine = AnalysisEngine::from_document(doc, AnalysisConfig::default(), Lexicons::shared()).unwrap();
+    let feedback = narrative_graph::Context::default();
+    engine.set_graph_feedback(0, &feedback).unwrap();
+    engine.replace(0, Span::new(0, 4), "Nora").unwrap();
+    assert!(engine.set_graph_feedback(0, &feedback).is_err());
+    engine.set_graph_feedback(1, &feedback).unwrap();
+    let graph = engine.document().graph.as_ref().unwrap();
+    assert!(graph.characters.iter().any(|character| character.id == "nora"));
 }

@@ -14,6 +14,21 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+env:
+  GNU_BASE: ubuntu:22.04@sha256:f8094bc50f643efc04935a4bc01e4050c7e117cfaefc6653c8215aa876f7762f
+  PACKED_SMOKE: |
+    cd packed
+    sha256sum -c SHA256SUMS
+    mkdir -p node_modules/bluepencil-node
+    tar -xzf bluepencil-node-*.tgz -C node_modules/bluepencil-node --strip-components=1
+    export BLUEPENCIL_PACKAGE="$PWD/node_modules/bluepencil-node"
+    node --test ../crates/bluepencil-node/tests/api.test.cjs
+    node --test ../crates/bluepencil-node/tests/browser.test.mjs
+    node --input-type=module -e 'import("bluepencil-node").then(m => { if (!m.report("A cold river.")) process.exit(1); })'
+    node --input-type=module -e 'import("bluepencil-node/browser").then(m => { if (typeof m.AnalysisSession !== "function") process.exit(1); })'
+    cp ../crates/bluepencil-node/tests/types.test.mts .
+    node ../crates/bluepencil-node/node_modules/typescript/bin/tsc --noEmit --strict --target es2022 --module nodenext --moduleResolution nodenext --typeRoots ../crates/bluepencil-node/node_modules/@types --types node types.test.mts
+
 jobs:
   build:
     strategy:
@@ -24,7 +39,7 @@ jobs:
             target: x86_64-apple-darwin
           - host: macos-latest
             target: aarch64-apple-darwin
-          - host: ubuntu-latest
+          - host: ubuntu-24.04
             target: x86_64-unknown-linux-gnu
           - host: ubuntu-24.04-arm
             target: aarch64-unknown-linux-gnu
@@ -37,14 +52,34 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec
+        if: runner.os != 'Linux'
         with:
           targets: ${{ matrix.target }}
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        if: runner.os != 'Linux'
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: 24
       - run: npm ci
+        if: runner.os != 'Linux'
       - run: npx --no-install napi build --platform --release --no-js --target ${{ matrix.target }}
+        if: runner.os != 'Linux'
+      - name: Build addon on the Linux GNU baseline
+        if: runner.os == 'Linux'
+        env:
+          RUST_TARGET: ${{ matrix.target }}
+        run: |
+          node_root="$(dirname "$(dirname "$(command -v node)")")"
+          docker run --rm -v "$GITHUB_WORKSPACE:/w" -v "$node_root:/node:ro" -w /w/crates/bluepencil-node -e RUST_TARGET \
+            "$GNU_BASE" bash -euc '
+              apt-get update
+              apt-get install -y --no-install-recommends build-essential ca-certificates curl
+              curl -fsS https://sh.rustup.rs -o /tmp/rustup-init.sh
+              sh /tmp/rustup-init.sh -y --profile minimal --target "$RUST_TARGET"
+              export PATH="/node/bin:/root/.cargo/bin:$PATH"
+              npm ci
+              npx --no-install napi build --platform --release --no-js --target "$RUST_TARGET"
+            '
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: bindings-${{ matrix.target }}
@@ -100,7 +135,7 @@ jobs:
             target: x86_64-apple-darwin
           - host: macos-latest
             target: aarch64-apple-darwin
-          - host: ubuntu-latest
+          - host: ubuntu-24.04
             target: x86_64-unknown-linux-gnu
           - host: ubuntu-24.04-arm
             target: aarch64-unknown-linux-gnu
@@ -120,21 +155,15 @@ jobs:
           name: npm-tarball
           path: packed
       - name: Install and exercise exact tarball
+        if: runner.os != 'Linux'
         shell: bash
-        env:
-          TARGET: ${{ matrix.target }}
+        run: bash -euc "$PACKED_SMOKE"
+      - name: Test installed package on the Linux GNU baseline
+        if: runner.os == 'Linux'
         run: |
-          cd packed
-          sha256sum -c SHA256SUMS
-          mkdir -p node_modules/bluepencil-node
-          tar -xzf bluepencil-node-*.tgz -C node_modules/bluepencil-node --strip-components=1
-          export BLUEPENCIL_PACKAGE="$PWD/node_modules/bluepencil-node"
-          node --test ../crates/bluepencil-node/tests/api.test.cjs
-          node --test ../crates/bluepencil-node/tests/browser.test.mjs
-          node --input-type=module -e 'import("bluepencil-node").then(m => { if (!m.report("A cold river.")) process.exit(1); })'
-          node --input-type=module -e 'import("bluepencil-node/browser").then(m => { if (typeof m.AnalysisSession !== "function") process.exit(1); })'
-          cp ../crates/bluepencil-node/tests/types.test.mts .
-          node ../crates/bluepencil-node/node_modules/typescript/bin/tsc --noEmit --strict --target es2022 --module nodenext --moduleResolution nodenext --typeRoots ../crates/bluepencil-node/node_modules/@types --types node types.test.mts
+          node_root="$(dirname "$(dirname "$(command -v node)")")"
+          docker run --rm -v "$PWD:/w" -v "$node_root:/node:ro" -w /w -e PACKED_SMOKE \
+            "$GNU_BASE" bash -euc 'export PATH="/node/bin:$PATH"; bash -euc "$PACKED_SMOKE"'
   publish:
     needs: install
     if: github.event_name == 'push' && github.ref_type == 'tag'

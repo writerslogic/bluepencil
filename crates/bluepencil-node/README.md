@@ -1,6 +1,6 @@
 # BluePencil for Node.js
 
-WritersLogic mechanical prose analysis in Rust. The unified package contains native addons for macOS x64/arm64, Linux glibc x64/arm64, and Windows x64. Node 18+; no installation scripts or downloads. Unsupported platforms fail explicitly.
+WritersLogic mechanical prose analysis in Rust. The unified package contains native addons for macOS x64/arm64, Linux x64/arm64 with glibc 2.35 or newer, and Windows x64. Node 18+; no installation scripts or downloads. Unsupported platforms fail explicitly.
 
 ```js
 import { report, checkStyle, findEchoes } from 'bluepencil-node';
@@ -27,7 +27,7 @@ const { revision, findings, status } = await session.currentFindings();
 await session.close();
 ```
 
-Edits use UTF-8 byte ranges in submission order. Apply each returned mutation delta before its progressive events. IDs remain stable for reusable local findings; `removed` deletes findings and `relocated` translates all findings for a paragraph owner by `to - from`. Every result carries a revision and sequence; rule assessment distinguishes unassessed, incomplete and finalized analysis. `pending: 0` alone does not mean every rule was assessed. `configure` supplies a full configuration (omitted fields use defaults); `setEvidence(revision, evidence)` accepts published Narrative Graph document analysis. Disable automatic extraction when the application owns upstream evidence. Shared position helpers use one-based lines and UTF-16 columns.
+Edits use UTF-8 byte ranges in submission order. Apply each returned mutation delta before its progressive events. IDs remain stable for reusable local findings; `removed` deletes findings and `relocated` translates all findings for a paragraph owner by `to - from`. Every result carries a revision and sequence; rule assessment distinguishes unassessed, incomplete and finalized analysis. `pending: 0` alone does not mean every rule was assessed. `configure` supplies a full configuration (omitted fields use defaults); `setEvidence(revision, evidence)` accepts Narrative Graph’s Rust JSON document analysis for the revision’s masked prose, with snake_case fields and UTF-8 byte spans. The JavaScript result of `analyzeDocumentNapi` uses camelCase fields and UTF-16 spans. Disable automatic extraction when the application owns upstream evidence. Shared position helpers use one-based lines and UTF-16 columns.
 
 `cancel` pauses between work units, `resume` continues, and edits supersede the previous analysis queue. Submission promises are bounded to 128 outstanding operations; queue saturation rejects explicitly. Global diagnostics and upstream extraction may exceed a single cooperative deadline, but run off the JavaScript event loop. Existing stateless functions are synchronous batch APIs. `NativeAnalysisSession` is the low-level bridge for dedicated workers.
 

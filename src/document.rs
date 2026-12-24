@@ -912,6 +912,7 @@ impl Document {
             .iter()
             .map(|m| m.span)
             .chain(graph.dialogue.lines.iter().flat_map(|line| line.spoken_spans.iter().copied()))
+            .chain(graph.story.spans())
         {
             if start > end
                 || end > self.prose.len()
