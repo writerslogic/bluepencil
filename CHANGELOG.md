@@ -4,6 +4,14 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-23
+
+### Changed
+
+- Require Narrative Graph 0.9.1.
+- Validate the structured Narrative Graph evidence retained for the current
+  prose revision, including voice role evidence ranges.
+
 ## [0.8.0]
 
 ### Changed

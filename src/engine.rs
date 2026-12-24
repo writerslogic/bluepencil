@@ -1041,6 +1041,16 @@ impl AnalysisEngine {
         revision: u64,
         evidence: Arc<crate::narrative_graph::DocumentAnalysis>,
     ) -> Result<AnalysisDelta, &'static str> {
+        self.set_graph_document(revision, evidence)
+    }
+
+    /// Attach Narrative Graph analysis for the current revision's masked prose.
+    #[cfg(feature = "graph")]
+    pub fn set_graph_document(
+        &mut self,
+        revision: u64,
+        evidence: Arc<crate::narrative_graph::DocumentAnalysis>,
+    ) -> Result<AnalysisDelta, &'static str> {
         if revision != self.revision {
             return Err("evidence revision is obsolete");
         }
@@ -1051,6 +1061,21 @@ impl AnalysisEngine {
         let removed = self.invalidate_mask(self.config.evidence_mask());
         self.requeue();
         Ok(self.delta(Vec::new(), removed, Vec::new(), false, false))
+    }
+
+    /// Reanalyze the revision's masked prose with external Narrative Graph evidence.
+    #[cfg(feature = "graph")]
+    pub fn set_graph_feedback(
+        &mut self,
+        revision: u64,
+        feedback: &crate::narrative_graph::Context,
+    ) -> Result<AnalysisDelta, &'static str> {
+        if revision != self.revision {
+            return Err("evidence revision is obsolete");
+        }
+        let graph = crate::narrative_graph::analyze_document_in(&self.doc.prose, &self.doc.graph_options(), feedback)
+            .map_err(|_| "Narrative Graph rejected the evidence")?;
+        self.set_graph_document(revision, Arc::new(graph))
     }
 
     pub fn clear_caches(&mut self) -> AnalysisDelta {
