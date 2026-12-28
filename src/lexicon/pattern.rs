@@ -387,7 +387,7 @@ pub(crate) fn inflections(base: &str) -> Vec<String> {
     let doubles = chars.len() > 2
         && vowel_groups == 1
         && !vowel(&last)
-        && !matches!(last, 'w' | 'x' | 'y')
+        && !matches!(last, 'w'..='y')
         && vowel(&chars[chars.len() - 2])
         && !(vowel(&chars[chars.len() - 3])
             && !(chars[chars.len() - 3] == 'u' && chars.len() > 3 && chars[chars.len() - 4] == 'q'));

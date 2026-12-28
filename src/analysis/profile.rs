@@ -78,19 +78,20 @@ impl ProfileTotals {
 
     pub fn values(self) -> ProfileValues {
         let words = self.words as f64;
-        let share = |n: usize| (self.words > 0).then(|| n as f64 / words);
+        let share = |n: usize| (self.words > 0).then_some(n as f64 / words);
         let readable = self.words > 0 && self.sentences > 0;
         let readability = self.readability();
         ProfileValues {
-            lexical_diversity: (self.diversity_windows > 0).then(|| self.diversity_sum / self.diversity_windows as f64),
-            sentence_length: readable.then(|| words / self.sentences as f64),
+            lexical_diversity: (self.diversity_windows > 0)
+                .then_some(self.diversity_sum / self.diversity_windows as f64),
+            sentence_length: readable.then_some(words / self.sentences as f64),
             reading_ease: readable.then_some(readability.flesch_reading_ease),
             grade: readable.then_some(readability.flesch_kincaid_grade),
             modifiers: share(self.adjectives + self.adverbs),
             adjectives: share(self.adjectives),
             adverbs: share(self.adverbs),
             pauses: share(self.pauses).map(|v| v * 100.0),
-            valence: (self.sentences > 0).then(|| self.valence_sum / self.sentences as f64),
+            valence: (self.sentences > 0).then_some(self.valence_sum / self.sentences as f64),
         }
     }
 }
