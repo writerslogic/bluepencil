@@ -4,6 +4,18 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-28
+
+### Changed
+
+- Require Narrative Graph 0.11.0, which names speakers with newly fitted models. Some lines that
+  `speakers` counted as `(unattributed)` now name a speaker with a low chance of being right; they
+  count under `guessed lines`, and Node gives the chance in `speakerConfidence`.
+- Reading a 127,000-word novel takes about a fifth longer (about 210 ms instead of 173 ms), and
+  95% of edits are fully analyzed within 14 ms instead of 12 ms.
+- **Breaking in Rust:** the re-exported `narrative_graph::DialogueLine` has a new field,
+  `possible_speakers`, and `ReaderEvidence` has a new field, `answers`.
+
 ## [0.9.0] - 2026-12-23
 
 ### Changed
