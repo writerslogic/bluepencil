@@ -163,3 +163,36 @@ visible to the eye
 whether or not
 while at the same time
 written down
+
+# Doubled wording added 2026-12-27; measured with the additions to cliche-fiction.txt.
+a.m. in the morning
+{awful|great|horrible|overwhelming|strong|sudden|terrible} feeling of {anger|dread|fear|grief|guilt|joy|panic|relief|sadness|shame}
+blended together
+blue in {color|colour}
+both of {poss} two
+{clap} {poss} hands together
+close scrutiny
+{descend} down
+disorganized mess
+{enter} into the {room|house|building|kitchen|hall|office}
+exact replica
+{fall} down to the {ground|floor}
+hurried quickly
+invited guests
+nodded {poss} head {yes|in agreement}
+{nod} {poss} head
+old antique
+p.m. {at night|in the evening|in the afternoon}
+positive {improvement|benefit}
+previous {experience|history} in the past
+ran quickly
+rushed quickly
+{scream|shout|yell} loudly
+separate {pieces|entities}
+{shrug} {poss} shoulders
+slightly ajar
+small little
+sprinted quickly
+sudden {jolt|start} of surprise
+tiptoed quietly
+whispered {quietly|softly}

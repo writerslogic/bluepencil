@@ -760,6 +760,20 @@ fn agreement_quantity_evidence_stays_within_the_sentence() {
 }
 
 #[test]
+fn usage_rechecks_counts_after_an_edit_elsewhere() {
+    let config = AnalysisConfig { diagnostics: vec![Diagnostic::Usage], ..Default::default() };
+    let mut doc =
+        AnalysisEngine::new("t", "Two dogs.\n\nIts for me. I saw 3 cats.", Format::Plain, config, Lexicons::shared())
+            .unwrap();
+    finish(&mut doc);
+    let rules = |engine: &AnalysisEngine| engine.findings(None).into_iter().map(|f| f.finding.rule).collect::<Vec<_>>();
+    assert_eq!(rules(&doc), ["homonym"]);
+    doc.replace(doc.revision(), Span::new(0, 0), "Four birds. ").unwrap();
+    assert_matches_fresh(&mut doc);
+    assert_eq!(rules(&doc), ["homonym", "numeral"]);
+}
+
+#[test]
 fn a_diagnostic_reports_only_the_rules_it_names() {
     let quoted = "“Stop,” she exclaimed. “No,” he shrugged. “Wait,” she said softly.\n\n";
     let run = "She really walked very slowly to the door. She felt the door was locked by the guard. \

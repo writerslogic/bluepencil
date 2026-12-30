@@ -76,3 +76,81 @@ pang of
 {see} better days
 the only sound
 {wash} over {obj}
+
+# Stock phrases added 2026-12-27. With the additions to redundancies.txt, 75 of 79 notes in 130 unseen
+# novels and stories were judged worth showing, by an agent and not by a person.
+a blessing in disguise
+a chill in the air
+a deer in {the|} headlights
+a sight for sore eyes
+a sinking feeling
+a sixth sense
+a wave of {nausea|relief|panic|grief|sadness|exhaustion} {washed|swept|crashed|rolled}
+as if on cue
+avoid like the plague
+beads of sweat
+{bite} off more than
+blind as a bat
+{blood|face} drained of color
+{bright|gleaming|pearly} white teeth
+clear as {a bell|day|crystal|mud}
+cold sweat
+could cut the tension
+could {hear|have heard} a pin drop
+crack of dawn
+crystal clear
+cut like a knife
+dead of night
+drenched in sweat
+eyes wide as saucers
+eyes {sparkled|twinkled|danced} with
+eyes {were|} like saucers
+fire in {whose} eyes
+for all intents and purposes
+from head to toe
+ghost of a smile
+{grin} from ear to ear
+happy as a clam
+hard as a rock
+heart ...1 {verb:beat|verb:pound|verb:hammer|verb:thump} like {a|}
+heart ...1 {verb:break|verb:shatter} into
+heart in {whose} {mouth|throat}
+hit {whose|} like a ton of bricks
+{hit} {obj} like a {ton of bricks|freight train|punch}
+hung in the balance
+in the blink of an eye
+in the heat of the moment
+like a house on fire
+like a kid in a candy store
+like a ton of bricks
+like there was no tomorrow
+love at first sight
+on the edge of {whose} seat
+pale as {a sheet|death|snow}
+pit of {whose} stomach
+pretty as a picture
+quick as a flash
+quick as lightning
+sick to {poss} stomach
+silence {fell|descended} over the room
+skeletons in {whose} closet
+slow as molasses
+smooth as silk
+snug as a bug
+solid as a rock
+{stare} daggers
+sweat {bead} on
+swept off {whose} feet
+{take} {poss} breath away
+the ball {is|was} in {whose} court
+the last straw
+the rest is history
+the silence {verb:stretch} between
+two birds with one stone
+until the cows come home
+weak in the knees
+went up in smoke
+when all was said and done
+with a heavy heart
+with every fiber
+wouldn't hurt a fly

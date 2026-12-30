@@ -1,6 +1,8 @@
 export const MAX_INPUT_BYTES = 16 * 1024 * 1024;
 
 export const rules = {
+  homonym: { label: "Possible word mix-up", plural: "Word mix-ups", why: "Check whether a similar-sounding word fits the sentence." },
+  numeral: { label: "Number style", plural: "Number styles", why: "The surrounding prose usually spells out counts of this size." },
   "subject-verb-agreement": { label: "Subject–verb agreement", plural: "Agreement", why: "The verb form can be adjusted to agree with its subject." },
   "repeated-phrase": { label: "Repeated phrase", plural: "Repeated phrases", why: "A phrase of four to six words appears at least three times. Check whether it is a deliberate refrain or a habit." },
   "repeated-starter": { label: "Repeated opening", plural: "Repeated openings", why: "Several narration sentences begin the same way. Repetition can create emphasis; keep it when the rhythm is intentional." },
@@ -29,9 +31,9 @@ export const rules = {
 };
 
 export const groups = [
-  { id: "grammar", label: "Grammar", color: "#a1d5cd", rules: ["subject-verb-agreement"] },
+  { id: "grammar", label: "Grammar", color: "#a1d5cd", rules: ["subject-verb-agreement", "homonym"] },
   { id: "repetition", label: "Repetition", color: "#9bbfff", rules: ["habit", "echo", "repeated-phrase", "repeated-starter"] },
-  { id: "style", label: "Style", color: "#e2ba75", rules: ["nominal", "cliche-idiom", "cliche-fiction", "cliche-essay", "redundancy", "ai-prose", "passive", "filter", "hedge", "filler", "intensifier", "pacing", "adverb"] },
+  { id: "style", label: "Style", color: "#e2ba75", rules: ["numeral", "nominal", "cliche-idiom", "cliche-fiction", "cliche-essay", "redundancy", "ai-prose", "passive", "filter", "hedge", "filler", "intensifier", "pacing", "adverb"] },
   { id: "rhythm", label: "Rhythm", color: "#7dcfb2", rules: ["long-sentence", "monotony"] },
   { id: "dialogue", label: "Dialogue", color: "#e3a3c5", rules: ["dialogue-tag", "dialogue-beat", "adverbial-tag"] },
   { id: "narrative", label: "Narrative", color: "#c5a4f4", rules: ["tense-drift", "pov-drift"] },

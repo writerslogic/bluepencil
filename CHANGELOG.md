@@ -4,6 +4,13 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Added
+
+- 106 stock and redundant phrases that the bundled lists lacked.
+- `analysis::mixups`: words and set phrases written for one they sound like ("its a pity", "free reign").
+- `analysis::numerals`: digits that count things in prose that spells such numbers out.
+- The global `usage` diagnostic reports both checks in sessions and in `review --all`.
+
 ## [0.10.0] - 2026-12-28
 
 ### Changed

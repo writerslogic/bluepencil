@@ -2,6 +2,8 @@
 
 /// `(rule, label, why it was flagged)` for every finding the analysis engine reports.
 pub const RULES: &[(&str, &str, &str)] = &[
+    ("homonym", "Possible word mix-up", "Check whether a similar-sounding word fits the sentence."),
+    ("numeral", "Number style", "The surrounding prose usually spells out counts of this size."),
     ("subject-verb-agreement", "Subject–verb agreement", "The verb form can be adjusted to agree with its subject."),
     (
         "repeated-phrase",

@@ -1,6 +1,6 @@
 import { EventEmitter } from 'node:events';
 
-export type Diagnostic = 'adverbs' | 'filter' | 'hedges' | 'cliches' | 'tics' | 'passive' | 'nominalizations' | 'rhythm' | 'starters' | 'echoes' | 'repetition' | 'tense' | 'pov' | 'dialogue-tags' | 'agreement';
+export type Diagnostic = 'adverbs' | 'filter' | 'hedges' | 'cliches' | 'tics' | 'passive' | 'nominalizations' | 'rhythm' | 'starters' | 'echoes' | 'repetition' | 'tense' | 'pov' | 'dialogue-tags' | 'agreement' | 'usage';
 export interface ByteSpan { start: number; end: number }
 export type AgreementStrategy = 'incumbent' | 'lattice' | 'selective' | 'learned'
   | 'contextual' | 'contextual-always' | 'contextual-structure';

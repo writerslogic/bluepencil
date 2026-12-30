@@ -35,9 +35,10 @@ pub enum Diagnostic {
     DialogueTags,
     /// Finite English subject–verb agreement with a single-span replacement.
     Agreement,
+    Usage,
 }
 impl Diagnostic {
-    pub const ALL: [Self; 15] = [
+    pub const ALL: [Self; 16] = [
         Self::Adverbs,
         Self::Filter,
         Self::Hedges,
@@ -53,6 +54,7 @@ impl Diagnostic {
         Self::Pov,
         Self::DialogueTags,
         Self::Agreement,
+        Self::Usage,
     ];
     /// The rule names its findings can carry.
     pub const fn rules(self) -> &'static [&'static str] {
@@ -92,6 +94,7 @@ impl Diagnostic {
             Self::Tense => &["tense-drift"],
             Self::Pov => &["pov-drift"],
             Self::DialogueTags => &["dialogue-tag", "dialogue-beat", "adverbial-tag"],
+            Self::Usage => &["homonym", "numeral"],
             Self::Agreement => &[agreement::RULE],
         }
     }
@@ -104,7 +107,7 @@ impl Diagnostic {
     fn depth(self) -> Depth {
         if self.local() {
             Depth::Local
-        } else if matches!(self, Self::Repetition | Self::Tense | Self::Pov) {
+        } else if matches!(self, Self::Usage | Self::Repetition | Self::Tense | Self::Pov) {
             Depth::Global
         } else {
             Depth::Contextual
@@ -506,6 +509,7 @@ enum ContextRule {
     Starters(starters::StarterStream),
     DialogueTags,
     Drift(drift::DriftStream),
+    Usage { counts: analysis::numerals::Counts, emitting: bool },
 }
 
 struct ContextScan {
@@ -524,6 +528,7 @@ impl ContextScan {
             )),
             Diagnostic::Starters => ContextRule::Starters(starters::StarterStream::new(config.starter_run)),
             Diagnostic::DialogueTags => ContextRule::DialogueTags,
+            Diagnostic::Usage => ContextRule::Usage { counts: Default::default(), emitting: false },
             Diagnostic::Tense | Diagnostic::Pov => ContextRule::Drift(drift::DriftStream::new(
                 if diagnostic == Diagnostic::Tense { drift::Signal::Tense } else { drift::Signal::Person },
                 config.drift_run,
@@ -574,6 +579,14 @@ impl ContextScan {
             }
             let Some(p) = doc.paragraphs.get(self.paragraph) else {
                 match &mut self.rule {
+                    ContextRule::Usage { counts, emitting } => {
+                        if !*emitting && counts.has_outliers() {
+                            *emitting = true;
+                            self.paragraph = 0;
+                            self.sentence = 0;
+                            continue;
+                        }
+                    }
                     ContextRule::Rhythm(stream) => stream.finish(out),
                     ContextRule::Starters(stream) => stream.finish(out),
                     ContextRule::DialogueTags | ContextRule::Drift(_) => unreachable!("rule has its own cursor"),
@@ -581,6 +594,15 @@ impl ContextScan {
                 return true;
             };
             match &mut self.rule {
+                ContextRule::Usage { counts, emitting } => {
+                    let sentence = &p.sentences[self.sentence];
+                    if *emitting {
+                        counts.emit(doc, sentence, out);
+                    } else {
+                        analysis::mixups::observe(doc, sentence, out);
+                        counts.observe(doc, sentence);
+                    }
+                }
                 ContextRule::Rhythm(stream) => {
                     if !stream.observe(&doc.prose, p, self.sentence, out) {
                         continue;
@@ -602,7 +624,7 @@ impl ContextScan {
         match &self.rule {
             ContextRule::Rhythm(stream) => stream.retained_bytes(),
             ContextRule::Drift(stream) => stream.retained_bytes(),
-            ContextRule::Starters(_) | ContextRule::DialogueTags => 0,
+            ContextRule::Starters(_) | ContextRule::DialogueTags | ContextRule::Usage { .. } => 0,
         }
     }
 }
