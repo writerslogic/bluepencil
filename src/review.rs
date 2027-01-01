@@ -76,7 +76,7 @@ pub fn confidence(doc: &Document, dismissed: &Dismissed, finding: &FindingRef<'_
 
 fn measured(doc: &Document, finding: &FindingRef<'_>) -> u8 {
     let text = || doc.text(finding.span);
-    let quoted = || overlaps_dialogue(doc, finding.span);
+    let quoted = || doc.overlaps_dialogue(finding.span);
     // Long sentences and runs begin their message with the number of words or sentences.
     let count = || finding.message.split(' ').next().and_then(|n| n.parse::<usize>().ok()).unwrap_or(0);
     let among = |words: &[&str]| {
@@ -233,7 +233,7 @@ fn undismissed_phrases<'a>(engine: &'a AnalysisEngine, dismissed: &Dismissed) ->
 fn worth_showing(doc: &Document, finding: &FindingRef<'_>) -> bool {
     match finding.rule {
         "echo" | "tense-drift" | "pov-drift" => !crosses_heading(doc, finding.span),
-        "monotony" | "repeated-starter" => !overlaps_dialogue(doc, finding.span) && !crosses_heading(doc, finding.span),
+        "monotony" | "repeated-starter" => !doc.overlaps_dialogue(finding.span) && !crosses_heading(doc, finding.span),
         "dialogue-tag" | "dialogue-beat" | "adverbial-tag" => doc.format != Format::Fountain,
         _ => true,
     }
@@ -242,11 +242,6 @@ fn worth_showing(doc: &Document, finding: &FindingRef<'_>) -> bool {
 fn crosses_heading(doc: &Document, span: Span) -> bool {
     let next = doc.headings.partition_point(|heading| heading.span.start <= span.start);
     doc.headings.get(next).is_some_and(|heading| heading.span.start < span.end)
-}
-
-fn overlaps_dialogue(doc: &Document, span: Span) -> bool {
-    let next = doc.dialogue.partition_point(|dialogue| dialogue.end <= span.start);
-    doc.dialogue.get(next).is_some_and(|dialogue| dialogue.start < span.end)
 }
 
 #[cfg(test)]
@@ -304,8 +299,9 @@ mod tests {
             ("She felt the door open.", "filter", false),
         ] {
             let has = |least| shown(text, least).iter().any(|(found, _)| *found == rule);
-            assert!(has(0), "{text}");
-            assert_eq!(has(CONFIDENCE), strong, "{text}");
+            let assessed = rule != "dialogue-beat" || cfg!(feature = "graph");
+            assert_eq!(has(0), assessed, "{text}");
+            assert_eq!(has(CONFIDENCE), assessed && strong, "{text}");
         }
     }
 
@@ -326,13 +322,19 @@ mod tests {
     #[test]
     fn a_kind_the_writer_keeps_dismissing_is_shown_no_more() {
         let text = "“Fine,” she shrugged. It sent shivers down her spine.";
-        let rules = |times| {
-            let dismissals = vec![("A sentence from another chapter.", "dialogue-beat"); times];
+        let rules = |rule, times| {
+            let dismissals = vec![("A sentence from another chapter.", rule); times];
             shown_after(text, CONFIDENCE, &dismissals).into_iter().map(|(rule, _)| rule).collect::<Vec<_>>()
         };
-        assert_eq!(rules(0), ["dialogue-beat", "cliche-fiction"]);
-        assert_eq!(rules(52), ["dialogue-beat", "cliche-fiction"]);
-        assert_eq!(rules(53), ["cliche-fiction"]);
+        if cfg!(feature = "graph") {
+            assert_eq!(rules("dialogue-beat", 0), ["dialogue-beat", "cliche-fiction"]);
+            assert_eq!(rules("dialogue-beat", 52), ["dialogue-beat", "cliche-fiction"]);
+            assert_eq!(rules("dialogue-beat", 53), ["cliche-fiction"]);
+        } else {
+            assert_eq!(rules("cliche-fiction", 0), ["cliche-fiction"]);
+            assert_eq!(rules("cliche-fiction", 48), ["cliche-fiction"]);
+            assert!(rules("cliche-fiction", 49).is_empty());
+        }
     }
 
     #[test]
@@ -355,6 +357,6 @@ mod tests {
         let long = |words: usize| format!("{}end.", "one ".repeat(words - 1));
         let sentence = |text: &str| shown(text, CONFIDENCE).iter().any(|(rule, _)| *rule == "long-sentence");
         assert!(!sentence(&long(45)) && sentence(&long(46)));
-        assert!(!sentence(&format!("“{}”", long(56))));
+        assert_eq!(sentence(&format!("“{}”", long(56))), !cfg!(feature = "graph"));
     }
 }

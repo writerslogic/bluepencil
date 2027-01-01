@@ -10,7 +10,7 @@ use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::mpsc::{Receiver, channel};
 use std::time::Duration;
 
-use bluepencil::config::Project;
+use bluepencil::config::{Config, Project};
 use bluepencil::{AnalysisEngine, CancellationToken, Format, review};
 use serde_json::{Value, json};
 use tower_lsp::lsp_types::Url;
@@ -102,8 +102,7 @@ impl Server {
             }
         });
         let mut server = Self { process, input, messages, sent: 0 };
-        let id = server.request("initialize", json!({ "capabilities": {} }));
-        server.until(|message| (message["id"] == id).then_some(()));
+        server.request("initialize", json!({ "capabilities": {} }));
         server.notify("initialized", json!({}));
         server
     }
@@ -118,20 +117,39 @@ impl Server {
         self.send(&json!({ "jsonrpc": "2.0", "method": method, "params": params }));
     }
 
-    fn request(&mut self, method: &str, params: Value) -> u64 {
+    fn request(&mut self, method: &str, params: Value) -> Value {
         self.sent += 1;
         self.send(&json!({ "jsonrpc": "2.0", "id": self.sent, "method": method, "params": params }));
-        self.sent
-    }
-
-    /// The first value `pick` finds in a message.
-    fn until<T>(&self, mut pick: impl FnMut(&Value) -> Option<T>) -> T {
         loop {
             let message = self.messages.recv_timeout(Duration::from_secs(30)).expect("the server stopped answering");
-            if let Some(picked) = pick(&message) {
-                return picked;
+            if message["id"] == self.sent {
+                return message;
             }
         }
+    }
+
+    fn dismissal(&mut self, uri: &Url, text: &str, rule: &str, passage: &str) -> Value {
+        let (line, row) = text.lines().enumerate().find(|(_, row)| row.contains(passage)).unwrap();
+        let range = json!({
+            "start": { "line": line, "character": 0 },
+            "end": { "line": line, "character": row.encode_utf16().count() }
+        });
+        let response = self.request(
+            "textDocument/codeAction",
+            json!({ "textDocument": { "uri": uri }, "range": range, "context": { "diagnostics": [] } }),
+        );
+        let command = response["result"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|action| &action["command"])
+            .find(|command| {
+                let arg = &command["arguments"][0];
+                command["command"] == "bluepencil.dismiss" && arg["rule"] == rule && arg["passage"] == passage
+            })
+            .expect("missing dismissal action");
+        assert!(command["arguments"][0]["publication"].as_str().is_some_and(|s| !s.is_empty()));
+        json!({ "command": command["command"], "arguments": command["arguments"] })
     }
 
     /// Reads diagnostics for `text` until they are `expected`; partial results may come first.
@@ -221,21 +239,40 @@ fn the_cli_and_the_language_server_agree_through_edits_and_dismissals() {
     assert_eq!(command_line(&file, false), expected);
     server.publishes(&edited, &expected);
 
+    let agreement = "The box of nails were heavy, and she walked slowly and quietly to the window.";
+    let stale = server.dismissal(&uri, &edited, "subject-verb-agreement", agreement);
+
     // The language server reads the project again when its configuration changes.
     let config = dir.path().join("bluepencil.toml");
     let settings = std::fs::read_to_string(&config).unwrap();
-    std::fs::write(&config, format!("[review]\nconfidence = 0\n\n{settings}")).unwrap();
+    let reviewed = format!("[review]\nconfidence = 0\n\n{settings}");
+    std::fs::write(&config, &reviewed).unwrap();
     let changed = json!({ "changes": [{ "uri": Url::from_file_path(&config).unwrap(), "type": 2 }] });
     server.notify("workspace/didChangeWatchedFiles", changed.clone());
     let expected = library(dir.path(), &edited, false);
     assert_eq!(expected, library(dir.path(), &edited, true));
     server.publishes(&edited, &expected);
 
-    let dismissal = json!({ "uri": uri, "passage": "The letter was taken by the keeper.", "rule": "passive" });
+    let current = server.dismissal(&uri, &edited, "subject-verb-agreement", agreement);
+    assert_ne!(stale["arguments"][0]["publication"], current["arguments"][0]["publication"]);
+    let passage = "The letter was taken by the keeper.";
+    let dismissal = server.dismissal(&uri, &edited, "passive", passage);
+    let mut wrong_passage = dismissal.clone();
+    wrong_passage["arguments"][0]["passage"] = current["arguments"][0]["passage"].clone();
+    let mut wrong_rule = dismissal.clone();
+    wrong_rule["arguments"][0]["rule"] = current["arguments"][0]["rule"].clone();
+    for invalid in [stale, wrong_passage, wrong_rule] {
+        let response = server.request("workspace/executeCommand", invalid);
+        assert_eq!(response["error"]["code"], -32602, "{response}");
+        assert_eq!(std::fs::read_to_string(&config).unwrap(), reviewed);
+    }
+
     let before = expected.len();
-    let id = server
-        .request("workspace/executeCommand", json!({ "command": "bluepencil.dismiss", "arguments": [dismissal] }));
-    server.until(|message| (message["id"] == id).then_some(()));
+    let response = server.request("workspace/executeCommand", dismissal);
+    assert_eq!(response.get("result"), Some(&Value::Null), "{response}");
+    let mut dismissals = Config::parse(&reviewed).unwrap().dismiss;
+    dismissals.push(bluepencil::dismiss::Dismissal { passage: passage.into(), rules: vec!["passive".into()] });
+    assert_eq!(Config::parse(&std::fs::read_to_string(&config).unwrap()).unwrap().dismiss, dismissals);
     let expected = library(dir.path(), &edited, false);
     assert_eq!(expected.len(), before - 1);
     assert_eq!(command_line(&file, false), expected);

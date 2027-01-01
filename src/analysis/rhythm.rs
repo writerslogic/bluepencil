@@ -18,18 +18,19 @@ pub struct Rhythm {
 /// Flags runs of `min_run`+ consecutive sentences whose lengths stay within `tolerance` words,
 /// and sentences longer than `long`.
 pub fn rhythm(doc: &Document, min_run: usize, tolerance: usize, long: usize) -> Rhythm {
-    let lengths: Vec<_> = doc.sentences().map(|s| s.words.len()).collect();
-    let summary = Summary::of(&lengths);
+    let mut lengths = Vec::new();
     let mut findings = Vec::new();
     let mut stream = RhythmStream::new(min_run, tolerance, long);
     for paragraph in &doc.paragraphs {
-        for sentence in 0..paragraph.sentences.len() {
-            while !stream.observe(&doc.prose, paragraph, sentence, &mut findings) {}
+        for (index, sentence) in paragraph.sentences.iter().enumerate() {
+            lengths.push(sentence.words.len());
+            while !stream.observe(&doc.prose, paragraph, index, &mut findings) {}
         }
     }
     stream.finish(&mut findings);
     findings.sort_by_key(|f| f.span);
 
+    let summary = Summary::of(&lengths);
     let variation = if summary.mean > 0.0 { summary.stdev / summary.mean } else { 0.0 };
     Rhythm { lengths, summary, variation, findings }
 }
@@ -140,6 +141,16 @@ impl RhythmStream {
 mod tests {
     use super::*;
     use crate::Format;
+
+    #[test]
+    fn a_length_change_that_restarts_a_run_counts_the_sentence_once() {
+        let text = "Birds fly. Cats run. Tiny black birds fly over the barn. Snow falls. Bees hum.";
+        let doc = Document::mechanical("test", text, Format::Plain);
+        let result = rhythm(&doc, 2, 0, 6);
+        assert_eq!(result.lengths, [2, 2, 7, 2, 2]);
+        assert_eq!(result.summary.count, 5);
+        assert_eq!(result.findings.iter().filter(|f| f.rule == "long-sentence").count(), 1);
+    }
 
     #[test]
     fn rhythm_runs_stop_at_headings_without_losing_runs_inside_sections() {

@@ -2,6 +2,8 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::process::Command;
 
+#[path = "src/analysis/spelling/build.rs"]
+mod spelling;
 #[path = "src/text/syllable_rules.rs"]
 mod syllable_rules;
 
@@ -12,7 +14,8 @@ fn main() {
     println!("cargo:rerun-if-changed=.git/HEAD");
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed={CMUDICT}");
-    println!("cargo:rerun-if-changed={FREQUENCY}");
+    println!("cargo:rerun-if-changed=src/analysis/spelling/build.rs");
+    println!("cargo:rerun-if-changed=src/analysis/spelling/word_hash.rs");
     println!("cargo:rerun-if-changed=src/text/syllable_rules.rs");
     let hash = Command::new("git")
         .args(["rev-parse", "--short", "HEAD"])
@@ -30,7 +33,7 @@ fn main() {
         std::fs::write(out.join(table), build(&text)).unwrap_or_else(|e| panic!("writing {table}: {e}"));
     };
     compile(CMUDICT, "syllables.bin", syllable_table);
-    compile(FREQUENCY, "frequency.bin", frequency_table);
+    spelling::generate(&out).expect("write spelling and frequency tables");
 }
 
 /// Appends a row in the format `src/text/table.rs` reads.
@@ -38,23 +41,6 @@ fn push_row(table: &mut Vec<u8>, word: &str, value: &[u8]) {
     assert!(value.iter().all(|&b| b < b'!') && word.bytes().all(|b| b >= b'!') && !word.is_empty(), "{word}");
     table.extend_from_slice(word.as_bytes());
     table.extend_from_slice(value);
-}
-
-/// Every word with its Zipf score in hundredths, as two base-32 digits.
-fn frequency_table(source: &str) -> Vec<u8> {
-    let mut table = Vec::new();
-    let mut previous = "";
-    for line in source.lines().filter(|line| !line.starts_with('#')) {
-        let (word, zipf) = line.split_once('\t').unwrap_or_else(|| panic!("{FREQUENCY}: no tab in {line:?}"));
-        let hundredths = (zipf.parse::<f64>().unwrap_or_else(|e| panic!("{FREQUENCY}: {line:?}: {e}")) * 100.0).round();
-        assert!(
-            (0.0..1024.0).contains(&hundredths) && previous < word,
-            "{FREQUENCY}: {line:?} is out of range or order"
-        );
-        previous = word;
-        push_row(&mut table, word, &[(hundredths as u16 / 32) as u8, (hundredths as u16 % 32) as u8]);
-    }
-    table
 }
 
 /// The sorted words whose spelling misleads `estimate`, each followed by its count as a byte.

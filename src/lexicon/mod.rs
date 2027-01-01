@@ -13,7 +13,7 @@ use foldhash::{HashMap, HashMapExt, HashSet, HashSetExt};
 pub use frequency::EnglishFrequency;
 use pattern::Pattern;
 pub use pattern::PatternError;
-pub(crate) use stopwords::has_list;
+pub(crate) use stopwords::{bundled, has_list};
 
 #[derive(Debug, Clone, Default)]
 pub struct WordSet(HashSet<String>);

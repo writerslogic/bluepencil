@@ -1,5 +1,5 @@
-use std::collections::BTreeMap;
 use std::collections::hash_map::{Entry, RandomState};
+use std::collections::{BTreeMap, VecDeque};
 use std::hash::{BuildHasher, BuildHasherDefault, Hasher};
 use std::ops::Bound::{Excluded, Unbounded};
 use std::sync::Arc;
@@ -12,6 +12,7 @@ use crate::document::Document;
 use crate::lexicon::Lexicons;
 use crate::span::Span;
 use crate::stats::ngram;
+use crate::text::{normalize, tokenize};
 
 #[derive(Debug, Clone, Serialize, JsonSchema)]
 pub struct Repeat {
@@ -19,6 +20,66 @@ pub struct Repeat {
     pub words: usize,
     pub count: usize,
     pub spans: Vec<Span>,
+}
+
+/// A frequent letter run within a Lens echo window, with original UTF-8 occurrences and context.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
+pub struct LensEcho {
+    pub word: String,
+    pub spans: Vec<Span>,
+    pub context: Span,
+}
+
+/// Lens echoes use 100-word windows at stride 50 plus an end-anchored window.
+pub fn lens_echoes(doc: &Document) -> Vec<LensEcho> {
+    const WINDOW: usize = 100;
+    const STRIDE: usize = 50;
+    const MAX_ECHOES: usize = 10;
+    let mut found = Vec::new();
+    let mut window = VecDeque::with_capacity(WINDOW);
+    let mut count = 0usize;
+    for span in tokenize::runs(&doc.prose, char::is_alphabetic) {
+        if window.len() == WINDOW {
+            window.pop_front();
+        }
+        window.push_back((span, normalize::visible(span.slice(&doc.prose)).to_lowercase()));
+        count += 1;
+        if count >= WINDOW && count.is_multiple_of(STRIDE) {
+            collect_echoes(&window, &mut found, MAX_ECHOES);
+            if found.len() == MAX_ECHOES {
+                return found;
+            }
+        }
+    }
+    if count < WINDOW || !count.is_multiple_of(STRIDE) {
+        collect_echoes(&window, &mut found, MAX_ECHOES);
+    }
+    found
+}
+
+fn collect_echoes(window: &VecDeque<(Span, String)>, found: &mut Vec<LensEcho>, limit: usize) {
+    const COMMON: &[&str] = &[
+        "their", "which", "would", "could", "should", "about", "there", "other", "after", "before", "these", "those",
+        "where", "while", "being", "every", "never", "first", "great", "place", "point", "right", "small", "still",
+        "think", "through", "under", "world",
+    ];
+    let mut frequencies: HashMap<&str, (usize, usize)> = HashMap::default();
+    for (index, (_, word)) in window.iter().enumerate() {
+        if word.chars().nth(4).is_some() && !COMMON.contains(&word.as_str()) {
+            frequencies.entry(word).or_insert((0, index)).0 += 1;
+        }
+    }
+    let mut candidates: Vec<_> = frequencies
+        .into_iter()
+        .filter(|&(word, (count, _))| count >= 3 && !found.iter().any(|echo| echo.word == word))
+        .collect();
+    candidates.sort_unstable_by_key(|&(word, (count, _))| (std::cmp::Reverse(count), word));
+    for (word, (_, first)) in candidates.into_iter().take(limit - found.len()) {
+        let spans = window.iter().filter_map(|(span, seen)| (seen == word).then_some(*span)).collect();
+        let start = window[first.saturating_sub(5)].0.start;
+        let end = window[(first + 5).min(window.len() - 1)].0.end;
+        found.push(LensEcho { word: word.to_owned(), spans, context: Span::new(start, end) });
+    }
 }
 
 /// Repeated n-grams, skipping all-stopword phrases and shorter phrases that only occur
@@ -59,8 +120,12 @@ fn select_repeats(
         }
         found.extend(level);
     }
-    found.sort_by(|a, b| b.count.cmp(&a.count).then(b.words.cmp(&a.words)).then_with(|| a.phrase.cmp(&b.phrase)));
+    sort_repeats(&mut found);
     found
+}
+
+fn sort_repeats(found: &mut [Repeat]) {
+    found.sort_by(|a, b| b.count.cmp(&a.count).then(b.words.cmp(&a.words)).then_with(|| a.phrase.cmp(&b.phrase)));
 }
 
 #[derive(Default)]
@@ -427,6 +492,67 @@ impl RepetitionIndex {
         })
     }
 
+    /// Indexed phrases with at least `min_count` non-overlapping occurrences within `window` words.
+    /// Each start uses its earliest non-overlapping successors. Spoken words still contribute to distance.
+    pub fn nearby_repeats(
+        &self,
+        doc: &Document,
+        lex: &Lexicons,
+        min_count: usize,
+        window: usize,
+        include_dialogue: bool,
+    ) -> Vec<Repeat> {
+        if min_count < 2 || window == 0 {
+            return Vec::new();
+        }
+        let mut before = 0;
+        let bases: Vec<_> = doc
+            .paragraphs
+            .iter()
+            .map(|p| {
+                let base = before;
+                before += p.word_count();
+                base
+            })
+            .collect();
+        let mut found = Vec::new();
+        let mut covered = Coverage::default();
+        for level in self.levels.iter().rev() {
+            for (phrase, tokens) in &level.candidates {
+                let words = tokens.len();
+                if words > window / (min_count - 1) || phrase.split(' ').all(|word| lex.stopwords.contains(word)) {
+                    continue;
+                }
+                let places = self.places(tokens);
+                if places.count() < min_count {
+                    continue;
+                }
+                let mut occurrences = Vec::new();
+                for i in 0..places.count() {
+                    let place = places.get(i);
+                    let span = self.span(doc, place, words);
+                    if covered.includes(span) || !include_dialogue && doc.overlaps_dialogue(span) {
+                        continue;
+                    }
+                    occurrences.push((bases[doc.paragraph_index(place.0)] + place.1 as usize, span));
+                }
+                if occurrences.len() < min_count {
+                    continue;
+                }
+                occurrences.sort_unstable();
+                let spans = nearby_occurrences(&occurrences, words, min_count, window);
+                if !spans.is_empty() {
+                    for &span in &spans {
+                        covered.add(span);
+                    }
+                    found.push(Repeat { phrase: phrase.as_str().to_owned(), words, count: spans.len(), spans });
+                }
+            }
+        }
+        sort_repeats(&mut found);
+        found
+    }
+
     fn level(&self, words: usize) -> Option<&Level> {
         self.levels.get(words.checked_sub(self.min.max(1))?)
     }
@@ -446,6 +572,49 @@ impl RepetitionIndex {
         let words = &doc.paragraphs[doc.paragraph_index(owner)].sentences[sentence].words[first as usize..][..words];
         Span::new(words[0].span.start, words[words.len() - 1].span.end)
     }
+}
+
+fn nearby_occurrences(occurrences: &[(usize, Span)], words: usize, minimum: usize, window: usize) -> Vec<Span> {
+    let n = occurrences.len();
+    let mut next = vec![n; n + 1];
+    let mut right = 0;
+    for (i, &(start, _)) in occurrences.iter().enumerate() {
+        while right < n && occurrences[right].0 < start + words {
+            right += 1;
+        }
+        next[i] = right;
+    }
+    // Jump along earliest non-overlapping successors in O(n log minimum), even for large thresholds.
+    let mut last: Vec<_> = (0..n).collect();
+    let mut steps = minimum - 1;
+    let mut jump = next.clone();
+    while steps > 0 {
+        if steps & 1 != 0 {
+            for index in &mut last {
+                *index = jump[*index];
+            }
+        }
+        steps >>= 1;
+        if steps > 0 {
+            for i in 0..n {
+                jump[i] = jump[jump[i]];
+            }
+        }
+    }
+    let mut spans = Vec::new();
+    let mut remaining = vec![0; n];
+    for (i, end) in last.into_iter().enumerate() {
+        if end < n && occurrences[end].0 - occurrences[i].0 <= window {
+            remaining[i] = minimum;
+        }
+        if remaining[i] != 0 {
+            spans.push(occurrences[i].1);
+            if remaining[i] > 1 {
+                remaining[next[i]] = remaining[next[i]].max(remaining[i] - 1);
+            }
+        }
+    }
+    spans
 }
 
 /// Visits the phrases of `min` to `max` words that `words` begins with, each with its fingerprint.
@@ -558,6 +727,82 @@ impl RepetitionScan {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn echo_windows_cover_the_tail_and_keep_original_offsets() {
+        let text = format!(
+            "{} The Lantern swayed, the lantern flickered, and the lantern died.",
+            "about their place ".repeat(40)
+        );
+        let doc = Document::mechanical("test", text, crate::Format::Plain);
+        let echoes = lens_echoes(&doc);
+        assert_eq!(echoes.len(), 1);
+        assert_eq!(echoes[0].word, "lantern");
+        assert_eq!(echoes[0].spans.len(), 3);
+        assert!(echoes[0].context.slice(&doc.prose).contains("Lantern swayed"));
+        assert_eq!(echoes[0].spans[0].slice(&doc.prose), "Lantern");
+    }
+
+    #[test]
+    fn echo_order_and_cap_are_deterministic() {
+        let text = format!(
+            "{}{}",
+            "zebra ".repeat(5),
+            "apple brick cedar dusty ember fjord glade hazel ivory jewel kayak ".repeat(3)
+        );
+        let doc = Document::mechanical("test", text, crate::Format::Plain);
+        let echoes = lens_echoes(&doc);
+        assert_eq!(echoes.len(), 10);
+        assert_eq!(echoes[0].word, "zebra");
+        assert_eq!(echoes[1].word, "apple");
+        assert_eq!(echoes[9].word, "ivory");
+    }
+
+    #[test]
+    fn nearby_phrases_use_inclusive_distance_and_cover_only_selected_occurrences() {
+        let text = "Élodie saw the copper gate. Snow stung her eyes.\n\nThe Copper Gate held.\n\n\
+                    A sparrow vanished behind the old ash tree. The copper gate was rusted.";
+        let mut doc = Document::mechanical("test", text, crate::Format::Plain);
+        let lex = Lexicons::default();
+        let mut index = RepetitionIndex::new(3, 3);
+        for p in doc.paragraphs.iter().rev() {
+            index.insert(p);
+        }
+        for window in [6, 7, 8] {
+            let found = index.nearby_repeats(&doc, &lex, 2, window, true);
+            if window == 6 {
+                assert!(found.is_empty());
+            } else {
+                assert_eq!(found.len(), 1);
+                let spans: Vec<_> = found[0].spans.iter().map(|s| s.slice(text)).collect();
+                assert_eq!(spans, ["the copper gate", "The Copper Gate"]);
+            }
+        }
+        doc.dialogue = vec![doc.paragraphs[1].span];
+        assert!(index.nearby_repeats(&doc, &lex, 2, 8, false).is_empty());
+        assert_eq!(index.nearby_repeats(&doc, &lex, 2, 8, true)[0].count, 2);
+    }
+
+    #[test]
+    fn near_short_phrases_survive_distant_longer_repeats() {
+        let lex = Lexicons::default();
+        let nearby = |text: &str, count, distance| {
+            let doc = Document::mechanical("test", text, crate::Format::Plain);
+            let mut index = RepetitionIndex::new(2, 3);
+            for paragraph in &doc.paragraphs {
+                index.insert(paragraph);
+            }
+            index.nearby_repeats(&doc, &lex, count, distance, true)
+        };
+        let text = "Copper gates rattled. Copper gates swung. Storm clouds gathered. Copper gates rattled.";
+        let found = nearby(text, 2, 5);
+        assert_eq!(found.len(), 1);
+        assert_eq!((found[0].phrase.as_str(), found[0].count), ("copper gates", 2));
+        assert!(nearby("Lantern lantern lantern.", 2, 10).is_empty());
+        let text = "Copper latch snapped. An owl called. Copper latch failed. Dusk fell fast. Copper latch warped.";
+        assert!(nearby(text, 3, 11).is_empty());
+        assert_eq!(nearby(text, 3, 12)[0].count, 3);
+    }
 
     #[test]
     fn an_index_survives_removals_and_clashing_fingerprints() {

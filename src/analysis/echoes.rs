@@ -8,6 +8,7 @@ use serde::Serialize;
 use crate::document::Document;
 use crate::lexicon::{Lexicons, WordSet};
 use crate::span::Span;
+use crate::text::tokenize::is_cjk_letter;
 
 #[derive(Debug, Clone, Serialize, JsonSchema)]
 pub struct Echo {
@@ -40,7 +41,38 @@ pub fn echoes(
     ignore: &WordSet,
     include_names: bool,
 ) -> Vec<Echo> {
-    let mut state = EchoWindow::new(window, min_length, include_names);
+    collect(doc, lex, ignore, EchoWindow::new(window, min_length, include_names))
+}
+
+/// Whether the language uses touching pairs of characters for echoes.
+pub fn character_pairs(language: &str) -> bool {
+    language.split(['-', '_']).next().is_some_and(|primary| primary.eq_ignore_ascii_case("zh"))
+}
+
+/// Whether the current read covers the requested name and speech exclusions.
+pub fn ready(doc: &Document, config: &crate::AnalysisConfig) -> bool {
+    #[cfg(feature = "graph")]
+    if !config.include_names
+        && !matches!(doc.evidence_status().names, crate::Coverage::Complete | crate::Coverage::Unsupported)
+    {
+        return false;
+    }
+    config.echo_dialogue || doc.complete_speech()
+}
+
+/// Echoes using the engine's selection and exclusions, with the project's language-specific lexicons.
+pub fn configured(doc: &Document, lex: &Lexicons, config: &crate::AnalysisConfig) -> Vec<Echo> {
+    if !config.diagnostics.contains(&crate::Diagnostic::Echoes)
+        || !config.supports(crate::Diagnostic::Echoes)
+        || !ready(doc, config)
+    {
+        return Vec::new();
+    }
+    let ignore = WordSet::from_list(config.echo_ignore.iter().map(String::as_str));
+    collect(doc, lex, &ignore, EchoWindow::from_config(config))
+}
+
+fn collect(doc: &Document, lex: &Lexicons, ignore: &WordSet, mut state: EchoWindow) -> Vec<Echo> {
     doc.paragraphs
         .iter()
         .flat_map(|p| {
@@ -77,6 +109,13 @@ enum Opening {
     Parallel,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Comparison {
+    Stem,
+    Whole,
+    Characters,
+}
+
 /// Exact recent occurrences, shared by the streaming and stateless entry points.
 pub(crate) struct EchoWindow {
     last: HashMap<Arc<String>, Occurrence>,
@@ -85,11 +124,54 @@ pub(crate) struct EchoWindow {
     window: usize,
     min_length: usize,
     include_names: bool,
+    include_dialogue: bool,
+    comparison: Comparison,
 }
 
 impl EchoWindow {
+    pub(crate) fn from_config(config: &crate::AnalysisConfig) -> Self {
+        Self::configured(
+            config.echo_window,
+            config.echo_min_length,
+            config.include_names,
+            config.echo_dialogue,
+            &config.language,
+        )
+    }
+
     pub(crate) fn new(window: usize, min_length: usize, include_names: bool) -> Self {
-        Self { last: HashMap::new(), recent: VecDeque::new(), position: 0, window, min_length, include_names }
+        Self::configured(window, min_length, include_names, true, "en")
+    }
+
+    fn configured(
+        window: usize,
+        min_length: usize,
+        include_names: bool,
+        include_dialogue: bool,
+        language: &str,
+    ) -> Self {
+        let primary = language.split(['-', '_']).next().unwrap_or(language);
+        let comparison = if character_pairs(language) {
+            Comparison::Characters
+        } else if primary.eq_ignore_ascii_case("en") || primary.eq_ignore_ascii_case("und") {
+            Comparison::Stem
+        } else {
+            Comparison::Whole
+        };
+        Self {
+            last: HashMap::new(),
+            recent: VecDeque::new(),
+            position: 0,
+            window,
+            min_length,
+            include_names,
+            include_dialogue,
+            comparison,
+        }
+    }
+
+    pub(crate) fn unit(&self) -> &'static str {
+        if self.comparison == Comparison::Characters { "characters" } else { "words" }
     }
 
     pub(crate) fn observe(
@@ -101,7 +183,8 @@ impl EchoWindow {
         sentence: usize,
         index: usize,
     ) -> Option<Echo> {
-        let word = &paragraph.sentences[sentence].words[index];
+        let words = &paragraph.sentences[sentence].words;
+        let word = &words[index];
         let position = self.position;
         self.position += 1;
         if let Some((at, key)) = self.recent.front()
@@ -112,18 +195,32 @@ impl EchoWindow {
             }
             self.recent.pop_front();
         }
-        let elided = lex
-            .elided_stopwords
-            .then(|| word.lower.split_once('\''))
-            .flatten()
-            .filter(|(prefix, _)| lex.stopwords.contains(prefix))
-            .map(|(_, rest)| rest);
-        let lower = elided.unwrap_or(&word.lower);
-        if lower.len() < self.min_length
-            || lower.chars().take(self.min_length).count() < self.min_length
-            || lex.stopwords.contains(lower)
-            || ignore.contains(lower)
-        {
+        let (span, lower, elided) = if self.comparison == Comparison::Characters {
+            let next = words.get(index + 1)?;
+            if word.span.end != next.span.start
+                || [word, next].iter().any(|w| !w.lower.chars().all(is_cjk_letter) || lex.stopwords.contains(&w.lower))
+            {
+                return None;
+            }
+            let span = Span::new(word.span.start, next.span.end);
+            (span, doc.text(span), false)
+        } else {
+            let elided = lex
+                .elided_stopwords
+                .then(|| word.lower.split_once('\''))
+                .flatten()
+                .filter(|(prefix, _)| lex.stopwords.contains(prefix))
+                .map(|(_, rest)| rest);
+            let lower = elided.unwrap_or(&word.lower);
+            if lower.len() < self.min_length
+                || lower.chars().take(self.min_length).count() < self.min_length
+                || lex.stopwords.contains(lower)
+            {
+                return None;
+            }
+            (word.span, lower, elided.is_some())
+        };
+        if ignore.contains(lower) || (!self.include_dialogue && doc.overlaps_dialogue(span)) {
             return None;
         }
         #[cfg(feature = "graph")]
@@ -133,29 +230,41 @@ impl EchoWindow {
         #[cfg(not(feature = "graph"))]
         let _ = self.include_names;
 
-        let key = match elided {
-            Some(rest) => Arc::new(crate::text::lemma::stem(rest)),
-            None => doc.stem_identity(word),
+        let key = match self.comparison {
+            Comparison::Stem if elided => Arc::new(crate::text::lemma::stem(lower)),
+            Comparison::Stem => doc.stem_identity(word),
+            Comparison::Whole if !elided => Arc::clone(&word.lower),
+            Comparison::Whole | Comparison::Characters => Arc::new(lower.to_owned()),
         };
         self.recent.push_back((position, key.clone()));
-        let opening = opening(doc, paragraph, sentence, index);
+        let opening = if self.comparison == Comparison::Characters {
+            Opening::Ordinary
+        } else {
+            opening(doc, paragraph, sentence, index)
+        };
         let previous = self.last.insert(
             key.clone(),
-            Occurrence { position, span: word.span, paragraph: paragraph.span, section: paragraph.section, opening },
+            Occurrence { position, span, paragraph: paragraph.span, section: paragraph.section, opening },
         )?;
         let distance = position - previous.position;
-        if previous.section != paragraph.section
-            || (opening == Opening::Parallel && previous.opening == Opening::Parallel)
+        if previous.section != paragraph.section {
+            return None;
+        }
+        if self.comparison == Comparison::Characters {
+            if distance < 2 {
+                return None;
+            }
+        } else if (opening == Opening::Parallel && previous.opening == Opening::Parallel)
             || (opening == Opening::Quoted && previous.opening == Opening::Quoted && distance <= 8)
-            || (distance == 1 && intentional_pause(doc, previous.span, word.span))
+            || (distance == 1 && intentional_pause(doc, previous.span, span))
             || distance as f64 > self.window as f64 * salience(lex, lower)
-            || (doc.prose[previous.span.end..word.span.start].contains('\n')
+            || (doc.prose[previous.span.end..span.start].contains('\n')
                 && on_title_line(&doc.prose, previous.paragraph, previous.span)
-                && on_title_line(&doc.prose, paragraph.span, word.span))
+                && on_title_line(&doc.prose, paragraph.span, span))
         {
             return None;
         }
-        Some(Echo { word: key.as_str().to_owned(), first: previous.span, second: word.span, distance })
+        Some(Echo { word: key.as_str().to_owned(), first: previous.span, second: span, distance })
     }
 
     pub(crate) fn retained_bytes(&self) -> usize {
@@ -241,4 +350,64 @@ fn intentional_pause(doc: &Document, first: Span, second: Span) -> bool {
     gap.len() <= 12
         && matches!(gap.trim(), "," | "—" | "–" | "..." | "…")
         && doc.text(first).eq_ignore_ascii_case(doc.text(second))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Format;
+
+    #[test]
+    fn chinese_echoes_need_touching_nonoverlapping_content_pairs() {
+        let lex = Lexicons::shared();
+        let ignore = WordSet::default();
+        let text = "风吹过山谷，雪落在山谷。";
+        let mut doc = Document::mechanical("t", text, Format::Plain);
+        let scan = |doc: &Document, window, ignore: &WordSet| {
+            collect(doc, &lex, ignore, EchoWindow::configured(window, 4, true, false, "zh-Hant"))
+        };
+        for window in [4, 5, 6] {
+            let echoes = scan(&doc, window, &ignore);
+            assert_eq!(echoes.len(), usize::from(window >= 5));
+            if let Some(found) = echoes.first() {
+                assert_eq!(found.distance, 5);
+                assert_eq!(found.first.start, text.find("山谷").unwrap());
+                assert_eq!(found.second.start, text.rfind("山谷").unwrap());
+                assert_eq!(doc.text(found.second), "山谷");
+            }
+        }
+        assert!(scan(&doc, 5, &WordSet::from_list(["山谷"])).is_empty());
+        let end = text.rfind('谷').unwrap();
+        doc.dialogue = vec![Span::new(end, end + '谷'.len_utf8())];
+        assert!(scan(&doc, 5, &ignore).is_empty());
+        for text in ["山山山", "山谷 山 谷", "山谷 山a谷", "山。山。"] {
+            let doc = Document::mechanical("t", text, Format::Plain);
+            assert!(scan(&doc, 6, &ignore).is_empty(), "{text}");
+        }
+    }
+
+    #[test]
+    fn skipped_dialogue_still_counts_toward_distance() {
+        let mut doc = Document::mechanical("t", "quartzite quartzite quartzite", Format::Plain);
+        let middle = doc.words().nth(1).unwrap().span;
+        doc.dialogue = vec![middle];
+        let lex = Lexicons::shared();
+        let scan = |window, dialogue| {
+            collect(&doc, &lex, &WordSet::default(), EchoWindow::configured(window, 4, true, dialogue, "en"))
+        };
+        assert!(scan(1, false).is_empty());
+        let echoes = scan(2, false);
+        assert_eq!(echoes.len(), 1);
+        assert_eq!(echoes[0].distance, 2);
+        assert_eq!(scan(2, true).len(), 2);
+    }
+
+    #[test]
+    fn non_english_words_do_not_lose_plural_endings() {
+        let doc = Document::mechanical("t", "lanterne lanternes lanterne", Format::Plain);
+        let lex = Lexicons::shared().for_language("fr").unwrap();
+        let found = collect(&doc, &lex, &WordSet::default(), EchoWindow::configured(2, 4, true, true, "fr"));
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].distance, 2);
+    }
 }

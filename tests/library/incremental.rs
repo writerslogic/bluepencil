@@ -966,3 +966,295 @@ fn author_stop_words_still_apply_in_another_language() {
     finish(&mut e);
     assert!(echo_and_repeat_words(&e).is_empty(), "{:?}", echo_and_repeat_words(&e));
 }
+
+#[test]
+fn viewport_tracks_unicode_edits_and_empty_selections_have_no_findings() {
+    use bluepencil::MeasurementRequest;
+
+    let source = "A.\n\nShe moved slowly.";
+    let config = AnalysisConfig {
+        diagnostics: vec![Diagnostic::Adverbs],
+        visible: Some(Span::new(4, source.len())),
+        ..Default::default()
+    };
+    let mut engine = AnalysisEngine::new("view", source, Format::Plain, config, Lexicons::shared()).unwrap();
+    engine.replace(0, Span::new(0, 1), "🕯").unwrap();
+    assert_matches_fresh(&mut engine);
+    assert_eq!(engine.config().visible.unwrap().slice(&engine.document().source), "She moved slowly.");
+    let word = engine.findings(None)[0].finding.span;
+    let point = word.start + 2;
+    let request = MeasurementRequest { range: Some(Span::new(point, point)), findings: true, ..Default::default() };
+    let empty = engine.selected_measurements(&request).unwrap();
+    assert_eq!(empty.counts.words, 0);
+    assert!(empty.findings.unwrap().is_empty());
+    let end = engine.document().source.len();
+    engine.replace(1, Span::new(0, end), "📚").unwrap();
+    assert_eq!(engine.config().visible, Some(Span::new(0, "📚".len())));
+    assert_matches_fresh(&mut engine);
+}
+
+#[test]
+fn cached_measurements_and_selected_ranges_match_fresh_after_moves_and_undo() {
+    use bluepencil::{MeasurementRequest, analysis::readability::ReadabilityMethod};
+    let start = "🌊 À bientôt.\n\n";
+    let a = "The intricate mechanism turned. ".repeat(15);
+    let b = "Something extraordinary happened. ".repeat(16);
+    let original = format!("{start}{a}\n\n{b}");
+    let moved = format!("{start}{b}\n\n{a}");
+    let config = AnalysisConfig {
+        extract_evidence: false,
+        diagnostics: vec![Diagnostic::Repetition],
+        repeat_min: 2,
+        repeat_max: 4,
+        ..Default::default()
+    };
+    let new = |source: &str| {
+        AnalysisEngine::new("selection", source, Format::Plain, config.clone(), Lexicons::shared()).unwrap()
+    };
+    let mut e = new(&original);
+    let mut request = MeasurementRequest {
+        words: true,
+        sentences: true,
+        paragraphs: true,
+        editor: true,
+        rhythm: true,
+        repetition: true,
+        lens_echoes: true,
+        nearby_window: Some(50),
+        ..Default::default()
+    };
+    assert_eq!(e.selected_measurements(&request).unwrap().repetition_status, Some(Assessment::Incomplete));
+    for source in [&original, &moved, &original] {
+        e.replace(e.revision(), Span::new(0, e.document().source.len()), source).unwrap();
+        finish(&mut e);
+        let mut fresh = new(source);
+        finish(&mut fresh);
+        for method in [ReadabilityMethod::BluePencil, ReadabilityMethod::Lens] {
+            request.readability = Some(method);
+            request.range = None;
+            let current = e.selected_measurements(&request).unwrap();
+            let mut expected = fresh.selected_measurements(&request).unwrap();
+            expected.revision = current.revision;
+            expected.sequence = current.sequence;
+            #[cfg(feature = "graph")]
+            {
+                expected.graph_stamp = current.graph_stamp;
+            }
+            assert_eq!(serde_json::to_value(&current).unwrap(), serde_json::to_value(expected).unwrap());
+            assert_eq!(current.repetition_status, Some(Assessment::Finalized));
+            request.range = Some(Span::new(start.len(), source.len()));
+            let excerpt = e.selected_measurements(&request).unwrap();
+            let read = excerpt.readability.as_ref().unwrap();
+            assert_eq!(excerpt.words.as_ref().unwrap().len(), read.totals.words);
+            assert_eq!(excerpt.sentences.as_ref().unwrap().len(), read.totals.sentences);
+            assert_eq!(read.smog.sampled_sentences.len(), 30);
+            assert_eq!(read.smog.sampled_sentences[0].start, start.len());
+            assert_eq!(read.smog.eligible_sentence_count, 31);
+            for span in excerpt
+                .sentences
+                .iter()
+                .flatten()
+                .chain(excerpt.words.iter().flatten())
+                .chain(excerpt.paragraphs.iter().flatten())
+                .chain(&read.smog.sampled_sentences)
+                .chain(excerpt.lens_echoes.iter().flatten().flat_map(|echo| echo.spans.iter().chain([&echo.context])))
+                .chain(excerpt.repetition.iter().flatten().flat_map(|r| &r.spans))
+                .chain(excerpt.rhythm.iter().flat_map(|r| r.findings.iter().map(|f| &f.span)))
+            {
+                assert!(excerpt.range.contains(*span));
+                assert!(!span.slice(source).trim().is_empty());
+            }
+        }
+    }
+    assert_eq!(e.counters().evidence_extractions, 0);
+    for invalid in [Span::new(1, 4), Span::new(0, usize::MAX), Span { start: 4, end: 0 }] {
+        request.range = Some(invalid);
+        assert!(e.selected_measurements(&request).is_err());
+    }
+}
+
+#[test]
+fn explicit_blocks_preserve_hard_breaks_and_rebase_after_edits() {
+    use bluepencil::MeasurementRequest;
+    let text = "A letter\ncontinued here.\n她说「请来。」\nA last line.";
+    let middle = text.find('她').unwrap();
+    let last = text.find("A last").unwrap();
+    let config = AnalysisConfig { extract_evidence: false, diagnostics: Vec::new(), ..Default::default() };
+    let new = |text: &str, starts: Vec<usize>| {
+        AnalysisEngine::with_blocks("blocks", text.to_owned(), starts, config.clone(), Lexicons::shared()).unwrap()
+    };
+    let mut e = new(text, vec![middle, last]);
+    let request = MeasurementRequest { editor: true, paragraphs: true, sentences: true, ..Default::default() };
+    let first = e.selected_measurements(&request).unwrap();
+    assert_eq!(first.editor.unwrap().paragraphs, 3);
+    assert_eq!(first.editor.unwrap().dialogue_words, 2);
+    assert_eq!(first.paragraphs.unwrap()[0].slice(text), "A letter\ncontinued here.");
+    for (span, replacement) in
+        [(Span::new(0, 1), "Another"), (Span::new(middle + 5, middle + 6), " "), (Span::new(0, 0), "🦊\n")]
+    {
+        e.replace(e.revision(), span, replacement).unwrap();
+        let source = &e.document().source;
+        let starts: Vec<_> = ["她", "A last"]
+            .into_iter()
+            .filter_map(|s| source.find(s))
+            .filter(|at| source[..*at].ends_with('\n'))
+            .collect();
+        assert_eq!(e.document().editor_breaks(), Some(starts.as_slice()));
+        let direct = new(source, starts);
+        let actual = e.selected_measurements(&request).unwrap();
+        let expected = direct.selected_measurements(&request).unwrap();
+        assert_eq!(actual.editor, expected.editor);
+        assert_eq!(actual.paragraphs, expected.paragraphs);
+        assert_eq!(actual.sentences, expected.sentences);
+    }
+    let text = "Café\n\nSecond line.\nLast.";
+    let split = text.find("Second").unwrap();
+    let last = text.find("Last").unwrap();
+    let mut e = new(text, vec![last]);
+    let first = e.selected_measurements(&request).unwrap();
+    assert_eq!(first.editor.unwrap().paragraphs, 2);
+    assert_eq!(first.paragraphs.unwrap()[0].slice(text), "Café\n\nSecond line.");
+    let span = Span::new(split - 1, split);
+    for invalid in [&[0][..], &[2], &[1, 1], &[usize::MAX]] {
+        assert!(e.replace_blocks(0, span, "\n", invalid).is_err());
+    }
+    assert_eq!(e.revision(), 0);
+    assert_eq!(e.replace_blocks(0, span, "\n", &[1]).unwrap().revision, 1);
+    assert_eq!(e.document().source, text);
+    assert_eq!(e.document().editor_breaks(), Some(&[split, last][..]));
+    assert_eq!(e.replace_blocks(1, span, "\n", &[1]).unwrap().revision, 1);
+    assert!(e.replace_blocks(0, span, "\n", &[]).is_err());
+    let established = new(text, vec![split, last]).selected_measurements(&request).unwrap();
+    let got = e.selected_measurements(&request).unwrap();
+    assert_eq!(got.editor, established.editor);
+    assert_eq!(got.paragraphs, established.paragraphs);
+    e.replace_blocks(1, span, "\n雪。\n", &[1, 8]).unwrap();
+    let source = &e.document().source;
+    let starts = ["雪", "Second", "Last"].map(|s| source.find(s).unwrap()).to_vec();
+    let fresh = new(source, starts).selected_measurements(&request).unwrap();
+    let got = e.selected_measurements(&request).unwrap();
+    assert_eq!(got.editor, fresh.editor);
+    assert_eq!(got.sentences, fresh.sentences);
+    assert_eq!(got.paragraphs, fresh.paragraphs);
+}
+
+#[test]
+fn repeated_editor_splits_and_joins_match_fresh_blocks_and_cached_totals() {
+    use bluepencil::{MeasurementRequest, analysis::readability::ReadabilityMethod};
+
+    // Keep separators distinct from hard breaks in the reference text.
+    let project = |text: &str| {
+        let starts = text.match_indices('|').map(|(at, _)| at + 1).collect::<Vec<_>>();
+        (text.replace('|', "\n"), starts)
+    };
+    let fresh = |text: &str| {
+        let (source, starts) = project(text);
+        let config = AnalysisConfig {
+            extract_evidence: false,
+            diagnostics: vec![Diagnostic::Agreement, Diagnostic::Repetition],
+            ..Default::default()
+        };
+        AnalysisEngine::with_blocks("editor", source, starts, config, Lexicons::shared()).unwrap()
+    };
+    let mut text = String::from("|“The cats is here.||He said,\n‘雪。’|”|A final line.|");
+    let mut engine = fresh(&text);
+    let mut random = 27u64;
+    for step in 0..96 {
+        random = random.wrapping_mul(6364136223846793005).wrapping_add(1);
+        let boundaries: Vec<_> = text.char_indices().map(|(at, _)| at).chain([text.len()]).collect();
+        let first = random as usize % boundaries.len();
+        let last = (first + step % 8).min(boundaries.len() - 1);
+        let span = Span::new(boundaries[first], boundaries[last]);
+        let edit = ["|", "", "\n", "🌊|", "  ”|", "||", "猫。\n", "“Go now.", "They is here.|"][step % 9];
+        let (source, starts) = project(edit);
+        text.replace_range(span.start..span.end, edit);
+        engine.replace_blocks(engine.revision(), span, &source, &starts).unwrap();
+        let mut direct = fresh(&text);
+        finish(&mut engine);
+        finish(&mut direct);
+        assert_eq!(engine.document().editor_breaks(), direct.document().editor_breaks());
+        assert_eq!(normalized(&engine), normalized(&direct));
+        for method in [ReadabilityMethod::BluePencil, ReadabilityMethod::Lens] {
+            let request = MeasurementRequest {
+                editor: true,
+                sentences: true,
+                paragraphs: true,
+                readability: Some(method),
+                ..Default::default()
+            };
+            let actual = engine.selected_measurements(&request).unwrap();
+            let expected = direct.selected_measurements(&request).unwrap();
+            assert_eq!(actual.paragraphs, expected.paragraphs);
+            assert_eq!(actual.sentences, expected.sentences);
+            assert_eq!(actual.editor, expected.editor);
+            assert_eq!(actual.readability, expected.readability);
+        }
+    }
+}
+
+#[test]
+fn local_spelling_needs_no_reader_and_respects_dictionary_language_and_cancellation() {
+    use bluepencil::analysis::grammar::{FindingKind, Selection};
+    let text = "😀 They recieved it. She held the the letter.";
+    let config = AnalysisConfig { diagnostics: Vec::new(), ..Default::default() };
+    let mut e = AnalysisEngine::new("words", text, Format::Plain, config, Lexicons::shared()).unwrap();
+    let token = CancellationToken::default();
+    let selection = Selection::default();
+    let (typos, clipped) = e.grammar(1, &selection, None, &token).unwrap();
+    assert!(clipped);
+    assert_eq!(typos[0].span.slice(text), "recieved");
+    assert_eq!(typos[0].replacements[0], "received");
+    let muted = Selection { dictionary: std::sync::Arc::new(["recieved".to_owned()].into()), ..selection.clone() };
+    let (doubles, clipped) = e.grammar(2, &muted, None, &token).unwrap();
+    assert!(!clipped);
+    assert_eq!(doubles.iter().map(|f| f.kind).collect::<Vec<_>>(), [FindingKind::Repetition]);
+    e.configure(AnalysisConfig { language: "zh-Hant".into(), ..e.config().clone() }).unwrap();
+    assert!(e.grammar(2, &selection, None, &token).is_err());
+    let localized = Selection { spelling: false, ..selection };
+    assert!(e.grammar(2, &localized, None, &token).is_err());
+    assert!(e.grammar(2, &localized, Some(&[]), &token).unwrap().0.is_empty());
+    assert!(e.measurements(true).readability.is_none());
+    let report = e
+        .selected_measurements(&bluepencil::MeasurementRequest {
+            readability: Some(bluepencil::analysis::readability::ReadabilityMethod::Lens),
+            ..Default::default()
+        })
+        .unwrap()
+        .readability
+        .unwrap();
+    assert_eq!(report.availability, bluepencil::analysis::readability::Availability::UnsupportedLanguage);
+    assert!(report.scores.is_none());
+    token.cancel();
+    assert!(e.grammar(2, &localized, Some(&[]), &token).is_err());
+    assert_eq!(e.counters().evidence_extractions, 0);
+    assert_eq!(e.pending(), 0);
+}
+
+#[cfg(feature = "harper")]
+#[test]
+fn cached_english_marks_wait_for_speech_and_reject_changed_blocks() {
+    use bluepencil::analysis::harper::EnglishChecker;
+    let text = "🌷\n\nWe was late for the funeral. I saw the the light.";
+    let range = Span::new(text.find("We").unwrap(), text.len());
+    let config = AnalysisConfig { extract_evidence: false, diagnostics: Vec::new(), ..Default::default() };
+    let mut e = AnalysisEngine::new("marks", text, Format::Plain, config, Lexicons::shared()).unwrap();
+    let marks =
+        e.writing_marks(&mut EnglishChecker::default(), range, true, true, &CancellationToken::default()).unwrap();
+    assert!(marks.pos.iter().all(|mark| mark.span.get(range.slice(text)).is_some()));
+    let visible = |engine: &AnalysisEngine, rule: &str| {
+        engine.visible_grammar(range, &marks).unwrap().iter().any(|m| m.rule == rule)
+    };
+    assert!(visible(&e, "Repetition"));
+    assert!(!visible(&e, "Agreement"));
+    #[cfg(feature = "graph")]
+    {
+        let graph = bluepencil::narrative_graph::analyze_document(text, &Default::default()).unwrap();
+        e.set_graph_document(0, std::sync::Arc::new(graph)).unwrap();
+        assert!(visible(&e, "Agreement"));
+        e.clear_graph(e.graph_stamp()).unwrap();
+        assert!(!visible(&e, "Agreement"));
+    }
+    e.replace(0, Span::new(range.start, range.start + 2), "He").unwrap();
+    assert!(e.visible_grammar(range, &marks).is_err());
+    assert_eq!(e.counters().evidence_extractions, 0);
+}

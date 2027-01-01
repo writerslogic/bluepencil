@@ -2,6 +2,7 @@ use anyhow::Result;
 use bluepencil::analysis::stylometry::{
     Comparison, Nearer, Options, StyleChart, Stylometry, Units, chart, compare, measure,
 };
+use bluepencil::{Coverage, EvidenceStatus};
 use schemars::JsonSchema;
 use serde::Serialize;
 
@@ -15,6 +16,9 @@ use crate::output::table::{Align, Table};
 pub struct FileStylometry {
     pub file: String,
     pub style: Stylometry,
+    /// Present if this file's names could not be excluded from the comparison.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub evidence: Option<EvidenceStatus>,
 }
 
 #[derive(Serialize, JsonSchema)]
@@ -22,7 +26,7 @@ pub struct StylometryOutput {
     pub files: Vec<FileStylometry>,
     pub total: Stylometry,
     /// Files, or the sections or windows of a single file, furthest from the rest first.
-    pub comparison: Comparison,
+    pub comparison: Option<Comparison>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub chart: Option<StyleChart>,
 }
@@ -33,10 +37,13 @@ pub fn run(ctx: &Context, args: &StylometryArgs) -> Result<()> {
         Options { top: args.top, min_words: args.min_words, window: args.window, features: args.features.into() };
     let (files, total, comparison) = std::thread::scope(|scope| {
         let total = scope.spawn(|| measure(&docs, &ctx.lexicons));
-        let comparison = scope.spawn(|| compare(&docs, &options));
+        let comparison = scope.spawn(|| {
+            docs.iter().all(|doc| doc.evidence_status().names == Coverage::Complete).then(|| compare(&docs, &options))
+        });
         let files = parallel(docs.iter().collect(), |doc| FileStylometry {
             file: doc.name.clone(),
             style: measure(std::slice::from_ref(doc), &ctx.lexicons),
+            evidence: (doc.evidence_status().names != Coverage::Complete).then(|| doc.evidence_status().clone()),
         });
         (files, total.join().expect("measuring does not panic"), comparison.join().expect("comparing does not panic"))
     });
@@ -104,6 +111,24 @@ pub fn run(ctx: &Context, args: &StylometryArgs) -> Result<()> {
         let o = &s.openings;
         [o.pronoun, o.article, o.conjunction, o.fronted, o.ing, o.ly, o.other].map(percent).into()
     });
+    if let Some(comparison) = &comparison {
+        print_comparison(ctx, args, comparison);
+    } else {
+        println!("\nComparison unavailable because name coverage is incomplete.");
+    }
+    if let Some(chart) = &chart {
+        print_chart(chart);
+    }
+    println!(
+        "\nlong: over six letters. varies: spread of sentence length over its mean. grammar: share of function words.\n\
+         mtld: words before vocabulary repeats (higher is richer). yule k: repetitiveness (higher repeats more). hd-d: \
+         share of different words in a random 42 (higher is richer). spoken: share of words in quotation marks.\n\
+         fronted: a preposition or subordinating word before the subject (when, after, in, as)."
+    );
+    Ok(())
+}
+
+fn print_comparison(ctx: &Context, args: &StylometryArgs, comparison: &Comparison) {
     let kind = match comparison.units {
         Units::Files => "files",
         Units::Sections => "sections",
@@ -134,16 +159,6 @@ pub fn run(ctx: &Context, args: &StylometryArgs) -> Result<()> {
             println!("Under about 3,000 words, the distance reflects the scene as much as the style.");
         }
     }
-    if let Some(chart) = &chart {
-        print_chart(chart);
-    }
-    println!(
-        "\nlong: over six letters. varies: spread of sentence length over its mean. grammar: share of function words.\n\
-         mtld: words before vocabulary repeats (higher is richer). yule k: repetitiveness (higher repeats more). hd-d: \
-         share of different words in a random 42 (higher is richer). spoken: share of words in quotation marks.\n\
-         fronted: a preposition or subordinating word before the subject (when, after, in, as)."
-    );
-    Ok(())
 }
 
 fn print_table(columns: &[&str], rows: &[(&str, &Stylometry)], cells: impl Fn(&Stylometry) -> Vec<String>) {

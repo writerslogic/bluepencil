@@ -7,7 +7,7 @@ Every setting is optional. Run `bluepencil init` for a commented template.
 | Section | Keys |
 | --- | --- |
 | `[project]` | `files`, `language` |
-| `[echoes]` | `window`, `min_length`, `include_names`, `ignore` |
+| [`[echoes]`](#echoes) | `window`, `min_length`, `include_names`, `include_dialogue`, `character_echoes`, `ignore` |
 | `[repeats]` | `min`, `max`, `count` |
 | `[rhythm]` | `run`, `tolerance`, `long` |
 | `[starters]` | `run` |
@@ -28,9 +28,30 @@ Command-line options override config values. `bluepencil config` prints the merg
 
 ## Language
 
-`[project] language` is the prose's BCP 47 tag, such as `es`, `pt-BR` or `de`; it defaults to `en`. In another language only the rules that can read it run: rhythm and starters, plus echoes and repeated phrases in Spanish, French, German, Portuguese, Italian, Dutch, Swedish, Russian and Indonesian, which use that language's stop words. Chinese, Japanese, Thai, Lao, Khmer and Burmese put no spaces between words, so none run. Names and dialogue are read with Narrative Graph's reader for Spanish, Portuguese, Italian, German, French or Chinese, and with its English reader otherwise, so a capitalized German noun still counts as an echo.
+`[project] language` is the prose's BCP 47 tag, such as `es`, `pt-BR` or `de`. It defaults to `en`. Spanish, French, German, Portuguese, Italian, Dutch, Swedish, Russian and Indonesian support echoes and repeated phrases using the language's stop words. Rhythm and starters run in other languages too, except Chinese, Japanese, Thai, Lao, Khmer and Burmese. Chinese supports [optional character echoes](#echoes).
 
-`check` skips the limits the language leaves unmeasured and lists them, under `unassessed` in JSON. `report` shows those metrics as `n/a`. Commands built on English word lists, grammar or calibration stop with an error in another language: `adverbs`, `filter`, `hedges`, `cliches`, `tics`, `passive`, `nominal`, `tense`, `pov`, `tags`, `agreement`, `readability`, `profile`, `arc`, `stylometry`, and `overused` without `--author-reference`. `echoes`, `repeats`, `rhythm` and `starters` follow the rules above. `count`, `freq`, `unique`, `hapax`, `dialogue`, `speakers`, `cast` and `continuity` run in any language.
+Names and dialogue use Narrative Graph's reader for Spanish, Portuguese, Italian, German, French or Chinese, and its English reader otherwise.
+
+`check` skips the limits the language leaves unmeasured and lists them under `unassessed` in JSON. `report` marks those metrics unavailable. Outside English, `readability` exits with an error by default. With `--json` it returns `unsupported_language` under `availability`.
+
+The other English-only commands are `adverbs`, `filter`, `hedges`, `cliches`, `tics`, `passive`, `nominal`, `tense`, `pov`, `tags`, `agreement`, `profile`, `arc`, `stylometry` and `overused` without `--author-reference`. `count`, `freq`, `unique`, `hapax`, `dialogue`, `speakers`, `cast` and `continuity` run in any language.
+
+## Echoes
+
+The default window is 50 words, with a minimum word length of four characters. Dialogue is included and names are skipped. Use `ignore` to list words to leave alone. The same settings apply to `echoes`, `report` and `check`.
+
+To look for echoes in Chinese narration, set the language and enable character pairs.
+
+```toml
+[project]
+language = "zh"
+
+[echoes]
+character_echoes = true
+include_dialogue = false
+```
+
+Character echoes use pairs of adjoining content characters. The window measures the distance between the starts of two nonoverlapping occurrences. Pairs have a fixed length, so `min_length` has no effect here.
 
 ## Dismissing findings
 

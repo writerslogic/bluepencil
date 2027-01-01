@@ -4,14 +4,27 @@ all-features = true
 [advisories]
 version = 2
 yanked = "deny"
+# Only harper-core 3.2.0 can depend on zip 8.6.0 (see bans). BluePencil never opens
+# Harper weirpacks. Its own manuscript imports use zip 9. Remove when Harper upgrades.
+ignore = [
+    # No extract, stream reader or AES. Review by 2027-05-19.
+    "RUSTSEC-2026-0367",
+    "RUSTSEC-2026-0368",
+    "RUSTSEC-2026-0369",
+    "RUSTSEC-2026-0429",
+    "RUSTSEC-2026-0545",
+    "RUSTSEC-2026-0548",
+    # No symlink extraction or legacy decoders. Review by 2027-06-12.
+    "RUSTSEC-2026-0546",
+    "RUSTSEC-2026-0547",
+]
 
 [licenses]
 version = 2
 allow = ["MIT", "Apache-2.0", "Unicode-3.0", "BSD-3-Clause", "ISC", "Zlib", "CDLA-Permissive-2.0"]
 confidence-threshold = 0.9
 
-# This project's own crate is AGPL-3.0-only (or commercially licensed); dependencies
-# stay permissive so both licenses remain possible.
+# This project's own crate is AGPL-3.0-only or commercially licensed.
 [[licenses.exceptions]]
 crate = "bluepencil"
 allow = ["AGPL-3.0-only"]
@@ -21,9 +34,39 @@ allow = ["AGPL-3.0-only"]
 crate = "narrative-graph"
 allow = ["AGPL-3.0-only"]
 
+# Optional Harper dependencies through burn and ammonia.
+[[licenses.exceptions]]
+crate = "colored@3.1.1"
+allow = ["MPL-2.0"]
+
+[[licenses.exceptions]]
+crate = "cssparser@0.38.0"
+allow = ["MPL-2.0"]
+
+[[licenses.exceptions]]
+crate = "dtoa-short@0.3.5"
+allow = ["MPL-2.0"]
+
+[[licenses.exceptions]]
+crate = "tiny-keccak@2.0.2"
+allow = ["CC0-1.0"]
+
 [bans]
 multiple-versions = "warn"
 wildcards = "deny"
+deny = [
+    "zip:<8.6.0",
+    { crate = "zip@8.6.0", wrappers = ["harper-core"], reason = "Only for Harper's unused weirpack support" },
+    "zip:>8.6.0, <9",
+    { crate = "colored@3.1.1", wrappers = ["burn-tensor"] },
+    { crate = "cssparser@0.38.0", wrappers = ["ammonia"] },
+    { crate = "dtoa-short@0.3.5", wrappers = ["cssparser"] },
+    { crate = "tiny-keccak@2.0.2", wrappers = ["const-random-macro"] },
+]
+
+[[bans.features]]
+crate = "zip@8.6.0"
+deny = ["default", "aes-crypto", "legacy-zip"]
 
 [sources]
 unknown-registry = "deny"

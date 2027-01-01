@@ -165,10 +165,15 @@ pub fn word_count_at(rev: &str, later_rev: &str, current_path: &str) -> Result<u
 /// `current_path` parsed as of `rev`, following a rename the same way `word_count_at` does.
 /// `None` when the file doesn't exist at `rev` under any traceable name, so a caller sampling
 /// across several commits can skip that file at that point rather than treating it as empty.
-pub fn document_at(rev: &str, later_rev: &str, current_path: &str) -> Result<Option<Document>> {
+pub fn document_at(
+    rev: &str,
+    later_rev: &str,
+    current_path: &str,
+    parse: impl FnOnce(String, String, Format) -> Document,
+) -> Result<Option<Document>> {
     Ok(resolve_at(rev, later_rev, current_path)?.map(|(path, text)| {
         let format = Format::from_path(Path::new(&path));
-        Document::parse(current_path.to_string(), text, format)
+        parse(current_path.to_string(), text, format)
     }))
 }
 

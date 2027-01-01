@@ -11,7 +11,7 @@ use crate::document::{Document, Sentence, Word};
 use crate::lexicon::{PhraseSet, Start};
 use crate::span::Span;
 
-const PRONOUNS: &[&str] = &["he", "she", "they", "i", "we", "it"];
+pub(super) const PRONOUNS: &[&str] = &["he", "she", "they", "i", "we", "it"];
 /// Words before "then" that call for "than".
 const COMPARATIVES: &[&str] = &[
     "bigger", "better", "fewer", "greater", "larger", "less", "more", "older", "other", "rather", "smaller", "taller",
@@ -116,15 +116,25 @@ fn participle(word: &str) -> bool {
     ) || word.len() > 3 && (word.ends_with("ed") || word.ends_with("en"))
 }
 
-fn confused(doc: &Document, sentence: &Sentence, at: usize) -> Option<(usize, &'static str)> {
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Pass {
+    All,
+    Independent,
+    Speech,
+}
+
+fn confused(doc: &Document, sentence: &Sentence, at: usize, pass: Pass) -> Option<(usize, &'static str)> {
     let words = &sentence.words;
     let word = &words[at];
-    let next = words.get(at + 1).filter(|next| touching(doc, word, next));
     let lower = word.lower.as_str();
+    let modal = matches!(lower, "should" | "could" | "would" | "must");
+    if (modal && pass == Pass::Independent) || (!modal && pass == Pass::Speech) {
+        return None;
+    }
     if lower == "alot" {
         return Some((at, "a lot"));
     }
-    let next = next?;
+    let next = words.get(at + 1).filter(|next| touching(doc, word, next))?;
     let after = next.lower.as_str();
     let second = words.get(at + 2).filter(|w| touching(doc, next, w));
     let previous = at.checked_sub(1).map_or("", |i| words[i].lower.as_str());
@@ -158,8 +168,8 @@ fn confused(doc: &Document, sentence: &Sentence, at: usize) -> Option<(usize, &'
         ("its", "going") if second.is_some_and(|w| w.lower.as_str() == "to") => "it's",
         ("it's", "own") => "its",
         // In speech it may be how the character talks; "might" is also a noun.
-        ("should" | "could" | "would" | "must", "of")
-            if !doc.in_dialogue(word.span) && second.is_some_and(|w| participle(w.lower.as_str())) =>
+        (_, "of")
+            if modal && second.is_some_and(|w| participle(w.lower.as_str())) && !doc.overlaps_dialogue(word.span) =>
         {
             "have"
         }
@@ -182,19 +192,35 @@ fn confused(doc: &Document, sentence: &Sentence, at: usize) -> Option<(usize, &'
 }
 
 pub(crate) fn observe(doc: &Document, sentence: &Sentence, out: &mut Vec<Finding>) {
+    observe_pass(doc, sentence, out, Pass::All);
+}
+
+/// Usage findings that do not depend on a speaker's choice of words.
+pub(crate) fn observe_independent(doc: &Document, sentence: &Sentence, out: &mut Vec<Finding>) {
+    observe_pass(doc, sentence, out, Pass::Independent);
+}
+
+/// Modal slips in narration, assessed once speech coverage is available.
+pub(crate) fn observe_speech(doc: &Document, sentence: &Sentence, out: &mut Vec<Finding>) {
+    observe_pass(doc, sentence, out, Pass::Speech);
+}
+
+fn observe_pass(doc: &Document, sentence: &Sentence, out: &mut Vec<Finding>, pass: Pass) {
     static LIST: OnceLock<PhraseSet> = OnceLock::new();
-    let list = LIST.get_or_init(|| {
-        PhraseSet::from_list(MIXED_UP.iter().map(|(phrase, _)| *phrase)).expect("the phrases above parse")
+    let list = (pass != Pass::Speech).then(|| {
+        LIST.get_or_init(|| {
+            PhraseSet::from_list(MIXED_UP.iter().map(|(phrase, _)| *phrase)).expect("the phrases above parse")
+        })
     });
     let mut next = 0;
     for (at, word) in sentence.words.iter().enumerate() {
         let (span, meant) = if at >= next
-            && let Some(hit) = list.match_at(Start::new(&doc.prose, sentence, at))
+            && let Some(hit) = list.and_then(|list| list.match_at(Start::new(&doc.prose, sentence, at)))
         {
             next = hit.next;
             let (_, meant) = MIXED_UP.iter().find(|(pattern, _)| *pattern == hit.entry).expect("a listed phrase");
             (hit.span, *meant)
-        } else if let Some((last, meant)) = confused(doc, sentence, at) {
+        } else if let Some((last, meant)) = confused(doc, sentence, at, pass) {
             (Span::new(word.span.start, sentence.words[last].span.end), meant)
         } else {
             continue;
@@ -249,5 +275,25 @@ mod tests {
         ] {
             assert!(found(text).is_empty(), "{text}");
         }
+    }
+
+    #[test]
+    fn only_modal_slips_wait_for_speech_coverage() {
+        let text = "Élodie could of gone. Its for me. He would of left with free reign.";
+        let mut doc = Document::mechanical("t", text, Format::Plain);
+        let spoken = text.find("would").unwrap();
+        doc.dialogue = vec![crate::Span::new(spoken, spoken + "would of left".len())];
+        let mut split = Vec::new();
+        for sentence in doc.sentences() {
+            super::observe_independent(&doc, sentence, &mut split);
+        }
+        let quotes = |items: &[crate::Finding]| items.iter().map(|f| doc.text(f.span)).collect::<Vec<_>>();
+        assert_eq!(quotes(&split), ["Its for", "free reign"]);
+        for sentence in doc.sentences() {
+            super::observe_speech(&doc, sentence, &mut split);
+        }
+        split.sort_by_key(|finding| finding.span);
+        assert_eq!(quotes(&split), ["could of", "Its for", "free reign"]);
+        assert_eq!(quotes(&split), quotes(&find(&doc)));
     }
 }

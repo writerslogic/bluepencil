@@ -4,12 +4,17 @@ Use stable Rust with rustfmt and Clippy. Before opening a pull request, run:
 
 ```sh
 cargo fmt --all --check
-cargo clippy --all-targets --features explain,lsp -- -D warnings
-cargo test --all-targets --features explain,lsp
-cargo check --no-default-features
+cargo clippy --locked -p bluepencil --all-targets --all-features -- -D warnings
+cargo nextest run --locked -p bluepencil --all-targets --all-features
+cargo nextest run --locked -p bluepencil --no-default-features --lib --test library
+cargo nextest run --locked -p bluepencil --no-default-features --features harper --lib --test library
+cargo nextest run --locked -p bluepencil-web --lib
+cargo test --locked -p bluepencil --all-features --doc
 ```
 
 The Node and WASM adapters are private build artifacts, not crates.io publications. Build them to verify consumer contracts.
+
+CI checks the core and the language server on Rust 1.89. Use Rust 1.96 or newer for the optional Harper integration. Check `deny.toml` when changing Harper. The exception for its ZIP dependency covers the unused weirpack reader only. Keep manuscript imports on ZIP 9 or newer.
 
 Keep changes focused on mechanical prose analysis. Add regression cases for behavior changes, including Unicode offsets. Preserve lexicon provenance and browser asset licenses. Do not commit private manuscripts, caches, generated binaries, or internal reports.
 
@@ -28,4 +33,4 @@ Only a pushed version tag starts publication. Ordinary pushes run CI.
 - **GitHub release:** `release.yml` attaches the VS Code extension and generated notes. No per-platform archives or installers are built; the CLI installs with `cargo install bluepencil`.
 - **VS Code Marketplace, playground:** each keeps its own workflow.
 
-Before yanking any legacy crate, migrate the downstream consumers (Narrative Lens, StoryLogic) to `bluepencil` and rerun their integration checks.
+Before yanking any legacy crate, migrate Narrative Lens and WritersLogic to `bluepencil` and rerun their integration checks.

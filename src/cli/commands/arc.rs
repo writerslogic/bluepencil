@@ -1,4 +1,5 @@
 use anyhow::Result;
+use bluepencil::EvidenceStatus;
 use bluepencil::analysis::arc::{SectionArc, arc};
 use schemars::JsonSchema;
 use serde::Serialize;
@@ -14,6 +15,11 @@ use crate::output::table::{Align, Table};
 pub struct ArcOutput {
     pub file: String,
     pub sections: Vec<SectionArc>,
+    /// Section fields that cannot be interpreted as final measurements.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub unassessed: Vec<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub evidence: Option<EvidenceStatus>,
 }
 
 pub fn run(ctx: &Context, input: &Input) -> Result<()> {
@@ -21,8 +27,16 @@ pub fn run(ctx: &Context, input: &Input) -> Result<()> {
     let per_doc: Vec<Vec<SectionArc>> = docs.iter().map(|d| arc(d, &ctx.lexicons)).collect();
 
     if ctx.json {
-        let out: Vec<_> =
-            docs.iter().zip(per_doc).map(|(d, sections)| ArcOutput { file: d.name.clone(), sections }).collect();
+        let out: Vec<_> = docs
+            .iter()
+            .zip(per_doc)
+            .map(|(doc, sections)| ArcOutput {
+                file: doc.name.clone(),
+                sections,
+                unassessed: if doc.complete_speech() { Vec::new() } else { vec!["dialogue_ratio"] },
+                evidence: (!doc.complete_speech()).then(|| doc.evidence_status().clone()),
+            })
+            .collect();
         return json::print(&out);
     }
 
@@ -42,7 +56,7 @@ pub fn run(ctx: &Context, input: &Input) -> Result<()> {
             t.row(vec![
                 s.section.chars().take(40).collect(),
                 thousands(s.words),
-                format!("{:.0}%", s.dialogue_ratio * 100.0),
+                if doc.complete_speech() { format!("{:.0}%", s.dialogue_ratio * 100.0) } else { "n/a".into() },
                 format!("{:.1}", s.sentence_words_mean),
                 format!("{:.1}", s.adverbs_per_1k),
                 format!("{:.1}", s.passive_per_1k),

@@ -35,13 +35,17 @@ let document = Document::parse("draft.txt", "The river was cold.", Format::Plain
 assert_eq!(document.word_count(), 4);
 ```
 
-Parse once, then pass the `Document` to functions in `analysis`. Spans are UTF-8 byte ranges; `location` converts them to editor positions.
+Parse once, then pass the `Document` to functions in `analysis`. Spans are half-open UTF-8 byte ranges. Use `Document::mechanical` for local checks without extraction.
+
+For an editor, keep an `AnalysisEngine` across edits. Request counts, sentence ranges, readability and repetition with `selected_measurements`. To share an existing Graph read, disable automatic extraction and use `expect_graph`, `supply_graph` and `clear_graph`. Check coverage before treating an empty finding list as a clean result.
 
 | Feature | Adds |
 | --- | --- |
 | `cli` (default) | Command-line interface |
 | `imports` | Document archive import |
-| `graph` | Narrative Graph entity and dialogue extraction |
+| `graph` | Narrative Graph 0.12.1 names, spoken ranges and supported speakers |
+| `graph-serde` | Serialized full, partial and names-and-dialogue inputs |
+| `harper` | Optional English writing marks and spelling suggestions on Rust 1.96 or newer, independent of Graph |
 | `lsp` | Language server: `cargo install bluepencil --no-default-features --features lsp` |
 | `explain` | Provider-backed notes on mechanical findings |
 

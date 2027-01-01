@@ -6,10 +6,28 @@ import { pathToFileURL } from 'node:url';
 test('installed browser WASM analyzes prose', async () => {
   const root = process.env.BLUEPENCIL_PACKAGE || resolve(import.meta.dirname, '..');
   const browser = pathToFileURL(resolve(root, 'browser/bluepencil_web.js'));
-  const { default: init, analyze } = await import(browser);
+  const { default: init, analyze, analyze_full, Manuscript } = await import(browser);
   const bytes = await readFile(new URL('./bluepencil_web_bg.wasm', browser));
   await init({ module_or_path: bytes });
   assert.ok(JSON.parse(analyze('The river was very cold.', 'plain')));
+  for (const read of [analyze, analyze_full]) assert.throws(() => read('bad\uD800', 'plain'), /UTF-16/);
+  assert.throws(() => new Manuscript('bad\uDC00', 'plain'), /UTF-16/);
+  const book = new Manuscript('😀\uFFFD She walked very slowly.', 'plain');
+  try {
+    while (!book.finished()) book.advance();
+    const before = book.summary();
+    for (const offset of [-1, 0.5, NaN, Infinity, 2 ** 32, 2 ** 32 + 2]) {
+      assert.throws(() => book.replace(offset, offset, 'bad'), /32-bit/);
+      assert.throws(() => book.prioritize(0, offset), /32-bit/);
+      assert.throws(() => book.visible(offset, offset, '[]'), /32-bit/);
+      assert.throws(() => book.chart(0, offset, 'whole', 'auto'), /32-bit/);
+    }
+    assert.throws(() => book.replace(1, 2, 'bad'), /UTF-16/);
+    assert.throws(() => book.replace(2, 3, '\uD800'), /UTF-16/);
+    assert.equal(book.summary(), before);
+    book.replace(2, 3, '🧭');
+    assert.equal(JSON.parse(book.progress()).length, JSON.parse(before).length + 1);
+  } finally { book.free(); }
 });
 
 test('installed WASM session returns structured incremental results and precise positions', async () => {
@@ -17,6 +35,9 @@ test('installed WASM session returns structured incremental results and precise 
   const browser = pathToFileURL(resolve(root, 'browser/bluepencil_web.js'));
   const { default: init, AnalysisSession } = await import(browser);
   await init({ module_or_path: await readFile(new URL('./bluepencil_web_bg.wasm', browser)) });
+  const badViewport = { visible: { start: 1, end: 4 } };
+  assert.throws(() => new AnalysisSession('😀', 'plain', badViewport), /viewport/);
+  assert.throws(() => AnalysisSession.with_blocks('😀', [], badViewport), /viewport/);
   const session = new AnalysisSession('😀 She moved slowly.', 'plain', { diagnostics: ['adverbs'], depth: 'local' });
   try {
     let delta = session.advance(1);
@@ -26,6 +47,9 @@ test('installed WASM session returns structured incremental results and precise 
     assert.throws(() => session.byte_offset(2 ** 32 + 1, 3), /32-bit/);
     const snapshot = session.current_findings();
     assert.equal(typeof snapshot, 'object');
+    assert.throws(() => session.configure(badViewport), /viewport/);
+    assert.throws(() => session.configure([]), /request object/);
+    assert.deepEqual(session.current_findings(), snapshot);
     const span = snapshot.findings[0].finding.span;
     const edit = session.replace(snapshot.revision, span.start, span.end, 'boldly');
     assert.equal(edit.revision, 1);
@@ -41,6 +65,41 @@ test('installed WASM session returns structured incremental results and precise 
     while (session.advance(1).pending) {}
     assert.equal(session.current_findings().revision, 8);
     assert.equal(session.byte_offset(1, 3), 4);
+  } finally { session.free(); }
+});
+
+test('WASM Graph requests and selected measurements track the same editor revision', async () => {
+  const root = process.env.BLUEPENCIL_PACKAGE || resolve(import.meta.dirname, '..');
+  const browser = pathToFileURL(resolve(root, 'browser/bluepencil_web.js'));
+  const { default: init, AnalysisSession } = await import(browser);
+  await init({ module_or_path: await readFile(new URL('./bluepencil_web_bg.wasm', browser)) });
+  const text = '🌊\nZoë waits.';
+  const session = AnalysisSession.with_blocks(text, [5], { extract_evidence: false });
+  try {
+    const key = {
+      producer: 'narrative-graph@0.12.1', schema: 1, format: 'plain', language: 'en',
+      projection: 'blocks-1', options: 'default', context: 'initial', segmentation: 'plain', scope: 'names_and_dialogue',
+    };
+    const input = { kind: key.scope, document: { mentions: [], dialogue: { lines: [], unattributed: 0 } } };
+    const stamp = session.graph_stamp();
+    assert.throws(() => session.expect_graph(stamp, Object.values(key)), /Graph key/);
+    assert.throws(() => session.selected_measurements([]), /measurement/);
+    const request = session.expect_graph(stamp, key);
+    const installed = session.supply_graph(request.graph_stamp, key, text, input);
+    assert.throws(() => session.clear_graph(Object.values(installed.graph_stamp)), /Graph stamp/);
+    const before = session.selected_measurements({ editor: true, words: true, speech: true });
+    assert.deepEqual(before.graph_stamp, installed.graph_stamp);
+    assert.equal(before.evidence.speakers, 'pending');
+    assert.equal(before.speech.dialogue_words, 0);
+    assert.equal(before.editor.paragraphs, 2);
+    assert.deepEqual(before.words.at(-1), { start: 10, end: 15 });
+    const joined = session.replace_blocks(before.revision, 4, 5, '\n', []);
+    assert.equal(joined.revision, before.revision + 1);
+    assert.throws(() => session.supply_graph(installed.graph_stamp, key, text, input), /obsolete/);
+    const after = session.selected_measurements({ editor: true, speech: true });
+    assert.deepEqual(after.graph_stamp, joined.graph_stamp);
+    assert.equal(after.editor.paragraphs, 1);
+    assert.equal(after.speech, undefined);
   } finally { session.free(); }
 });
 

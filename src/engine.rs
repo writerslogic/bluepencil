@@ -1,4 +1,5 @@
 //! Retained, revisioned analysis. Work is resumed by the caller between editing events.
+mod measurements;
 use crate::analysis::{self, agreement, dialogue_tags, drift, echoes, habits, repetition, rhythm, starters};
 #[cfg(feature = "graph")]
 use crate::evidence::Progress;
@@ -8,6 +9,7 @@ pub use agreement::{
     AgreementRelation, AgreementRole, AgreementStrategy,
 };
 use foldhash::{HashSet, HashSetExt};
+pub use measurements::{MeasurementRequest, SelectedMeasurements};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, VecDeque};
 use std::ops::Range;
@@ -36,9 +38,15 @@ pub enum Diagnostic {
     /// Finite English subject–verb agreement with a single-span replacement.
     Agreement,
     Usage,
+    Transitions,
+    PronounOpenings,
+    Alliteration,
+    VagueWords,
+    StickySentences,
+    UnclearSpeaker,
 }
 impl Diagnostic {
-    pub const ALL: [Self; 16] = [
+    pub const ALL: [Self; 22] = [
         Self::Adverbs,
         Self::Filter,
         Self::Hedges,
@@ -55,6 +63,12 @@ impl Diagnostic {
         Self::DialogueTags,
         Self::Agreement,
         Self::Usage,
+        Self::Transitions,
+        Self::PronounOpenings,
+        Self::Alliteration,
+        Self::VagueWords,
+        Self::StickySentences,
+        Self::UnclearSpeaker,
     ];
     /// The rule names its findings can carry.
     pub const fn rules(self) -> &'static [&'static str] {
@@ -95,10 +109,16 @@ impl Diagnostic {
             Self::Pov => &["pov-drift"],
             Self::DialogueTags => &["dialogue-tag", "dialogue-beat", "adverbial-tag"],
             Self::Usage => &["homonym", "numeral"],
+            Self::Transitions => &["transition"],
+            Self::PronounOpenings => &["pronoun-opening"],
+            Self::Alliteration => &["alliteration"],
+            Self::VagueWords => &["vague"],
+            Self::StickySentences => &["sticky-sentence"],
+            Self::UnclearSpeaker => &["unclear-speaker"],
             Self::Agreement => &[agreement::RULE],
         }
     }
-    fn bit(self) -> u16 {
+    fn bit(self) -> u32 {
         1 << self as u8
     }
     fn local(self) -> bool {
@@ -131,13 +151,22 @@ impl Diagnostic {
         }
     }
     fn needs_evidence(self, config: &AnalysisConfig) -> bool {
-        matches!(self, Self::Tense | Self::Pov | Self::DialogueTags) || self == Self::Echoes && !config.include_names
+        matches!(
+            self,
+            Self::Tense
+                | Self::Pov
+                | Self::DialogueTags
+                | Self::UnclearSpeaker
+                | Self::Transitions
+                | Self::PronounOpenings
+                | Self::VagueWords
+        ) || self == Self::Echoes && (!config.include_names || !config.echo_dialogue)
     }
 }
 
-const STYLE_MASK: u16 = (1 << Diagnostic::Rhythm as u8) - 1;
-const AGREEMENT_MASK: u16 = 1 << Diagnostic::Agreement as u8;
-const LOCAL_MASK: u16 = STYLE_MASK | AGREEMENT_MASK;
+const STYLE_MASK: u32 = (1 << Diagnostic::Rhythm as u8) - 1;
+const AGREEMENT_MASK: u32 = 1 << Diagnostic::Agreement as u8;
+const LOCAL_MASK: u32 = STYLE_MASK | AGREEMENT_MASK;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -154,10 +183,15 @@ pub enum Depth {
 pub struct AnalysisConfig {
     pub diagnostics: Vec<Diagnostic>,
     pub depth: Depth,
+    /// Prioritize this byte range. It follows edits until the caller supplies a new viewport.
     pub visible: Option<Span>,
     pub echo_window: usize,
     pub echo_min_length: usize,
     pub include_names: bool,
+    /// Include spoken occurrences when looking for echoes.
+    pub echo_dialogue: bool,
+    /// Select adjacent character pairs for Chinese prose.
+    pub character_echoes: bool,
     /// Words never reported as echoes.
     pub echo_ignore: Vec<String>,
     pub repeat_min: usize,
@@ -191,12 +225,14 @@ pub struct AnalysisConfig {
 impl Default for AnalysisConfig {
     fn default() -> Self {
         Self {
-            diagnostics: Diagnostic::ALL.to_vec(),
+            diagnostics: Diagnostic::ALL[..Diagnostic::Transitions as usize].to_vec(),
             depth: Depth::Global,
             visible: None,
             echo_window: 50,
             echo_min_length: 4,
             include_names: false,
+            echo_dialogue: true,
+            character_echoes: false,
             echo_ignore: Vec::new(),
             repeat_min: 4,
             repeat_max: 6,
@@ -236,7 +272,15 @@ impl AnalysisConfig {
             return Err("invalid repetition or run bounds");
         }
         let primary = self.language.split(['-', '_']).next().unwrap_or_default();
-        if !(2..=3).contains(&primary.len()) || !primary.bytes().all(|b| b.is_ascii_alphabetic()) {
+        if !(2..=3).contains(&primary.len())
+            || !primary.bytes().all(|b| b.is_ascii_alphabetic())
+            || self.language.len() > 255
+            || self
+                .language
+                .split(['-', '_'])
+                .skip(1)
+                .any(|s| !(1..=8).contains(&s.len()) || !s.bytes().all(|b| b.is_ascii_alphanumeric()))
+        {
             return Err("language must be a BCP 47 tag, such as en, es or pt-BR");
         }
         if self.cast.validate().is_err() {
@@ -244,21 +288,37 @@ impl AnalysisConfig {
         }
         Ok(())
     }
-    /// The requested diagnostics the language allows.
-    fn mask(&self) -> u16 {
-        self.diagnostics.iter().filter(|d| d.supports(&self.language)).fold(0, |m, d| m | d.bit())
+    fn validate_source(&self, source: &str) -> Result<(), &'static str> {
+        self.validate()?;
+        if source.len() > self.max_source_bytes {
+            return Err("source exceeds the configured byte limit");
+        }
+        if self.visible.is_some_and(|span| span.get(source).is_none()) {
+            return Err("viewport must be a UTF-8 byte range in the current revision");
+        }
+        Ok(())
     }
-    fn requested(&self) -> u16 {
+    /// Whether the language and opt-in settings support a diagnostic, independent of scheduling.
+    pub fn supports(&self, diagnostic: Diagnostic) -> bool {
+        diagnostic.supports(&self.language)
+            || diagnostic == Diagnostic::Echoes && self.character_echoes && echoes::character_pairs(&self.language)
+    }
+
+    /// The requested diagnostics the language allows.
+    fn mask(&self) -> u32 {
+        self.diagnostics.iter().filter(|d| self.supports(**d)).fold(0, |m, d| m | d.bit())
+    }
+    fn requested(&self) -> u32 {
         self.diagnostics.iter().fold(0, |m, d| m | d.bit())
     }
     /// The diagnostics whose findings are counted for habits, when habits are looked for.
-    fn habit_mask(&self) -> u16 {
+    fn habit_mask(&self) -> u32 {
         let sources = habits::SOURCES.into_iter().fold(0, |mask, source| mask | source.bit());
-        if self.mask() & Diagnostic::Tics.bit() == 0 { 0 } else { self.mask() & sources }
+        let enabled = self.mask();
+        if enabled & Diagnostic::Tics.bit() == 0 { 0 } else { enabled & sources }
     }
     #[cfg(feature = "graph")]
-    #[cfg(feature = "graph")]
-    fn evidence_mask(&self) -> u16 {
+    fn evidence_mask(&self) -> u32 {
         Diagnostic::ALL.into_iter().filter(|d| d.needs_evidence(self)).fold(0, |m, d| m | d.bit())
     }
 }
@@ -359,6 +419,10 @@ pub struct AnalysisDelta {
     /// Translate existing finding spans and related spans for this owner by to-from.
     pub relocated: Vec<Relocation>,
     pub status: Vec<RuleStatus>,
+    #[cfg(feature = "graph")]
+    pub graph_stamp: crate::GraphStamp,
+    #[cfg(feature = "graph")]
+    pub evidence: crate::EvidenceStatus,
     pub pending: usize,
     pub cancelled: bool,
     pub resource_limited: bool,
@@ -372,6 +436,10 @@ pub struct AnalysisSnapshot {
     pub sequence: u64,
     pub findings: Vec<TrackedFinding>,
     pub status: Vec<RuleStatus>,
+    #[cfg(feature = "graph")]
+    pub graph_stamp: crate::GraphStamp,
+    #[cfg(feature = "graph")]
+    pub evidence: crate::EvidenceStatus,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -386,7 +454,7 @@ pub struct AggregateMeasurements {
 #[derive(Default)]
 struct LocalCache {
     offset: usize,
-    assessed: u16,
+    assessed: u32,
     findings: Vec<RelativeFinding>,
     style: Option<StyleScan>,
 }
@@ -419,7 +487,7 @@ impl RelativeFinding {
 
 #[derive(Default)]
 struct StyleScan {
-    mask: u16,
+    mask: u32,
     sentence: usize,
     word: usize,
     next: [usize; 6],
@@ -494,7 +562,7 @@ impl EchoScan {
             remaining -= seed.word_count();
         }
         Self {
-            window: echoes::EchoWindow::new(config.echo_window, config.echo_min_length, config.include_names),
+            window: echoes::EchoWindow::from_config(config),
             ignore: crate::lexicon::WordSet::from_list(config.echo_ignore.iter().map(String::as_str)),
             output,
             paragraph,
@@ -509,7 +577,13 @@ enum ContextRule {
     Starters(starters::StarterStream),
     DialogueTags,
     Drift(drift::DriftStream),
-    Usage { counts: analysis::numerals::Counts, emitting: bool },
+    Style(analysis::style::StyleStream),
+    #[cfg(feature = "graph")]
+    Clarity(dialogue_tags::Clarity),
+    Usage {
+        counts: analysis::numerals::Counts,
+        emitting: bool,
+    },
 }
 
 struct ContextScan {
@@ -528,6 +602,13 @@ impl ContextScan {
             )),
             Diagnostic::Starters => ContextRule::Starters(starters::StarterStream::new(config.starter_run)),
             Diagnostic::DialogueTags => ContextRule::DialogueTags,
+            Diagnostic::Transitions
+            | Diagnostic::PronounOpenings
+            | Diagnostic::Alliteration
+            | Diagnostic::VagueWords
+            | Diagnostic::StickySentences => ContextRule::Style(analysis::style::StyleStream::new(diagnostic)),
+            #[cfg(feature = "graph")]
+            Diagnostic::UnclearSpeaker => ContextRule::Clarity(Default::default()),
             Diagnostic::Usage => ContextRule::Usage { counts: Default::default(), emitting: false },
             Diagnostic::Tense | Diagnostic::Pov => ContextRule::Drift(drift::DriftStream::new(
                 if diagnostic == Diagnostic::Tense { drift::Signal::Tense } else { drift::Signal::Person },
@@ -545,12 +626,20 @@ impl ContextScan {
             return stream.advance(doc, WORDS_PER_JOB, out);
         }
         for _ in 0..WORDS_PER_JOB {
+            #[cfg(feature = "graph")]
+            if let ContextRule::Clarity(scan) = &mut self.rule {
+                if self.paragraph >= doc.paragraphs.len() {
+                    return true;
+                }
+                scan.observe(doc, self.paragraph, out);
+                self.paragraph += 1;
+                continue;
+            }
             if let ContextRule::DialogueTags = self.rule {
                 let Some(&span) = doc.dialogue.get(self.sentence) else { return true };
                 self.sentence += 1;
-                if let Some(attribution) = dialogue_tags::nearby(doc, span, lex)
-                    && let Some(tag) = attribution.tag
-                {
+                let attribution = dialogue_tags::nearby(doc, span, lex);
+                if let Some(tag) = attribution.tag {
                     match attribution.kind {
                         Some(dialogue_tags::TagKind::Showy) => out.push(Finding {
                             rule: "dialogue-tag",
@@ -589,7 +678,8 @@ impl ContextScan {
                     }
                     ContextRule::Rhythm(stream) => stream.finish(out),
                     ContextRule::Starters(stream) => stream.finish(out),
-                    ContextRule::DialogueTags | ContextRule::Drift(_) => unreachable!("rule has its own cursor"),
+                    ContextRule::Style(_) => {}
+                    _ => unreachable!("rule has its own cursor"),
                 }
                 return true;
             };
@@ -599,7 +689,7 @@ impl ContextScan {
                     if *emitting {
                         counts.emit(doc, sentence, out);
                     } else {
-                        analysis::mixups::observe(doc, sentence, out);
+                        analysis::mixups::observe_independent(doc, sentence, out);
                         counts.observe(doc, sentence);
                     }
                 }
@@ -609,7 +699,8 @@ impl ContextScan {
                     }
                 }
                 ContextRule::Starters(stream) => stream.observe(&doc.prose, p, self.sentence, out),
-                ContextRule::DialogueTags | ContextRule::Drift(_) => unreachable!("rule has its own cursor"),
+                ContextRule::Style(stream) => stream.observe(doc, &p.sentences[self.sentence], lex, out),
+                _ => unreachable!("rule has its own cursor"),
             }
             self.sentence += 1;
             if self.sentence == p.sentences.len() {
@@ -624,7 +715,7 @@ impl ContextScan {
         match &self.rule {
             ContextRule::Rhythm(stream) => stream.retained_bytes(),
             ContextRule::Drift(stream) => stream.retained_bytes(),
-            ContextRule::Starters(_) | ContextRule::DialogueTags | ContextRule::Usage { .. } => 0,
+            _ => 0,
         }
     }
 }
@@ -639,14 +730,34 @@ enum Job {
     ReleaseRepeats,
     #[cfg(feature = "graph")]
     ReleaseEvidence,
+    #[cfg(feature = "graph")]
     Evidence,
+    SpeechUsage,
     Wider(Diagnostic),
     /// Counts the words the local style rules flagged. Its findings are kept with the document-wide
     /// ones of [`Diagnostic::Tics`].
     Habits,
 }
 
+#[derive(Default)]
+struct SpeechUsage {
+    #[cfg(feature = "graph")]
+    first: usize,
+    paragraph: usize,
+    sentence: usize,
+    finished: bool,
+}
+
 pub struct AnalysisEngine {
+    speech_usage: Option<SpeechUsage>,
+    #[cfg(feature = "graph")]
+    graph_generation: u64,
+    #[cfg(feature = "graph")]
+    expected_graph: Option<crate::GraphKey>,
+    #[cfg(feature = "graph")]
+    supplied: Option<crate::GraphInput>,
+    #[cfg(feature = "graph")]
+    withdrawn: bool,
     doc: Document,
     lex: Arc<Lexicons>,
     /// `lex` adapted to the configured language, when that language has its own stop words.
@@ -689,24 +800,38 @@ impl AnalysisEngine {
         config: AnalysisConfig,
         lex: impl Into<Arc<Lexicons>>,
     ) -> Result<Self, &'static str> {
-        config.validate()?;
         let source = source.into();
-        if source.len() > config.max_source_bytes {
-            return Err("source exceeds the configured byte limit");
-        }
+        config.validate_source(&source)?;
         let doc = Document::mechanical(name, source, format);
-        Self::from_document(doc, config, lex)
+        Ok(Self::from_validated(doc, config, lex.into()))
     }
 
-    pub fn from_document(
-        #[allow(unused_mut)] mut doc: Document,
+    /// Start an editor session with explicit UTF-8 block starts after separator line feeds.
+    ///
+    /// # Errors
+    /// Rejects invalid settings, source size, viewport or block offsets.
+    pub fn with_blocks(
+        name: impl Into<String>,
+        source: String,
+        starts: Vec<usize>,
         config: AnalysisConfig,
         lex: impl Into<Arc<Lexicons>>,
     ) -> Result<Self, &'static str> {
-        config.validate()?;
-        if doc.source.len() > config.max_source_bytes {
-            return Err("source exceeds the configured byte limit");
-        }
+        config.validate_source(&source)?;
+        let doc = Document::with_blocks(name, source, starts)?;
+        Ok(Self::from_validated(doc, config, lex.into()))
+    }
+
+    pub fn from_document(
+        doc: Document,
+        config: AnalysisConfig,
+        lex: impl Into<Arc<Lexicons>>,
+    ) -> Result<Self, &'static str> {
+        config.validate_source(&doc.source)?;
+        Ok(Self::from_validated(doc, config, lex.into()))
+    }
+
+    fn from_validated(#[allow(unused_mut)] mut doc: Document, config: AnalysisConfig, lex: Arc<Lexicons>) -> Self {
         #[cfg(feature = "graph")]
         {
             doc.set_cast(Arc::new(config.cast.clone()));
@@ -718,8 +843,17 @@ impl AnalysisEngine {
             ..Default::default()
         };
         let mut engine = Self {
+            speech_usage: None,
+            #[cfg(feature = "graph")]
+            graph_generation: 0,
+            #[cfg(feature = "graph")]
+            expected_graph: None,
+            #[cfg(feature = "graph")]
+            supplied: None,
+            #[cfg(feature = "graph")]
+            withdrawn: false,
             doc,
-            lex: lex.into(),
+            lex,
             view: None,
             config,
             revision: 0,
@@ -752,11 +886,15 @@ impl AnalysisEngine {
         };
         engine.view = engine.language_view();
         engine.requeue();
-        Ok(engine)
+        engine
     }
 
     pub fn document(&self) -> &Document {
         &self.doc
+    }
+    /// Keep the analyzed document and its coverage when closing a session.
+    pub fn into_document(self) -> Document {
+        self.doc
     }
     pub fn revision(&self) -> u64 {
         self.revision
@@ -779,6 +917,10 @@ impl AnalysisEngine {
             sequence: self.sequence,
             findings: self.findings(visible),
             status: self.status(),
+            #[cfg(feature = "graph")]
+            graph_stamp: self.graph_stamp(),
+            #[cfg(feature = "graph")]
+            evidence: self.evidence_status(),
         }
     }
     pub fn measurements(&self, readability: bool) -> AggregateMeasurements {
@@ -786,22 +928,50 @@ impl AnalysisEngine {
             revision: self.revision,
             sequence: self.sequence,
             counts: analysis::counts::Counts::of(&self.doc),
-            readability: readability.then(|| analysis::readability::document(&self.doc)),
+            readability: (readability && Diagnostic::Agreement.supports(&self.config.language))
+                .then(|| analysis::readability::document(&self.doc)),
         }
     }
 
     /// An edit is accepted only against its exact base revision.
     pub fn replace(&mut self, revision: u64, span: Span, replacement: &str) -> Result<AnalysisDelta, &'static str> {
+        self.edit(revision, span, replacement, None)
+    }
+
+    /// Replace text and its block separators in a document created with `Document::with_blocks`.
+    /// Each start is relative to the replacement, immediately after a separator line feed.
+    /// Reclassifying a hard break as a separator also advances the revision.
+    ///
+    /// # Errors
+    /// Rejects stale revisions, invalid spans or block starts, and oversized edits before mutation.
+    pub fn replace_blocks(
+        &mut self,
+        revision: u64,
+        span: Span,
+        replacement: &str,
+        starts: &[usize],
+    ) -> Result<AnalysisDelta, &'static str> {
+        self.edit(revision, span, replacement, Some(starts))
+    }
+
+    fn edit(
+        &mut self,
+        revision: u64,
+        span: Span,
+        replacement: &str,
+        starts: Option<&[usize]>,
+    ) -> Result<AnalysisDelta, &'static str> {
         if revision != self.revision {
             return Err("edit revision is obsolete");
         }
         if span.start > span.end || span.end > self.doc.source.len() {
             return Err("edit range is invalid");
         }
-        if self.doc.source.len() - span.len() + replacement.len() > self.config.max_source_bytes {
+        if replacement.len() > self.config.max_source_bytes - (self.doc.source.len() - span.len()) {
             return Err("source exceeds the configured byte limit");
         }
-        if self.doc.source.get(span.start..span.end) == Some(replacement) {
+        let same_text = self.doc.source.get(span.start..span.end) == Some(replacement);
+        if starts.is_none() && same_text {
             return Ok(self.delta(Vec::new(), Vec::new(), Vec::new(), false, false));
         }
         let shifts_suffix = span.len() != replacement.len();
@@ -810,18 +980,38 @@ impl AnalysisEngine {
         let previous_names = (self.echo_finalized && self.doc.has_evidence()).then(|| self.doc.names.clone());
         #[cfg(not(feature = "graph"))]
         let lose_evidence = false;
-        let change = self.doc.replace(span, replacement)?;
+        let change = self.doc.edit(span, replacement, starts)?;
         let mut removed = Vec::new();
         let mut relocated = Vec::new();
         if change.changed {
+            if let Some(view) = &mut self.config.visible
+                && !same_text
+            {
+                let replacement_end = span.start + replacement.len();
+                if view.start >= span.end {
+                    view.start = replacement_end + (view.start - span.end);
+                    view.end = replacement_end + (view.end - span.end);
+                } else if view.end > span.start {
+                    view.start = view.start.min(span.start);
+                    view.end = replacement_end + view.end.saturating_sub(span.end);
+                }
+            }
             #[cfg(feature = "graph")]
             let lose_evidence = previous_names.is_some()
-                && !self.doc.has_evidence()
-                && !self.config.include_names
-                && !self.config.extract_evidence;
+                && (!self.doc.has_evidence() || self.expected_graph.is_some())
+                && (!self.config.echo_dialogue
+                    || !self.config.include_names && (!self.config.extract_evidence || self.expected_graph.is_some()));
             #[cfg(feature = "graph")]
             {
                 self.chapters.interrupt();
+                self.graph_generation += 1;
+                self.withdrawn = self.expected_graph.take().is_some();
+                if self.withdrawn {
+                    self.doc.retire_graph();
+                }
+                if !self.doc.has_evidence() {
+                    self.supplied = None;
+                }
                 self.echo_names = previous_names.filter(|_| !self.doc.has_evidence() && !self.config.include_names);
                 if change.retired_graph.is_some() {
                     self.retired_graph = change.retired_graph;
@@ -949,6 +1139,7 @@ impl AnalysisEngine {
             if change.same_sentence_shape {
                 keep |= Diagnostic::Rhythm.bit() | Diagnostic::Starters.bit();
             }
+            self.speech_usage = None;
             self.invalidate_wider(keep, &mut removed);
             self.requeue_range(if had_pending { None } else { requeue });
         }
@@ -960,10 +1151,7 @@ impl AnalysisEngine {
         if config == self.config {
             return Ok(self.delta(Vec::new(), Vec::new(), Vec::new(), false, false));
         }
-        config.validate()?;
-        if self.doc.source.len() > config.max_source_bytes {
-            return Err("source exceeds the configured byte limit");
-        }
+        config.validate_source(&self.doc.source)?;
         let old = &self.config;
         let mut dirty = old.mask() & !config.mask();
         dirty |= Diagnostic::ALL
@@ -974,31 +1162,46 @@ impl AnalysisEngine {
             dirty |= Diagnostic::Tics.bit();
         }
         #[cfg(feature = "graph")]
-        if old.extract_evidence && !config.extract_evidence && !self.doc.has_evidence() {
-            dirty |= config.evidence_mask();
-        }
-        // Names and dialogue read with other characters are read again, and every rule that reads
-        // them runs again; a cast changes seldom enough that rerunning all of them costs little.
-        #[cfg(feature = "graph")]
-        if old.cast != config.cast {
-            self.chapters = Default::default();
-            self.doc.set_cast(Arc::new(config.cast.clone()));
-            dirty = u16::MAX;
-        }
-        let language = |tag: &str| tag.split(['-', '_']).next().unwrap_or_default().to_ascii_lowercase();
-        let language_changed = language(&old.language) != language(&config.language);
+        let retire_automatic = old.extract_evidence
+            && !config.extract_evidence
+            && self.supplied.is_none()
+            && self.expected_graph.is_none();
+        let language_changed = old.language != config.language;
         if language_changed {
             dirty |= Diagnostic::Echoes.bit() | Diagnostic::Repetition.bit();
         }
-        // Names and dialogue read in another language are read again, as for a new cast.
         #[cfg(feature = "graph")]
-        if self.doc.set_language(&config.language) {
+        if old.cast != config.cast || language_changed || retire_automatic {
             self.chapters = Default::default();
-            dirty = u16::MAX;
+            self.graph_generation += 1;
+            self.expected_graph = None;
+            self.supplied = None;
+            self.withdrawn = false;
+            self.doc.retire_graph();
+            self.doc.set_cast(Arc::new(config.cast.clone()));
+            self.doc.set_language(&config.language);
+            dirty |= old.evidence_mask() | config.evidence_mask();
         }
-        if (old.echo_window, old.echo_min_length, old.include_names, &old.echo_ignore)
-            != (config.echo_window, config.echo_min_length, config.include_names, &config.echo_ignore)
-        {
+        #[cfg(feature = "graph")]
+        if old.extract_evidence != config.extract_evidence {
+            self.chapters.interrupt();
+            self.withdrawn = false;
+        }
+        if (
+            old.echo_window,
+            old.echo_min_length,
+            old.include_names,
+            old.echo_dialogue,
+            old.character_echoes,
+            &old.echo_ignore,
+        ) != (
+            config.echo_window,
+            config.echo_min_length,
+            config.include_names,
+            config.echo_dialogue,
+            config.character_echoes,
+            &config.echo_ignore,
+        ) {
             dirty |= Diagnostic::Echoes.bit();
         }
         if (old.repeat_min, old.repeat_max, old.repeat_count)
@@ -1024,6 +1227,8 @@ impl AnalysisEngine {
         {
             dirty |= Diagnostic::Tense.bit() | Diagnostic::Pov.bit();
         }
+        #[cfg(feature = "graph")]
+        let reset_voice = old.cast != config.cast || language_changed || retire_automatic;
         self.config = config;
         if language_changed {
             self.view = self.language_view();
@@ -1036,7 +1241,12 @@ impl AnalysisEngine {
         {
             self.repetition = None;
         }
-        let removed = self.invalidate_mask(dirty);
+        #[allow(unused_mut)]
+        let mut removed = self.invalidate_mask(dirty);
+        #[cfg(feature = "graph")]
+        if reset_voice {
+            self.invalidate_speech_usage(&mut removed);
+        }
         self.requeue();
         Ok(self.delta(Vec::new(), removed, Vec::new(), false, false))
     }
@@ -1052,7 +1262,7 @@ impl AnalysisEngine {
         }
         self.lex = lex;
         self.view = self.language_view();
-        let removed = self.invalidate_mask(u16::MAX);
+        let removed = self.invalidate_mask(u32::MAX);
         self.requeue();
         self.delta(Vec::new(), removed, Vec::new(), false, false)
     }
@@ -1066,43 +1276,194 @@ impl AnalysisEngine {
         self.set_graph_document(revision, evidence)
     }
 
-    /// Attach Narrative Graph analysis for the current revision's masked prose.
+    /// Current evidence guard for this engine, including same-text configuration changes.
+    #[cfg(feature = "graph")]
+    pub fn graph_stamp(&self) -> crate::GraphStamp {
+        crate::GraphStamp { revision: self.revision, generation: self.graph_generation }
+    }
+
+    /// Coverage of the current masked prose. A pending input occupies no worker.
+    #[cfg(feature = "graph")]
+    pub fn evidence_status(&self) -> crate::EvidenceStatus {
+        self.doc.evidence_status().clone()
+    }
+
+    #[cfg(feature = "graph")]
+    fn check_stamp(&self, expected: crate::GraphStamp) -> Result<(), &'static str> {
+        if expected != self.graph_stamp() {
+            return Err("obsolete Graph revision or generation");
+        }
+        Ok(())
+    }
+
+    /// Register the exact input identity before dispatch, retiring incompatible evidence.
+    ///
+    /// # Errors
+    /// Rejects stale guards, incompatible readers, unsupported languages and malformed keys.
+    #[cfg(feature = "graph")]
+    pub fn expect_graph(
+        &mut self,
+        expected: crate::GraphStamp,
+        key: crate::GraphKey,
+    ) -> Result<AnalysisDelta, &'static str> {
+        self.check_stamp(expected)?;
+        key.validate()?;
+        if self.doc.format != key.format
+            || self.config.language != key.language
+            || narrative_graph::Language::from_tag(&key.language).is_none()
+        {
+            return Err("Graph format or language differs from the document");
+        }
+        if self.expected_graph.as_ref() == Some(&key) {
+            return Ok(self.delta(Vec::new(), Vec::new(), Vec::new(), false, false));
+        }
+        self.expected_graph = Some(key);
+        self.supplied = None;
+        self.withdrawn = false;
+        self.doc.retire_graph();
+        Ok(self.evidence_changed(self.config.evidence_mask(), true))
+    }
+
+    /// Attach a coordinated read to its original request. Use the exact input bytes sent to Graph.
+    ///
+    /// # Errors
+    /// Rejects obsolete requests, wrong sources, insufficient scope and invalid evidence atomically.
+    #[cfg(feature = "graph")]
+    pub fn supply_graph(
+        &mut self,
+        expected: crate::GraphStamp,
+        key: &crate::GraphKey,
+        prose: &str,
+        input: crate::GraphInput,
+    ) -> Result<AnalysisDelta, &'static str> {
+        self.check_stamp(expected)?;
+        if self.expected_graph.as_ref() != Some(key) || prose != self.doc.prose {
+            return Err("Graph source or extraction inputs differ");
+        }
+        if matches!(input, crate::GraphInput::NamesAndDialogue(_)) && key.scope == crate::GraphScope::Full {
+            return Err("a full Graph read is required");
+        }
+        self.install_evidence(input)
+    }
+
+    /// Revoke the current read or pending request and suppress automatic replacement until an edit.
+    ///
+    /// # Errors
+    /// A stale guard cannot clear a newer result.
+    #[cfg(feature = "graph")]
+    pub fn clear_graph(&mut self, expected: crate::GraphStamp) -> Result<AnalysisDelta, &'static str> {
+        self.check_stamp(expected)?;
+        if self.withdrawn {
+            return Ok(self.delta(Vec::new(), Vec::new(), Vec::new(), false, false));
+        }
+        self.doc.retire_graph();
+        self.expected_graph = None;
+        self.supplied = None;
+        self.withdrawn = true;
+        Ok(self.evidence_changed(self.config.evidence_mask(), true))
+    }
+
+    /// Attach a trusted bare Graph document at a text revision. Bare documents carry no source
+    /// or option identity. Asynchronous producers must use `expect_graph` and `supply_graph`.
+    ///
+    /// # Errors
+    /// Rejects obsolete revisions, invalid source ranges and bypassing a coordinated request.
     #[cfg(feature = "graph")]
     pub fn set_graph_document(
         &mut self,
         revision: u64,
         evidence: Arc<crate::narrative_graph::DocumentAnalysis>,
     ) -> Result<AnalysisDelta, &'static str> {
-        if revision != self.revision {
-            return Err("evidence revision is obsolete");
+        if revision != self.revision || self.expected_graph.is_some() || self.withdrawn {
+            return Err("evidence revision is obsolete, withdrawn or bound to another request");
         }
-        if self.doc.graph.as_ref().is_some_and(|current| Arc::ptr_eq(current, &evidence)) {
-            return Ok(self.delta(Vec::new(), Vec::new(), Vec::new(), false, false));
-        }
-        self.doc.set_graph(evidence)?;
-        let removed = self.invalidate_mask(self.config.evidence_mask());
-        self.requeue();
-        Ok(self.delta(Vec::new(), removed, Vec::new(), false, false))
+        self.install_evidence(crate::GraphInput::Full(evidence))
     }
 
-    /// Reanalyze the revision's masked prose with external Narrative Graph evidence.
+    #[cfg(feature = "graph")]
+    fn install_evidence(&mut self, input: crate::GraphInput) -> Result<AnalysisDelta, &'static str> {
+        if matches!(&input, crate::GraphInput::Full(graph) if self.doc.graph.as_ref().is_some_and(|g| Arc::ptr_eq(g,graph)))
+            || self.supplied.as_ref() == Some(&input)
+        {
+            return Ok(self.delta(Vec::new(), Vec::new(), Vec::new(), false, false));
+        }
+        let change = self.doc.install_graph(input.clone())?;
+        let first = self.supplied.is_none();
+        let mut dirty = self.config.evidence_mask();
+        if !first {
+            if !change.speech {
+                dirty &= Diagnostic::Echoes.bit() | Diagnostic::UnclearSpeaker.bit();
+            }
+            if !(change.names && !self.config.include_names || change.speech && !self.config.echo_dialogue) {
+                dirty &= !Diagnostic::Echoes.bit();
+            }
+            if !change.speakers {
+                dirty &= !Diagnostic::UnclearSpeaker.bit();
+            }
+        }
+        self.supplied = Some(input);
+        self.withdrawn = false;
+        Ok(self.evidence_changed(dirty, first || change.speech))
+    }
+
+    #[cfg(feature = "graph")]
+    fn invalidate_speech_usage(&mut self, removed: &mut Vec<u64>) {
+        if let Some(scan) = self.speech_usage.take()
+            && let Some(usage) = self.wider.get_mut(&Diagnostic::Usage)
+        {
+            for finding in usage.drain(scan.first..) {
+                self.finding_count -= 1;
+                self.finding_bytes -= finding_bytes(&finding);
+                removed.push(finding.id);
+            }
+        }
+    }
+
+    #[cfg(feature = "graph")]
+    fn evidence_changed(&mut self, dirty: u32, speech: bool) -> AnalysisDelta {
+        self.graph_generation += 1;
+        self.chapters.interrupt();
+        self.echo_names = None;
+        let mut removed = self.invalidate_mask(dirty);
+        if speech {
+            self.invalidate_speech_usage(&mut removed);
+        }
+        self.requeue();
+        self.delta(Vec::new(), removed, Vec::new(), false, false)
+    }
+
+    /// Reanalyze the revision's masked prose in standalone mode.
+    ///
+    /// # Errors
+    /// Rejects stale revisions, coordinated inputs and invalid feedback.
     #[cfg(feature = "graph")]
     pub fn set_graph_feedback(
         &mut self,
         revision: u64,
         feedback: &crate::narrative_graph::Context,
     ) -> Result<AnalysisDelta, &'static str> {
-        if revision != self.revision {
-            return Err("evidence revision is obsolete");
+        if revision != self.revision
+            || self.expected_graph.is_some()
+            || !self.config.extract_evidence
+            || self.doc.evidence_status().speech == crate::Coverage::Unsupported
+        {
+            return Err("obsolete revision or standalone extraction disabled");
         }
-        let graph = crate::narrative_graph::analyze_document_in(&self.doc.prose, &self.doc.graph_options(), feedback)
-            .map_err(|_| "Narrative Graph rejected the evidence")?;
-        self.set_graph_document(revision, Arc::new(graph))
+        self.counters.evidence_extractions += 1;
+        let read = narrative_graph::analyze_long_document_in(
+            &self.doc.prose,
+            &self.doc.graph_options(),
+            feedback,
+            &[],
+            Default::default(),
+        )
+        .map_err(|_| "Narrative Graph rejected the evidence")?;
+        self.install_evidence(read.into())
     }
 
     pub fn clear_caches(&mut self) -> AnalysisDelta {
         self.doc.clear_caches();
-        let removed = self.invalidate_mask(u16::MAX);
+        let removed = self.invalidate_mask(u32::MAX);
         self.local.clear();
         self.messages.shrink_to_fit();
         self.repetition = None;
@@ -1157,7 +1518,10 @@ impl AnalysisEngine {
                 Job::Local(_) => 1,
                 #[cfg(feature = "graph")]
                 Job::ReleaseEvidence => 2,
-                Job::Evidence | Job::Echo | Job::ReleaseRepeats => 2,
+                #[cfg(feature = "graph")]
+                Job::Evidence => 2,
+                Job::Echo | Job::ReleaseRepeats => 2,
+                Job::SpeechUsage => 3,
                 Job::RepetitionParagraph(_) | Job::Habits => 3,
                 Job::Wider(d) => {
                     if d.depth() == Depth::Global {
@@ -1191,21 +1555,71 @@ impl AnalysisEngine {
                 }
                 #[cfg(feature = "graph")]
                 Job::ReleaseEvidence => drop(self.retired_graph.take()),
-                Job::Evidence => {
-                    #[cfg(feature = "graph")]
-                    {
-                        let limit = crate::evidence::capacity();
-                        if let Progress::Extracted(chapters) = self.chapters.advance(&mut self.doc, limit) {
-                            self.counters.evidence_extractions += chapters;
-                            self.queue.push_front(job);
-                        } else if self.echo_names.take().is_some_and(|previous| previous != self.doc.names) {
-                            removed.extend(self.invalidate_mask(Diagnostic::Echoes.bit()));
-                            if self.queue.iter().any(|job| matches!(job, Job::Echo)) {
-                                self.echo_scan =
-                                    Some(EchoScan::new(&self.doc, &self.config, 0..self.doc.paragraphs.len()));
+                #[cfg(feature = "graph")]
+                Job::Evidence if self.needs_full_read() => {
+                    self.chapters.interrupt();
+                    let context = self.doc.cast.context().with_threads(1).with_cancellation(cancellation.0.clone());
+                    self.counters.evidence_extractions += 1;
+                    let read = narrative_graph::analyze_long_document_in(
+                        &self.doc.prose,
+                        &self.doc.graph_options(),
+                        &context,
+                        &[],
+                        Default::default(),
+                    );
+                    if cancellation.is_cancelled() {
+                        self.queue.push_front(job);
+                        break;
+                    }
+                    let upgraded = self.doc.has_evidence();
+                    match read {
+                        Ok(read) => {
+                            if let Err(error) = self.doc.install_graph(read.into()) {
+                                self.doc.fail_graph(error.to_owned());
                             }
                         }
+                        Err(error) => self.doc.fail_graph(error.to_string()),
                     }
+                    if upgraded {
+                        removed.extend(self.invalidate_mask(self.config.evidence_mask()));
+                        self.invalidate_speech_usage(&mut removed);
+                    }
+                    self.finish_read(&mut removed);
+                }
+                #[cfg(feature = "graph")]
+                Job::Evidence => {
+                    let limit = crate::evidence::capacity();
+                    if let Progress::Extracted(chapters) = self.chapters.advance(&mut self.doc, limit, &cancellation.0)
+                    {
+                        self.counters.evidence_extractions += chapters;
+                        self.queue.push_front(job);
+                    } else {
+                        self.finish_read(&mut removed);
+                    }
+                }
+                Job::SpeechUsage => {
+                    #[cfg(feature = "graph")]
+                    let first = self.wider.get(&Diagnostic::Usage).map_or(0, Vec::len);
+                    let scan = self.speech_usage.get_or_insert_with(|| SpeechUsage {
+                        #[cfg(feature = "graph")]
+                        first,
+                        ..Default::default()
+                    });
+                    let mut findings = Vec::new();
+                    for _ in 0..WORDS_PER_JOB {
+                        let Some(p) = self.doc.paragraphs.get(scan.paragraph) else { break };
+                        analysis::mixups::observe_speech(&self.doc, &p.sentences[scan.sentence], &mut findings);
+                        scan.sentence += 1;
+                        if scan.sentence == p.sentences.len() {
+                            scan.sentence = 0;
+                            scan.paragraph += 1;
+                        }
+                    }
+                    scan.finished = scan.paragraph == self.doc.paragraphs.len();
+                    if !scan.finished {
+                        self.queue.push_front(job);
+                    }
+                    self.store_wider(Diagnostic::Usage, findings, &mut added);
                 }
                 Job::RepetitionParagraph(index) => {
                     let repetition = self.repetition.as_mut().expect("index job has an index");
@@ -1264,6 +1678,17 @@ impl AnalysisEngine {
             }
         }
         self.delta(added, removed, Vec::new(), cancellation.is_cancelled(), limited)
+    }
+
+    #[cfg(feature = "graph")]
+    fn finish_read(&mut self, removed: &mut Vec<u64>) {
+        self.graph_generation += 1;
+        if self.echo_names.take().is_some_and(|previous| {
+            previous != self.doc.names || self.doc.evidence_status().names != crate::Coverage::Complete
+        }) {
+            removed.extend(self.invalidate_mask(Diagnostic::Echoes.bit()));
+        }
+        self.requeue();
     }
 
     fn store_wider(&mut self, diagnostic: Diagnostic, findings: Vec<Finding>, added: &mut Vec<TrackedFinding>) {
@@ -1371,6 +1796,7 @@ impl AnalysisEngine {
     }
 
     pub fn status(&self) -> Vec<RuleStatus> {
+        let requested = self.config.requested();
         let in_progress = match self.queue.front() {
             Some(Job::Local(index)) => self
                 .local
@@ -1381,10 +1807,9 @@ impl AnalysisEngine {
         };
         Diagnostic::ALL
             .into_iter()
-            .filter(|d| self.config.requested() & d.bit() != 0)
+            .filter(|d| requested & d.bit() != 0)
             .map(|diagnostic| {
-                let assessment = if self.config.depth < diagnostic.depth() || self.config.mask() & diagnostic.bit() == 0
-                {
+                let assessment = if self.config.depth < diagnostic.depth() || !self.config.supports(diagnostic) {
                     Assessment::Unassessed
                 } else if diagnostic.local() {
                     let count = self.assessed[diagnostic as usize];
@@ -1398,6 +1823,9 @@ impl AnalysisEngine {
                     }
                 } else if self.contextual.contains_key(&diagnostic)
                     || (diagnostic == Diagnostic::Repetition && self.repeat_checking)
+                    || (diagnostic == Diagnostic::Usage
+                        && self.wider.contains_key(&diagnostic)
+                        && !self.speech_usage.as_ref().is_some_and(|s| s.finished))
                 {
                     Assessment::Incomplete
                 } else if self.wider.contains_key(&diagnostic)
@@ -1418,6 +1846,16 @@ impl AnalysisEngine {
 
     pub fn retained_bytes(&self) -> usize {
         self.doc.retained_bytes()
+            + {
+                #[cfg(feature = "graph")]
+                {
+                    self.chapters.retained_bytes()
+                }
+                #[cfg(not(feature = "graph"))]
+                {
+                    0
+                }
+            }
             + self.finding_bytes
             + self.messages.capacity() * (size_of::<Arc<str>>() + 1)
             + self.repeat_bytes
@@ -1637,7 +2075,7 @@ impl AnalysisEngine {
                     offset,
                     Finding {
                         rule: "echo",
-                        message: format!("echo: \"{}\" repeated within {} words", e.word, e.distance),
+                        message: format!("echo: \"{}\" repeated within {} {}", e.word, e.distance, scan.window.unit()),
                         span: e.second,
                     },
                     Some(e.first),
@@ -1656,7 +2094,28 @@ impl AnalysisEngine {
         true
     }
 
-    fn local_mask(&self) -> u16 {
+    #[cfg(feature = "graph")]
+    fn needs_full_read(&self) -> bool {
+        self.config.depth >= Diagnostic::UnclearSpeaker.depth()
+            && self.config.mask() & Diagnostic::UnclearSpeaker.bit() != 0
+            && self.doc.evidence_status().speakers == crate::Coverage::Pending
+            && matches!(self.doc.evidence_status().speech, crate::Coverage::Pending | crate::Coverage::Complete)
+    }
+
+    fn ready(&self, diagnostic: Diagnostic) -> bool {
+        if diagnostic == Diagnostic::UnclearSpeaker {
+            #[cfg(feature = "graph")]
+            return self.doc.evidence_status().speakers == crate::Coverage::Complete;
+            #[cfg(not(feature = "graph"))]
+            return false;
+        }
+        if diagnostic == Diagnostic::Echoes {
+            return echoes::ready(&self.doc, &self.config);
+        }
+        !diagnostic.needs_evidence(&self.config) || self.doc.complete_speech()
+    }
+
+    fn local_mask(&self) -> u32 {
         if self.config.depth < Depth::Local { 0 } else { self.config.mask() & LOCAL_MASK }
     }
     fn requeue(&mut self) {
@@ -1666,8 +2125,9 @@ impl AnalysisEngine {
     fn requeue_range(&mut self, range: Option<Range<usize>>) {
         self.queue.clear();
         let range = range.unwrap_or(0..self.doc.paragraphs.len());
-        let mask = self.local_mask();
-        if mask != 0 {
+        let enabled = self.config.mask();
+        let mask = enabled & LOCAL_MASK;
+        if self.config.depth >= Depth::Local && mask != 0 {
             for visible in [true, false] {
                 for (i, p) in self.doc.paragraphs[range.clone()].iter().enumerate() {
                     if self.config.visible.is_some_and(|v| overlaps(v, p.span)) != visible {
@@ -1679,8 +2139,7 @@ impl AnalysisEngine {
                 }
             }
         }
-        #[cfg(feature = "graph")]
-        let evidence_missing = !self.doc.has_evidence();
+
         if !self.retired_repeats.is_empty() {
             self.queue.push_back(Job::ReleaseRepeats);
         }
@@ -1688,22 +2147,26 @@ impl AnalysisEngine {
         if self.retired_graph.is_some() {
             self.queue.push_back(Job::ReleaseEvidence);
         }
+        #[cfg(feature = "graph")]
+        let reading = (self.doc.evidence_status().speech == crate::Coverage::Pending || self.needs_full_read())
+            && self.config.extract_evidence
+            && !self.withdrawn
+            && self.expected_graph.is_none()
+            && self.supplied.is_none()
+            && narrative_graph::Language::from_tag(&self.config.language).is_some()
+            && self.config.diagnostics.iter().any(|d| {
+                enabled & d.bit() != 0
+                    && d.depth() <= self.config.depth
+                    && (d.needs_evidence(&self.config) || *d == Diagnostic::Usage)
+            });
         #[cfg(not(feature = "graph"))]
-        let evidence_missing = false;
-        let needs_evidence = self
-            .config
-            .diagnostics
-            .iter()
-            .filter(|d| self.config.mask() & d.bit() != 0)
-            .any(|d| !d.local() && d.depth() <= self.config.depth && d.needs_evidence(&self.config));
-        if evidence_missing && needs_evidence && self.config.extract_evidence {
+        let reading = false;
+        #[cfg(feature = "graph")]
+        if reading {
             self.queue.push_back(Job::Evidence);
         }
         for depth in [Depth::Contextual, Depth::Global] {
-            if depth == Depth::Global
-                && self.config.depth >= depth
-                && self.config.mask() & Diagnostic::Repetition.bit() != 0
-            {
+            if depth == Depth::Global && self.config.depth >= depth && enabled & Diagnostic::Repetition.bit() != 0 {
                 let index = self.repetition.get_or_insert_with(|| {
                     repetition::RepetitionIndex::new(self.config.repeat_min, self.config.repeat_max)
                 });
@@ -1717,15 +2180,15 @@ impl AnalysisEngine {
                 if diagnostic.local()
                     || diagnostic.depth() != depth
                     || depth > self.config.depth
-                    || self.config.mask() & diagnostic.bit() == 0
+                    || enabled & diagnostic.bit() == 0
                     || (self.wider.contains_key(&diagnostic)
                         && !self.contextual.contains_key(&diagnostic)
                         && !(diagnostic == Diagnostic::Repetition && self.repeat_checking))
                 {
                     continue;
                 }
-                if evidence_missing && !self.config.extract_evidence && diagnostic.needs_evidence(&self.config) {
-                    if diagnostic == Diagnostic::Echoes {
+                if !self.ready(diagnostic) {
+                    if diagnostic == Diagnostic::Echoes && !reading {
                         self.echo_scan = None;
                     }
                     continue;
@@ -1741,6 +2204,13 @@ impl AnalysisEngine {
                 }
                 self.queue.push_back(Job::Wider(diagnostic));
             }
+        }
+        if self.config.depth == Depth::Global
+            && enabled & Diagnostic::Usage.bit() != 0
+            && self.doc.complete_speech()
+            && !self.speech_usage.as_ref().is_some_and(|s| s.finished)
+        {
+            self.queue.push_back(Job::SpeechUsage);
         }
         if self.habits_wanted() && !self.wider.contains_key(&Diagnostic::Tics) {
             self.queue.push_back(Job::Habits);
@@ -1771,7 +2241,7 @@ impl AnalysisEngine {
         }
     }
 
-    fn invalidate_wider(&mut self, keep: u16, removed: &mut Vec<u64>) {
+    fn invalidate_wider(&mut self, keep: u32, removed: &mut Vec<u64>) {
         if keep & Diagnostic::Repetition.bit() == 0 {
             self.repeat_scan = None;
             self.repeat_checking = false;
@@ -1796,9 +2266,12 @@ impl AnalysisEngine {
             false
         });
     }
-    fn invalidate_mask(&mut self, mask: u16) -> Vec<u64> {
+    fn invalidate_mask(&mut self, mask: u32) -> Vec<u64> {
         let mut removed = Vec::new();
         self.contextual.retain(|d, _| mask & d.bit() == 0);
+        if mask & Diagnostic::Usage.bit() != 0 {
+            self.speech_usage = None;
+        }
         if mask & Diagnostic::Echoes.bit() != 0 {
             self.echo_scan = None;
             self.echo_finalized = false;
@@ -1849,6 +2322,10 @@ impl AnalysisEngine {
             removed,
             relocated,
             status: self.status(),
+            #[cfg(feature = "graph")]
+            graph_stamp: self.graph_stamp(),
+            #[cfg(feature = "graph")]
+            evidence: self.evidence_status(),
             pending: self.queue.len(),
             cancelled,
             resource_limited,
@@ -1859,7 +2336,7 @@ impl AnalysisEngine {
 }
 
 fn overlaps(a: Span, b: Span) -> bool {
-    a.start < b.end && b.start < a.end
+    a.start.max(b.start) < a.end.min(b.end)
 }
 
 fn finding_bytes(f: &TrackedFinding) -> usize {
@@ -1870,7 +2347,7 @@ fn finding_bytes(f: &TrackedFinding) -> usize {
 
 fn invalidate_local(
     cache: &mut LocalCache,
-    mask: u16,
+    mask: u32,
     assessed: &mut [usize; Diagnostic::ALL.len()],
     messages: &mut HashSet<Arc<str>>,
     finding_bytes: &mut usize,

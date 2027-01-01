@@ -68,7 +68,7 @@ jobs:
           version=$(cargo metadata --locked --no-deps --format-version 1 | jq -r '.packages[] | select(.name == "bluepencil").version')
           test "$RELEASE_TAG" = "v$version"
       - run: cargo check --locked -p bluepencil --no-default-features
-      - run: cargo test --locked --all-targets --features explain,lsp
+      - run: cargo test --locked -p bluepencil --all-targets --all-features
       - uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
         id: auth
       - run: cargo publish --locked -p bluepencil

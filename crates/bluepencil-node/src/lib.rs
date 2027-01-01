@@ -15,8 +15,11 @@ use bluepencil::analysis::{
 use bluepencil::lexicon::WordSet;
 use bluepencil::stats::{Summary, per_thousand};
 use bluepencil::text::normalize::visible;
-use bluepencil::{Cast, Character, Document, Finding, Format, Lexicons, Span};
+use bluepencil::{AnalysisConfig, Cast, Character, Coverage, Document, Finding, Format, Lexicons, Span};
 use napi_derive::napi;
+use serde_json::Value;
+
+use session::{error, index};
 
 const EXCERPT_CHARS: usize = 80;
 
@@ -127,6 +130,10 @@ fn parse(text: String, format: Option<String>) -> napi::Result<Document> {
     Ok(Document::parse("<text>", text, format_of(format)?))
 }
 
+fn evidence(doc: &Document) -> napi::Result<Value> {
+    serde_json::to_value(doc.evidence_status()).map_err(error)
+}
+
 fn excerpt(doc: &Document, span: Span) -> String {
     let flat = visible(span.slice(&doc.prose)).split_whitespace().collect::<Vec<_>>().join(" ");
     let chars: Vec<char> = flat.chars().collect();
@@ -215,6 +222,9 @@ pub struct StyleRates {
 
 #[napi(object)]
 pub struct StyleReport {
+    /// Coverage of the dialogue annotations on findings.
+    #[napi(ts_type = "import('./session.js').EvidenceStatus")]
+    pub evidence: Value,
     pub words: u32,
     pub counts: StyleCounts,
     /// Each count per 1,000 words, so documents of different lengths compare.
@@ -270,7 +280,7 @@ pub fn check_style(text: String, options: Option<StyleOptions>) -> napi::Result<
     let (counts, per_thousand) = style_totals(&all, words);
     all.sort_by_key(|f| (f.span.start, f.span.end));
     let findings = all.iter().map(|f| finding(&doc, f)).collect();
-    Ok(StyleReport { words: u(words), counts, per_thousand, findings })
+    Ok(StyleReport { evidence: evidence(&doc)?, words: u(words), counts, per_thousand, findings })
 }
 
 #[napi(object)]
@@ -278,9 +288,9 @@ pub struct EchoOptions {
     /// `"markdown"` (default), `"plain"`, `"fountain"`, `"html"`, or `"latex"`.
     pub format: Option<String>,
     /// Max words between two uses for them to count as an echo. Default 50.
-    pub window: Option<u32>,
+    pub window: Option<f64>,
     /// Shortest word (in characters) to consider. Default 4.
-    pub min_length: Option<u32>,
+    pub min_length: Option<f64>,
     /// Count capitalized names too. Default false.
     pub include_names: Option<bool>,
     /// Words never to report.
@@ -297,6 +307,7 @@ pub struct Echo {
 }
 
 /// The same word reappearing within a window of words.
+/// Excluding names requires complete name coverage. Set `includeNames` to skip that exclusion.
 #[napi]
 pub fn find_echoes(text: String, options: Option<EchoOptions>) -> napi::Result<Vec<Echo>> {
     let o = options.unwrap_or(EchoOptions {
@@ -306,37 +317,41 @@ pub fn find_echoes(text: String, options: Option<EchoOptions>) -> napi::Result<V
         include_names: None,
         ignore: None,
     });
-    let doc = parse(text, o.format)?;
+    let window = index(o.window.unwrap_or(50.0))?;
+    let min_length = index(o.min_length.unwrap_or(4.0))?;
+    let include_names = o.include_names.unwrap_or(false);
+    let doc = if include_names {
+        Document::mechanical("<text>", text, format_of(o.format)?)
+    } else {
+        let doc = parse(text, o.format)?;
+        if doc.evidence_status().names != Coverage::Complete {
+            return Err(error("incomplete name coverage: use includeNames to find echoes without excluding names"));
+        }
+        doc
+    };
     let lex = Lexicons::shared();
     let ignore = WordSet::from_list(o.ignore.as_deref().unwrap_or_default().iter().map(String::as_str));
-    Ok(echoes::echoes(
-        &doc,
-        &lex,
-        o.window.unwrap_or(50) as usize,
-        o.min_length.unwrap_or(4) as usize,
-        &ignore,
-        o.include_names.unwrap_or(false),
-    )
-    .into_iter()
-    .map(|e| Echo {
-        word: e.word,
-        first: location(&doc, e.first),
-        second: location(&doc, e.second),
-        distance: u(e.distance),
-    })
-    .collect())
+    Ok(echoes::echoes(&doc, &lex, window, min_length, &ignore, include_names)
+        .into_iter()
+        .map(|e| Echo {
+            word: e.word,
+            first: location(&doc, e.first),
+            second: location(&doc, e.second),
+            distance: u(e.distance),
+        })
+        .collect())
 }
 
 #[napi(object)]
 pub struct RepeatOptions {
     /// `"markdown"` (default), `"plain"`, `"fountain"`, `"html"`, or `"latex"`.
     pub format: Option<String>,
-    /// Shortest phrase length in words. Default 3.
-    pub min_words: Option<u32>,
-    /// Longest phrase length in words. Default 6.
-    pub max_words: Option<u32>,
-    /// Fewest occurrences to report. Default 2.
-    pub min_count: Option<u32>,
+    /// Shortest phrase length in words, at least 1. Default 3.
+    pub min_words: Option<f64>,
+    /// Longest phrase length in words, at most 32. Default 6.
+    pub max_words: Option<f64>,
+    /// Fewest occurrences to report, at least 2. Default 2.
+    pub min_count: Option<f64>,
 }
 
 #[napi(object)]
@@ -351,23 +366,24 @@ pub struct Repeat {
 #[napi]
 pub fn find_repeats(text: String, options: Option<RepeatOptions>) -> napi::Result<Vec<Repeat>> {
     let o = options.unwrap_or(RepeatOptions { format: None, min_words: None, max_words: None, min_count: None });
-    let doc = parse(text, o.format)?;
+    let config = AnalysisConfig {
+        repeat_min: index(o.min_words.unwrap_or(3.0))?,
+        repeat_max: index(o.max_words.unwrap_or(6.0))?,
+        repeat_count: index(o.min_count.unwrap_or(2.0))?,
+        ..AnalysisConfig::default()
+    };
+    config.validate().map_err(error)?;
+    let doc = Document::mechanical("<text>", text, format_of(o.format)?);
     let lex = Lexicons::shared();
-    Ok(repetition::repeats(
-        &doc,
-        &lex,
-        o.min_words.unwrap_or(3) as usize,
-        o.max_words.unwrap_or(6) as usize,
-        o.min_count.unwrap_or(2) as usize,
-    )
-    .into_iter()
-    .map(|r| Repeat {
-        phrase: r.phrase,
-        words: u(r.words),
-        count: u(r.count),
-        locations: r.spans.iter().map(|s| location(&doc, *s)).collect(),
-    })
-    .collect())
+    Ok(repetition::repeats(&doc, &lex, config.repeat_min, config.repeat_max, config.repeat_count)
+        .into_iter()
+        .map(|r| Repeat {
+            phrase: r.phrase,
+            words: u(r.words),
+            count: u(r.count),
+            locations: r.spans.iter().map(|s| location(&doc, *s)).collect(),
+        })
+        .collect())
 }
 
 #[napi(object)]
@@ -375,15 +391,17 @@ pub struct RhythmOptions {
     /// `"markdown"` (default), `"plain"`, `"fountain"`, `"html"`, or `"latex"`.
     pub format: Option<String>,
     /// Consecutive sentences of similar length that count as monotonous. Default 4.
-    pub run: Option<u32>,
+    pub run: Option<f64>,
     /// Word-count difference still considered "similar". Default 3.
-    pub tolerance: Option<u32>,
+    pub tolerance: Option<f64>,
     /// Sentence length (words) flagged as overlong. Default 40.
-    pub long: Option<u32>,
+    pub long: Option<f64>,
 }
 
 #[napi(object)]
 pub struct RhythmReport {
+    #[napi(ts_type = "import('./session.js').EvidenceStatus")]
+    pub evidence: Value,
     /// Word count of every sentence, in order.
     pub lengths: Vec<u32>,
     pub summary: Distribution,
@@ -397,14 +415,17 @@ pub struct RhythmReport {
 #[napi]
 pub fn analyze_rhythm(text: String, options: Option<RhythmOptions>) -> napi::Result<RhythmReport> {
     let o = options.unwrap_or(RhythmOptions { format: None, run: None, tolerance: None, long: None });
+    let config = AnalysisConfig {
+        rhythm_run: index(o.run.unwrap_or(4.0))?,
+        rhythm_tolerance: index(o.tolerance.unwrap_or(3.0))?,
+        long_sentence: index(o.long.unwrap_or(40.0))?,
+        ..AnalysisConfig::default()
+    };
+    config.validate().map_err(error)?;
     let doc = parse(text, o.format)?;
-    let r = rhythm::rhythm(
-        &doc,
-        o.run.unwrap_or(4) as usize,
-        o.tolerance.unwrap_or(3) as usize,
-        o.long.unwrap_or(40) as usize,
-    );
+    let r = rhythm::rhythm(&doc, config.rhythm_run, config.rhythm_tolerance, config.long_sentence);
     Ok(RhythmReport {
+        evidence: evidence(&doc)?,
         lengths: r.lengths.iter().map(|&n| u(n)).collect(),
         summary: distribution(&r.summary),
         variation: r.variation,
@@ -417,11 +438,13 @@ pub struct StarterOptions {
     /// `"markdown"` (default), `"plain"`, `"fountain"`, `"html"`, or `"latex"`.
     pub format: Option<String>,
     /// Consecutive sentences opening with the same word to flag. Default 3.
-    pub run: Option<u32>,
+    pub run: Option<f64>,
 }
 
 #[napi(object)]
 pub struct StarterReport {
+    #[napi(ts_type = "import('./session.js').EvidenceStatus")]
+    pub evidence: Value,
     /// Most common sentence-opening words.
     pub sentence: Vec<WordCount>,
     /// Most common paragraph-opening words.
@@ -434,9 +457,12 @@ pub struct StarterReport {
 #[napi]
 pub fn sentence_starters(text: String, options: Option<StarterOptions>) -> napi::Result<StarterReport> {
     let o = options.unwrap_or(StarterOptions { format: None, run: None });
+    let config = AnalysisConfig { starter_run: index(o.run.unwrap_or(3.0))?, ..AnalysisConfig::default() };
+    config.validate().map_err(error)?;
     let doc = parse(text, o.format)?;
-    let s = starters::starters(&doc, o.run.unwrap_or(3) as usize);
+    let s = starters::starters(&doc, config.starter_run);
     Ok(StarterReport {
+        evidence: evidence(&doc)?,
         sentence: word_counts(s.sentence),
         paragraph: word_counts(s.paragraph),
         findings: s.findings.iter().map(|f| finding(&doc, f)).collect(),
@@ -495,7 +521,14 @@ fn parse_with(text: String, options: Option<FormatOptions>) -> napi::Result<(Doc
 
 #[napi(object)]
 pub struct Attribution {
+    /// This spoken piece, excluding any intervening narration.
     pub dialogue: Location,
+    /// The enclosing turn, including interruptions.
+    pub turn: Location,
+    /// Narrative Graph's reporting span, independent of the nearby tag verb.
+    pub reporting: Option<Location>,
+    /// Whether the reader used a supplied speaker correction.
+    pub supplied: bool,
     pub tag: Option<Location>,
     /// `plain` (said/asked), `showy` (exclaimed, snapped), `thought` (wondered),
     /// `beat` (an action punctuated as speech: "“Fine,” she shrugged"), or null when untagged.
@@ -504,13 +537,15 @@ pub struct Attribution {
     pub adverb: bool,
     /// The cast name of a listed character, or Narrative Graph's ID for anyone else.
     pub speaker: Option<String>,
-    /// The chance, from 0 to 1, that `speaker` is right, where Narrative Graph measured it. Below
-    /// 0.85, the speaker is a guess.
+    /// Narrative Graph's confidence for the line, from 0 to 1 when measured.
+    /// It can be present even when the evidence leaves `speaker` unresolved.
     pub speaker_confidence: Option<f64>,
 }
 
 #[napi(object)]
 pub struct DialogueReport {
+    #[napi(ts_type = "import('./session.js').EvidenceStatus")]
+    pub evidence: Value,
     pub ratio: DialogueRatio,
     pub by_section: Vec<SectionDialogue>,
     pub attributions: Vec<Attribution>,
@@ -536,6 +571,9 @@ pub fn analyze_dialogue(text: String, options: Option<FormatOptions>) -> napi::R
         .into_iter()
         .map(|a| Attribution {
             dialogue: location(&doc, a.dialogue),
+            turn: location(&doc, a.turn),
+            reporting: a.reporting.map(|s| location(&doc, s)),
+            supplied: a.supplied,
             tag: a.tag.map(|s| location(&doc, s)),
             kind: a.kind.map(|k| match k {
                 TagKind::Plain => "plain".to_string(),
@@ -553,6 +591,7 @@ pub fn analyze_dialogue(text: String, options: Option<FormatOptions>) -> napi::R
     let adverb_tags = u(attributions.iter().filter(|a| a.adverb).count());
     let untagged = u(attributions.iter().filter(|a| a.tag.is_none()).count());
     Ok(DialogueReport {
+        evidence: evidence(&doc)?,
         ratio: dialogue_ratio(&dialogue::ratio(&doc)),
         by_section: dialogue::by_section(&doc)
             .into_iter()
@@ -570,6 +609,9 @@ pub fn analyze_dialogue(text: String, options: Option<FormatOptions>) -> napi::R
 pub struct SectionArc {
     pub section: String,
     pub words: u32,
+    /// Document-wide speech coverage for the dialogue ratios.
+    #[napi(ts_type = "import('./session.js').Coverage")]
+    pub speech_coverage: Value,
     pub dialogue_ratio: f64,
     pub sentence_words_mean: f64,
     pub adverbs: u32,
@@ -583,12 +625,14 @@ pub struct SectionArc {
 #[napi]
 pub fn section_arc(text: String, options: Option<FormatOptions>) -> napi::Result<Vec<SectionArc>> {
     let (doc, _) = parse_with(text, options)?;
+    let speech_coverage = serde_json::to_value(doc.evidence_status().speech).map_err(error)?;
     let lex = Lexicons::shared();
     Ok(arc::arc(&doc, &lex)
         .into_iter()
         .map(|s| SectionArc {
             section: s.section,
             words: u(s.words),
+            speech_coverage: speech_coverage.clone(),
             dialogue_ratio: s.dialogue_ratio,
             sentence_words_mean: s.sentence_words_mean,
             adverbs: u(s.adverbs),
@@ -615,12 +659,20 @@ pub struct ReportOptions {
     pub format: Option<String>,
     pub tics: Option<Vec<String>>,
     /// How many top words, repeats, and overused words to include. Default 15.
-    pub top: Option<u32>,
+    pub top: Option<f64>,
 }
 
 #[napi(object)]
 pub struct Report {
+    /// Coverage of name exclusions and dialogue measurements.
+    #[napi(ts_type = "import('./session.js').EvidenceStatus")]
+    pub evidence: Value,
     pub counts: Counts,
+    #[napi(ts_type = "import('./session.js').ReadabilityMethod")]
+    pub readability_method: Value,
+    /// When the sample is insufficient, the legacy numeric fields retain their zero defaults.
+    #[napi(ts_type = "import('./session.js').Availability")]
+    pub readability_availability: Value,
     pub readability: Readability,
     pub readability_by_section: Vec<SectionReadability>,
     pub diversity: Diversity,
@@ -644,7 +696,7 @@ pub struct Report {
 #[napi]
 pub fn report(text: String, options: Option<ReportOptions>) -> napi::Result<Report> {
     let o = options.unwrap_or(ReportOptions { format: None, tics: None, top: None });
-    let top = o.top.unwrap_or(15) as usize;
+    let top = index(o.top.unwrap_or(15.0))?;
     let doc = parse(text, o.format)?;
     let lex = lexicons(o.tics)?;
     let words = doc.word_count();
@@ -660,8 +712,10 @@ pub fn report(text: String, options: Option<ReportOptions>) -> napi::Result<Repo
     let docs = std::slice::from_ref(&doc);
     let c = counts::Counts::of(&doc);
     let dv = diversity::diversity(&lowered, 50);
+    let measured = readability::measure(&doc, readability::ReadabilityMethod::BluePencil, true);
 
     Ok(Report {
+        evidence: evidence(&doc)?,
         counts: Counts {
             words: u(c.words),
             characters: u(c.characters),
@@ -671,7 +725,9 @@ pub fn report(text: String, options: Option<ReportOptions>) -> napi::Result<Repo
             reading_minutes: c.reading_minutes,
             speaking_minutes: c.speaking_minutes,
         },
-        readability: readability_of(&readability::document(&doc)),
+        readability_method: serde_json::to_value(measured.method).map_err(error)?,
+        readability_availability: serde_json::to_value(measured.availability).map_err(error)?,
+        readability: readability_of(&measured.scores.unwrap_or_default()),
         readability_by_section: readability::sections(&doc)
             .into_iter()
             .map(|s| SectionReadability { title: s.title, scores: readability_of(&s.scores) })

@@ -2,6 +2,7 @@ use foldhash::{HashMap, HashMapExt, HashSet};
 use schemars::JsonSchema;
 use serde::Serialize;
 
+use super::Finding;
 use crate::document::Document;
 use crate::lexicon::Lexicons;
 
@@ -58,7 +59,7 @@ impl AuthorBaseline {
     /// Words used unusually often relative to the author's reference texts.
     pub fn overused(&self, docs: &[Document], lex: &Lexicons, min_ratio: f64, min_count: usize) -> Vec<Overused> {
         let total = docs.iter().map(Document::word_count).sum();
-        rank(docs, lex, total, min_ratio, min_count, |word| self.rates.get(word).copied())
+        rank(docs, lex, total, min_ratio, min_count, 0.0, |word| self.rates.get(word).copied())
     }
 }
 
@@ -76,7 +77,50 @@ pub fn overused(docs: &[Document], lex: &Lexicons, min_ratio: f64, min_count: us
         return Vec::new();
     }
     let total = docs.iter().map(Document::word_count).sum();
-    rank(docs, lex, total, min_ratio, min_count, |word| lex.english_frequency.per_million(word))
+    rank(docs, lex, total, min_ratio, min_count, 0.0, |word| lex.english_frequency.per_million(word))
+}
+
+/// Located overuse against the rest of a manuscript. Supply the content word total and
+/// folded-word counts for the same reference sample, excluding the current passage.
+/// Installed names are excluded from the results. Speech is counted like narration.
+pub fn manuscript(
+    doc: &Document,
+    lex: &Lexicons,
+    baseline_content_words: usize,
+    occurrences: impl Fn(&str) -> usize,
+) -> Vec<Finding> {
+    if baseline_content_words < 500 {
+        return Vec::new();
+    }
+    let total = doc.frequencies().filter(|(word, _)| !lex.stopwords.contains(word)).map(|(_, n)| n).sum::<usize>();
+    if total < 50 {
+        return Vec::new();
+    }
+    // Compare against at least one expected occurrence but report the observed rate.
+    let one = 1_000_000.0 / baseline_content_words as f64;
+    let repeated =
+        rank(std::slice::from_ref(doc), lex, total, 3.0, 3, one, |word| Some(occurrences(word) as f64 * one));
+    if repeated.is_empty() {
+        return Vec::new();
+    }
+    let rates: HashMap<_, _> = repeated
+        .into_iter()
+        .map(|item| (item.word, (item.document_per_million / 1_000.0, item.baseline_per_million / 1_000.0)))
+        .collect();
+    doc.words()
+        .filter_map(|word| {
+            let (local, elsewhere) = rates.get(word.lower.as_str())?;
+            Some(Finding {
+                rule: "overuse",
+                message: format!(
+                    "{} occurs {local:.1} times per 1,000 content words here and {elsewhere:.1} in the rest of your \
+                     manuscript.",
+                    word.lower
+                ),
+                span: word.span,
+            })
+        })
+        .collect()
 }
 
 fn rank(
@@ -85,6 +129,7 @@ fn rank(
     total: usize,
     min_ratio: f64,
     min_count: usize,
+    absent_rate: f64,
     baseline: impl Fn(&str) -> Option<f64>,
 ) -> Vec<Overused> {
     if total == 0 {
@@ -107,7 +152,7 @@ fn rank(
         .filter_map(|(word, count)| {
             let baseline = baseline(word)?;
             let document_per_million = count as f64 / total as f64 * 1_000_000.0;
-            let ratio = document_per_million / baseline;
+            let ratio = document_per_million / if baseline == 0.0 { absent_rate } else { baseline };
             (ratio >= min_ratio).then_some(Overused {
                 word: word.to_string(),
                 count,
@@ -119,4 +164,39 @@ fn rank(
         .collect();
     out.sort_by(|a, b| b.ratio.partial_cmp(&a.ratio).unwrap().then_with(|| a.word.cmp(&b.word)));
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Format;
+
+    #[test]
+    fn compares_content_word_rates_and_reports_an_absent_word_as_zero() {
+        let lex = Lexicons::shared();
+        let sample = |count: usize| {
+            let text = format!("Élodie and the lantern Lantern lantern {}", "cedar ".repeat(count - 4));
+            Document::mechanical("sample", text, Format::Plain)
+        };
+        let find = |doc: &Document, total, lanterns| {
+            manuscript(doc, &lex, total, |word| if word == "lantern" { lanterns } else { total - lanterns })
+        };
+        let doc = sample(50);
+        let flags = find(&doc, 500, 0);
+        assert_eq!(flags.len(), 3);
+        assert_eq!(doc.text(flags[0].span), "lantern");
+        assert!(flags[0].message.contains("60.0 times per 1,000 content words here and 0.0"));
+        for total in [499, 500, 501] {
+            assert_eq!(find(&doc, total, 0).len(), if total < 500 { 0 } else { 3 });
+        }
+        for count in [49, 50, 51] {
+            assert_eq!(find(&sample(count), 500, 0).len(), if count < 50 { 0 } else { 3 });
+        }
+        for lanterns in [9, 10, 11] {
+            assert_eq!(find(&doc, 500, lanterns).len(), if lanterns <= 10 { 3 } else { 0 });
+        }
+        for count in [499, 500, 501] {
+            assert_eq!(find(&sample(count), 500, 0).len(), if count <= 500 { 3 } else { 0 });
+        }
+    }
 }

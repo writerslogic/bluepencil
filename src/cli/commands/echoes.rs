@@ -1,6 +1,6 @@
 use anyhow::Result;
-use bluepencil::Span;
-use bluepencil::analysis::{self, echoes::echoes};
+use bluepencil::analysis::{self, echoes};
+use bluepencil::{Document, EvidenceStatus, Span};
 use schemars::JsonSchema;
 use serde::Serialize;
 
@@ -24,65 +24,77 @@ pub struct EchoLocated {
 #[derive(Serialize, JsonSchema)]
 pub struct EchoesFileOutput {
     pub file: String,
-    pub echoes: Vec<EchoLocated>,
+    pub distance_unit: &'static str,
+    pub echoes: Option<Vec<EchoLocated>>,
+    /// Present when the configured exclusions cannot be applied across this file.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub evidence: Option<EvidenceStatus>,
 }
 
 pub fn run(ctx: &Context, args: &EchoesArgs) -> Result<()> {
-    let docs = ctx.chaptered_documents(&args.input)?;
-    let cfg = &ctx.config.echoes;
-    let window = args.window.unwrap_or(cfg.window);
-    let min_length = args.min_length.unwrap_or(cfg.min_length);
-    let ignore = ctx.echo_ignore();
-    let names = args.names || cfg.include_names;
-    let mut results: Vec<_> =
-        docs.iter().map(|d| echoes(d, &ctx.lexicons, window, min_length, &ignore, names)).collect();
-    for (doc, echoes) in docs.iter().zip(&mut results) {
-        let dismissed = ctx.dismissals.within(doc);
-        echoes.retain(|echo| !dismissed.covers("echo", echo.second));
-    }
-
-    // Notes align with `results` flattened in order.
-    let messages: Vec<Vec<String>> = results
+    let mut config = ctx.analysis.clone();
+    config.echo_window = args.window.unwrap_or(config.echo_window);
+    config.echo_min_length = args.min_length.unwrap_or(config.echo_min_length);
+    config.include_names |= args.names;
+    let docs = if config.include_names && config.echo_dialogue && (!ctx.explain || args.summary) {
+        ctx.mechanical_documents(&args.input)?
+    } else {
+        ctx.chaptered_documents(&args.input)?
+    };
+    let unit = ctx.echo_unit();
+    let results: Vec<_> = docs
         .iter()
-        .map(|es| {
-            es.iter().map(|e| format!("\"{}\" repeated {}", e.word, super::report::words_later(e.distance))).collect()
+        .map(|doc| {
+            echoes::ready(doc, &config).then(|| {
+                let dismissed = ctx.dismissals.within(doc);
+                let mut echoes = echoes::configured(doc, &ctx.lexicons, &config);
+                echoes.retain(|echo| !dismissed.covers("echo", echo.second));
+                echoes
+            })
         })
         .collect();
+
+    // Explanations include a speech/narration flag even for purely lexical echoes.
     let mut notes = if ctx.explain && !args.summary {
-        let targets: Vec<_> = docs
+        let located: Vec<_> = docs
             .iter()
             .zip(&results)
-            .zip(&messages)
-            .flat_map(|((d, es), ms)| {
-                es.iter().zip(ms).map(move |(e, m)| Target {
-                    doc: d,
-                    span: Span::new(e.first.start, e.second.end),
-                    rule: "echoes",
-                    message: m,
+            .filter(|(doc, _)| doc.complete_speech())
+            .flat_map(|(doc, es)| {
+                es.iter().flatten().map(move |e| {
+                    let span = Span::new(e.first.start, e.second.end);
+                    let message = format!("\"{}\" repeated {}", e.word, super::report::words_later(e.distance, unit));
+                    (doc, span, message)
                 })
             })
             .collect();
+        let targets: Vec<_> =
+            located.iter().map(|(doc, span, message)| Target { doc, span: *span, rule: "echoes", message }).collect();
         explain::annotate(ctx, &targets)?.into_iter()
     } else {
         Vec::new().into_iter()
     };
+    let mut next_note = |doc: &Document| if doc.complete_speech() { notes.next().flatten() } else { None };
 
     if ctx.json {
         let out: Vec<_> = docs
             .iter()
             .zip(&results)
             .map(|(d, es)| {
-                let echoes: Vec<_> = es
-                    .iter()
-                    .map(|e| EchoLocated {
-                        word: e.word.clone(),
-                        first: location(d, e.first),
-                        second: location(d, e.second),
-                        distance: e.distance,
-                        note: notes.next().flatten(),
-                    })
-                    .collect();
-                EchoesFileOutput { file: d.name.clone(), echoes }
+                let echoes = es.as_ref().map(|found| {
+                    found
+                        .iter()
+                        .map(|e| EchoLocated {
+                            word: e.word.clone(),
+                            first: location(d, e.first),
+                            second: location(d, e.second),
+                            distance: e.distance,
+                            note: next_note(d),
+                        })
+                        .collect()
+                });
+                let evidence = es.is_none().then(|| d.evidence_status().clone());
+                EchoesFileOutput { file: d.name.clone(), distance_unit: unit, echoes, evidence }
             })
             .collect();
         return json::print(&out);
@@ -90,21 +102,27 @@ pub fn run(ctx: &Context, args: &EchoesArgs) -> Result<()> {
 
     let mut total = 0;
     for (doc, es) in docs.iter().zip(&results) {
-        total += es.len();
         file_banner(&docs, doc);
+        let Some(es) = es else {
+            println!("Echoes were not assessed. Name or dialogue coverage is incomplete.");
+            continue;
+        };
+        total += es.len();
         if args.summary {
             let rows = analysis::ranked(es.iter().map(|echo| (echo.word.as_str(), 1)));
-            ranked(&rows, "word", ctx.limit, None);
+            ranked(&rows, if unit == "characters" { "pair" } else { "word" }, ctx.limit, None);
             continue;
         }
         for e in es {
-            println!("{}  {} ({} words apart)", location(doc, e.second), doc.text(e.second), e.distance);
+            println!("{}  {} ({} {unit} apart)", location(doc, e.second), doc.text(e.second), e.distance);
             println!("    {}", excerpt(doc, Span::new(e.first.start, e.second.end), 100));
-            if let Some(note) = notes.next().flatten() {
+            if let Some(note) = next_note(doc) {
                 explain::print_note(&note);
             }
         }
     }
-    println!("\n{total} echoes within {window} words");
+    if results.iter().all(Option::is_some) {
+        println!("\n{total} echoes within {} {unit}", config.echo_window);
+    }
     Ok(())
 }

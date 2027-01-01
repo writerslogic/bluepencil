@@ -4,7 +4,7 @@ const names = [...declarations.matchAll(/export declare (?:function|class) (\w+)
 if (!names.length) throw new Error('No native declarations found');
 writeFileSync(new URL('./index.mjs', import.meta.url), "import binding from './index.js';\nexport default binding;\nexport const AnalysisSession = binding.AnalysisSession;\n" + names.map(name => `export const ${name} = binding.${name};\n`).join(''));
 if (!declarations.includes("export { AnalysisSession }")) {
-  writeFileSync(new URL('./index.d.ts', import.meta.url), declarations + "\nexport { AnalysisSession } from './session.js';\nexport type { AnalysisConfig, AnalysisDelta, AnalysisSnapshot, Diagnostic, TrackedFinding } from './session.js';\n");
+  writeFileSync(new URL('./index.d.ts', import.meta.url), declarations + "\nexport { AnalysisSession } from './session.js';\nexport type { AnalysisConfig, AnalysisDelta, AnalysisSnapshot, Diagnostic, TrackedFinding, ByteSpan, Utf16Position, GraphStamp, GraphKey, GraphTransfer, GraphGapReason, Coverage, EvidenceStatus, MeasurementRequest, SelectedMeasurements, Measurements, ReadabilityMethod, Availability } from './session.js';\n");
 }
 
 const browser = new URL('./browser/package.json', import.meta.url);

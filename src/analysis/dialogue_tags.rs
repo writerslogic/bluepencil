@@ -24,6 +24,12 @@ pub enum TagKind {
 #[derive(Debug, Clone, Serialize, JsonSchema)]
 pub struct Attribution {
     pub dialogue: Span,
+    /// Enclosing turn including any interruptions.
+    pub turn: Span,
+    /// Exact source tag retained independently from the mechanical tag verb.
+    pub reporting: Option<Span>,
+    /// Whether the reader used a supplied speaker correction.
+    pub supplied: bool,
     pub tag: Option<Span>,
     pub kind: Option<TagKind>,
     /// Whether the tag is qualified by an adverb ("she said softly").
@@ -36,63 +42,136 @@ pub struct Attribution {
 /// Measures nearby tag verbs and adverbs. Speaker identity comes exclusively from
 /// cached Narrative Graph evidence; no local coreference or identity inference runs here.
 pub fn attributions(doc: &Document, lex: &Lexicons) -> Vec<Attribution> {
-    let mut out = Vec::new();
-    #[cfg(feature = "graph")]
-    let spoken: Vec<(Span, &Option<String>, Option<f32>)> = {
-        let mut spoken: Vec<_> = doc
-            .graph
-            .iter()
-            .flat_map(|graph| &graph.dialogue.lines)
-            .flat_map(|line| {
-                line.spoken_spans.iter().map(move |&[a, b]| (Span::new(a, b), &line.speaker, line.confidence))
-            })
-            .chain(doc.part_speakers.iter().map(|(span, speaker, confidence)| (*span, speaker, *confidence)))
-            .collect();
-        spoken.sort_by_key(|(span, ..)| *span);
-        spoken
-    };
-    for &dialogue in &doc.dialogue {
-        #[allow(unused_mut)]
-        let Some(mut attribution) = nearby(doc, dialogue, lex) else { continue };
-        #[cfg(feature = "graph")]
-        {
-            let at = spoken.partition_point(|(span, ..)| span.start <= dialogue.start);
-            let found = spoken[..at]
-                .iter()
-                .rev()
-                .take_while(|(span, ..)| span.start == dialogue.start)
-                .find(|(span, ..)| *span == dialogue)
-                .or_else(|| {
-                    (doc.format == crate::Format::Fountain)
-                        .then(|| spoken[..at].last())
-                        .flatten()
-                        .filter(|(span, ..)| span.contains(dialogue))
-                });
-            if let Some((_, speaker, confidence)) = found {
-                attribution.speaker = (*speaker).clone();
-                attribution.speaker_confidence = *confidence;
-            }
-        }
-        out.push(attribution);
-    }
-    out
+    attributions_in(doc, lex, Span::new(0, doc.prose.len()))
 }
 
-pub(crate) fn nearby(doc: &Document, dialogue: Span, lex: &Lexicons) -> Option<Attribution> {
-    let index = doc.paragraphs.partition_point(|p| p.span.start <= dialogue.start).checked_sub(1)?;
-    let p = &doc.paragraphs[index];
-    if !p.span.contains(dialogue) {
-        return None;
+#[cfg(feature = "graph")]
+fn attributed(mut found: Attribution, piece: &crate::graph_input::Piece) -> Attribution {
+    found.turn = piece.turn;
+    found.reporting = piece.tag;
+    found.speaker = piece.speaker.as_deref().map(str::to_owned);
+    found.speaker_confidence = piece.confidence;
+    found.supplied = piece.supplied;
+    found
+}
+
+pub(crate) fn attributions_in(doc: &Document, lex: &Lexicons, range: Span) -> Vec<Attribution> {
+    let spoken = doc.dialogue_in(range);
+    if spoken.is_empty() {
+        return Vec::new();
     }
-    let tag = tag_after(doc, p, dialogue, lex).or_else(|| tag_before(doc, p, dialogue, lex));
-    Some(Attribution {
+    #[cfg(feature = "graph")]
+    if doc.format != crate::Format::Fountain && !doc.pieces.is_empty() {
+        // Nested quotes are ordered by start, but only their merged speech intervals have sorted ends.
+        let first = doc.pieces.partition_point(|p| p.span.start < spoken[0].start);
+        let end = doc.pieces.partition_point(|p| p.span.start < range.end);
+        let mut found = Vec::with_capacity(end - first);
+        for piece in &doc.pieces[first..end] {
+            if piece.span.end > range.start {
+                found.push(attributed(nearby(doc, piece.span, lex), piece));
+            }
+        }
+        return found;
+    }
+    spoken
+        .iter()
+        .map(|&dialogue| {
+            let found = nearby(doc, dialogue, lex);
+            #[cfg(feature = "graph")]
+            if doc.format == crate::Format::Fountain {
+                let at = doc.pieces.partition_point(|p| p.span.start <= dialogue.start);
+                if let Some(piece) =
+                    at.checked_sub(1).and_then(|i| doc.pieces.get(i)).filter(|p| p.span.contains(dialogue))
+                {
+                    return attributed(found, piece);
+                }
+            }
+            found
+        })
+        .collect()
+}
+
+pub(crate) fn nearby(doc: &Document, dialogue: Span, lex: &Lexicons) -> Attribution {
+    let first = doc.paragraphs.partition_point(|p| p.span.end <= dialogue.start);
+    let last = doc.paragraphs.partition_point(|p| p.span.end < dialogue.end);
+    let tag = doc
+        .paragraphs
+        .get(last)
+        .filter(|p| p.span.start < dialogue.end)
+        .and_then(|p| tag_after(doc, p, dialogue, lex))
+        .or_else(|| {
+            doc.paragraphs
+                .get(first)
+                .filter(|p| p.span.start <= dialogue.start)
+                .and_then(|p| tag_before(doc, p, dialogue, lex))
+        })
+        .filter(|tag| !doc.overlaps_dialogue(tag.span));
+    Attribution {
         dialogue,
+        turn: dialogue,
+        reporting: None,
+        supplied: false,
         tag: tag.as_ref().map(|tag| tag.span),
         kind: tag.as_ref().map(|tag| tag.kind),
         adverb: tag.is_some_and(|tag| tag.adverb),
         speaker: None,
         speaker_confidence: None,
-    })
+    }
+}
+
+#[cfg(feature = "graph")]
+#[derive(Default)]
+pub(crate) struct Clarity {
+    recent: std::collections::VecDeque<(usize, std::sync::Arc<str>)>,
+    run: usize,
+}
+
+#[cfg(feature = "graph")]
+impl Clarity {
+    fn pieces(doc: &Document, index: usize) -> &[crate::graph_input::Piece] {
+        let Some(p) = doc.paragraphs.get(index) else { return &[] };
+        let from = doc.pieces.partition_point(|s| s.span.start < p.span.start);
+        let to = doc.pieces.partition_point(|s| s.span.start < p.span.end);
+        &doc.pieces[from..to]
+    }
+
+    fn bare(doc: &Document, index: usize) -> Option<Span> {
+        let [piece] = Self::pieces(doc, index) else { return None };
+        let p = &doc.paragraphs[index];
+        if piece.speaker.is_some() || piece.tag.is_some() || !p.span.contains(piece.turn) {
+            return None;
+        }
+        let prose = &doc.prose;
+        let outside = |s: &str| s.chars().all(|c| c.is_whitespace() || quote_mark(c));
+        (outside(&prose[p.span.start..piece.span.start]) && outside(&prose[piece.span.end..p.span.end]))
+            .then_some(piece.turn)
+    }
+
+    pub(crate) fn observe(&mut self, doc: &Document, index: usize, out: &mut Vec<crate::Finding>) {
+        while self.recent.front().is_some_and(|(at, _)| index - at >= 20) {
+            self.recent.pop_front();
+        }
+        for piece in Self::pieces(doc, index) {
+            if let Some(id) = &piece.speaker {
+                self.recent.push_back((index, id.clone()));
+            }
+        }
+        let Some(span) = Self::bare(doc, index) else {
+            self.run = 0;
+            return;
+        };
+        self.run += 1;
+        let message = if index == 0 && (doc.paragraphs.len() == 1 || Self::bare(doc, 1).is_some()) {
+            "The scene opens without a clear speaker."
+        } else if self.run == 5
+            && self.recent.iter().map(|(_, id)| id).collect::<std::collections::BTreeSet<_>>().len() >= 3
+        {
+            "Five lines have no clear speaker and at least three people have spoken recently."
+        } else {
+            return;
+        };
+        out.push(crate::Finding { rule: "unclear-speaker", message: message.into(), span });
+    }
 }
 
 struct Tag {

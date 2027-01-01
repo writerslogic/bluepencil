@@ -2,9 +2,90 @@ use std::sync::Arc;
 
 use unicode_segmentation::UnicodeSegmentation;
 
-use super::normalize::{fold, is_bidi_control};
+use super::normalize::{PADS, fold, is_bidi_control};
 use crate::document::Word;
 use crate::span::Span;
+
+/// Han characters, kana and iteration marks counted individually by the editor.
+pub fn is_cjk_letter(c: char) -> bool {
+    matches!(
+        c as u32,
+        0x3005..=0x3007
+            | 0x3040..=0x30FF
+            | 0x31F0..=0x31FF
+            | 0x3400..=0x4DBF
+            | 0x4E00..=0x9FFF
+            | 0xF900..=0xFAFF
+            | 0xFF66..=0xFF9F
+            | 0x20000..=0x2FA1F
+    )
+}
+
+fn editor_separator(c: char) -> bool {
+    c.is_whitespace()
+        || matches!(
+            c as u32,
+            0x3001..=0x3004
+                | 0x3008..=0x3020
+                | 0x3030
+                | 0x303D..=0x303F
+                | 0xFF01..=0xFF0F
+                | 0xFF1A..=0xFF20
+                | 0xFF3B..=0xFF40
+                | 0xFF5B..=0xFF65
+        )
+}
+
+/// Editor statistics count each CJK letter and each remaining whitespace-delimited run.
+pub fn editor_words(text: &str) -> impl Iterator<Item = Span> + '_ {
+    let mut chars = text.char_indices().peekable();
+    std::iter::from_fn(move || {
+        let (start, first) = chars.find(|&(_, c)| !editor_separator(c) && !PADS.contains(&c))?;
+        if is_cjk_letter(first) {
+            return Some(Span::new(start, start + first.len_utf8()));
+        }
+        while chars.next_if(|&(_, c)| !editor_separator(c) && !is_cjk_letter(c)).is_some() {}
+        let end = chars.peek().map_or(text.len(), |&(end, _)| end);
+        Some(Span::new(start, start + text[start..end].trim_end_matches(PADS).len()))
+    })
+}
+
+/// Unicode word boundaries for lexical statistics, including numbers and splitting compounds.
+pub fn unicode_words(text: &str) -> impl Iterator<Item = Span> + '_ {
+    text.split_word_bound_indices()
+        .filter(|(_, word)| word.chars().any(char::is_alphanumeric))
+        .map(|(start, word)| Span::new(start, start + word.len()))
+}
+
+pub(crate) fn runs(text: &str, inside: impl Fn(char) -> bool) -> impl Iterator<Item = Span> {
+    let mut chars = text.char_indices().peekable();
+    std::iter::from_fn(move || {
+        let (start, first) = chars.find(|&(_, c)| inside(c))?;
+        let mut end = start + first.len_utf8();
+        while let Some((at, c)) = chars.next_if(|&(_, c)| inside(c) || PADS.contains(&c)) {
+            if !PADS.contains(&c) {
+                end = at + c.len_utf8();
+            }
+        }
+        Some(Span::new(start, end))
+    })
+}
+
+/// Alphabetic words used by Lens readability, preserving apostrophes, accents and joiners.
+pub fn alphabetic_words(text: &str) -> impl Iterator<Item = Span> + '_ {
+    let quotes = ['\'', '‘', '’'];
+    runs(text, move |c| {
+        c.is_alphabetic()
+            || quotes.contains(&c)
+            || matches!(c, '\u{0300}'..='\u{036F}' | '\u{093C}' | '\u{094D}' | '\u{200C}' | '\u{200D}')
+    })
+    .filter_map(move |span| {
+        let word = span.slice(text).trim_start_matches(quotes);
+        let start = span.end - word.len();
+        let word = word.trim_end_matches(quotes);
+        word.chars().any(char::is_alphabetic).then(|| Span::new(start, start + word.len()))
+    })
+}
 
 /// Words within `span`, joining hyphenated compounds the way word processors count them.
 pub fn words(text: &str, span: Span) -> Vec<Word> {
@@ -146,6 +227,23 @@ fn common_words(text: &str, mut add: impl FnMut(usize, usize)) -> Option<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn editor_lexical_and_readability_boundaries_are_distinct() {
+        let text = "Don’t re-read 3.14猫かな，𠀀！";
+        let surface = |span: Span| span.slice(text);
+        assert_eq!(
+            editor_words(text).map(surface).collect::<Vec<_>>(),
+            ["Don’t", "re-read", "3.14", "猫", "か", "な", "𠀀"]
+        );
+        assert_eq!(
+            unicode_words(text).map(surface).collect::<Vec<_>>(),
+            ["Don’t", "re", "read", "3.14", "猫", "か", "な", "𠀀"]
+        );
+        assert_eq!(alphabetic_words(text).map(surface).collect::<Vec<_>>(), ["Don’t", "re", "read", "猫かな", "𠀀"]);
+        let marked = "‘cafe\u{301}’ प्रस्तावना می\u{200C}روم";
+        assert_eq!(alphabetic_words(marked).count(), 3);
+    }
 
     #[test]
     fn common_words_agree_with_the_unicode_rules() {

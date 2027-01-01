@@ -7,6 +7,7 @@ mod git_history;
 mod init;
 mod language;
 mod native_imports;
+mod readability;
 mod report;
 mod schema;
 mod speakers;

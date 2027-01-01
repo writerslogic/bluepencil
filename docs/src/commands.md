@@ -34,7 +34,7 @@ Character name mentions per section, most-mentioned first. Uses `[continuity].ig
 
 ## check
 
-Compares each file against `[check]` limits. Exits 1 on a violation, 2 on an error. See [Thresholds and CI](thresholds.md).
+Compares each file against `[check]` limits. Exits 1 when an error-level limit fails and 2 on a command error. `--json` lists limits the language or sample leaves unmeasured under `unassessed`. See [Thresholds and CI](thresholds.md).
 
 ```sh
 bluepencil check --since HEAD~1
@@ -70,11 +70,13 @@ Share of the text in dialogue, per file and section. Fountain uses its dialogue 
 
 ## echoes
 
-A content word repeated within a window. Names are skipped unless `--names` is set.
+A content word repeated within a window. Names are skipped unless `--names` or `[echoes] include_names` is set. Set `include_dialogue = false` to find echoes in narration alone. The intervening dialogue still counts toward the distance.
 
 ```sh
 bluepencil echoes --window 30 --min-length 4 --summary
 ```
+
+For Chinese, [enable character echoes](configuration.md#echoes) to find repeated pairs such as 山谷. Each file in `--json` gives its `distance_unit` as `words` or `characters`.
 
 ## filter
 
@@ -165,7 +167,15 @@ bluepencil progress --since 2026-09-01 --until HEAD~5
 
 ## readability
 
-Flesch reading ease, Flesch-Kincaid, Gunning Fog, Coleman-Liau, and ARI per section and overall. Syllables come from the CMU Pronouncing Dictionary.
+Flesch reading ease, Flesch-Kincaid grade, Gunning Fog, Coleman-Liau and ARI per section and file for English prose. Syllable counts come from a short list of exceptions, the CMU Pronouncing Dictionary and spelling rules, in that order. The file's SMOG grade uses ten complete sentences each from the beginning, middle and end.
+
+```sh
+bluepencil readability --json chapters/07.md
+```
+
+Each file keeps its `document` and `sections` scores. Use the scores when `availability` is `complete`. The other values are `insufficient_sample` and `unsupported_language`. The `method` is `blue_pencil`, and `totals` gives the counts behind the scores.
+
+Check `smog.availability` separately. With fewer than 30 eligible sentences, `smog.grade` is `null` even when the other scores are available. Each range in `smog.sampled_sentences` starts at UTF-8 byte `start` and stops before `end` in the [input text](formats.md).
 
 ## repeats
 
@@ -177,7 +187,7 @@ bluepencil repeats --min 2 --max 5 --count 2 --locations
 
 ## report
 
-Every metric in one summary, with a per-file table for several inputs.
+Every metric in one summary, with a per-file table for several inputs. BluePencil calculates overall readability after adding up the words, sentences, syllables, alphanumeric characters and complex words across files. In `--json`, each summary includes `readability_method`, `readability_totals` and `readability_availability`. Read the scores in `readability` only when availability is `complete`.
 
 ```sh
 bluepencil report --html report.html --trend-since v1.0
@@ -212,7 +222,11 @@ Prints the JSON Schema (Draft 2020-12) of a command's `--json` output: `bluepenc
 
 ## speakers
 
-Who speaks and how much, by lines and words. Narrative Graph names each line's speaker from its tag or, without one, from the lines around it. A speaker less than 85% likely to be right is counted apart, under `guessed lines` and `guessed words` (`guessed_lines` and `guessed_words` in `--json`); Narrative Graph finds speakers at or above that bar right about nine times in ten. Dialogue with no speaker counts as `(unattributed)`. Characters listed under [`[cast]`](configuration.md#characters) appear under the name given there.
+Who speaks and how much, by lines and words. A line is one speaking turn, even when a reporting tag interrupts it. In *“Be quiet,” said Nora. “Stay close.”* Nora has one line and four spoken words.
+
+Named rows count only speakers supported by Narrative Graph. Characters in [`[cast]`](configuration.md#characters) appear under the name you gave. The `(unattributed)` row keeps guesses below 85% in `guessed_lines` and `guessed_words`, separate from other unresolved speech in `lines` and `words`.
+
+In `--json`, `reported_lines` counts turns with a reporting tag, `supplied_lines` counts author corrections and `unknown_confidence_lines` counts turns without a measured probability. These counts can overlap. Each row's `coverage` describes the whole input. A complete read can still leave a speaker unknown. Incomplete files produce warnings on standard error even when the JSON array is empty.
 
 ## split
 
@@ -267,3 +281,7 @@ Lexical diversity as MATTR (`--window N`). Unlike unique words divided by total 
 ## wdiff
 
 A word-level diff of two versions, marking `{+added+}` and `[-removed-]`. Either argument may be `-` for stdin.
+
+## Retired commands
+
+BluePencil retired the developmental commands `facts`, `scenes` and `voice` in 0.3.0. For the current list of prose checks, run `bluepencil --help`.

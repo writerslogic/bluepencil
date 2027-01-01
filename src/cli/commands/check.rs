@@ -1,6 +1,7 @@
 use std::ops::RangeInclusive;
 
 use anyhow::Result;
+use bluepencil::analysis::readability::Availability;
 use bluepencil::analysis::{
     adverbs, cliches, echoes, filter_words, hedges, nominalization, passive, rhythm, starters, tics,
 };
@@ -35,9 +36,12 @@ pub struct Violation {
 pub struct CheckOutput {
     pub passed: bool,
     pub violations: Vec<Violation>,
-    /// Configured limits the project's language leaves unmeasured.
+    /// Configured limits that could not be measured for every input.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub unassessed: Vec<&'static str>,
+    /// Files with a grade limit and too little prose to calculate one.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub insufficient_grade_samples: Vec<String>,
 }
 
 pub fn run(ctx: &Context, args: &CheckArgs) -> Result<Status> {
@@ -45,6 +49,7 @@ pub fn run(ctx: &Context, args: &CheckArgs) -> Result<Status> {
     let limits = &ctx.config.check;
     let mut violations = Vec::new();
     let mut unassessed = Vec::new();
+    let mut insufficient_grade_samples = Vec::new();
 
     for doc in &docs {
         match &args.since {
@@ -56,6 +61,9 @@ pub fn run(ctx: &Context, args: &CheckArgs) -> Result<Status> {
             }
             None => {
                 let m = measure(ctx, std::slice::from_ref(doc), &doc.name);
+                if limits.max_grade.is_some() && m.readability_availability == Availability::InsufficientSample {
+                    insufficient_grade_samples.push(doc.name.clone());
+                }
                 evaluate(limits, &m, &mut violations, &mut unassessed);
             }
         }
@@ -64,10 +72,12 @@ pub fn run(ctx: &Context, args: &CheckArgs) -> Result<Status> {
     let status = if failed { Status::Failed } else { Status::Ok };
 
     if ctx.json {
-        json::print(&CheckOutput { passed: !failed, violations, unassessed })?;
+        json::print(&CheckOutput { passed: !failed, violations, unassessed, insufficient_grade_samples })?;
         return Ok(status);
     }
-    if violations.is_empty() {
+    if violations.is_empty() && !unassessed.is_empty() {
+        println!("No assessed limits failed ({} files).", docs.len());
+    } else if violations.is_empty() {
         println!("All checks passed ({} files).", docs.len());
     } else {
         for v in &violations {
@@ -83,8 +93,11 @@ pub fn run(ctx: &Context, args: &CheckArgs) -> Result<Status> {
         );
         println!("\n{errors} error(s), {warnings} warning(s).");
     }
-    if !unassessed.is_empty() {
-        println!("(language {}: skipped limits it cannot measure: {})", ctx.language, unassessed.join(", "));
+    if !insufficient_grade_samples.is_empty() {
+        println!("Insufficient sample for a grade in {}.", insufficient_grade_samples.join(", "));
+    }
+    if !unassessed.is_empty() && (insufficient_grade_samples.is_empty() || unassessed.len() > 1) {
+        println!("Could not assess {} for every input.", unassessed.join(", "));
     }
     if args.since.is_some() {
         println!("(--since: skipped whole-document rules: {})", NOT_LINE_SCOPED.join(", "));
@@ -176,11 +189,10 @@ fn evaluate_scoped(
     out: &mut Vec<Violation>,
     unassessed: &mut Vec<&'static str>,
 ) {
-    let unmeasured = super::report::unassessed(&ctx.language);
+    let unmeasured = super::report::unassessed(ctx, std::slice::from_ref(doc));
     let c = &ctx.config.check;
     let lex = &ctx.lexicons;
     let cfg = &ctx.config;
-    let ignore = ctx.echo_ignore();
     let dismissed = ctx.dismissals.within(doc);
     let scoped_count = |findings: &[Finding]| {
         findings
@@ -202,7 +214,7 @@ fn evaluate_scoped(
     };
 
     let echo_findings =
-        echoes::echoes(doc, lex, cfg.echoes.window, cfg.echoes.min_length, &ignore, cfg.echoes.include_names);
+        if unmeasured.contains(&"echoes") { Vec::new() } else { echoes::configured(doc, lex, &ctx.analysis) };
     let echo_count = echo_findings
         .iter()
         .filter(|e| in_ranges(ranges, doc.position(e.second.start).line) && !dismissed.covers("echo", e.second))

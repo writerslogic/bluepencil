@@ -64,7 +64,7 @@ for (const input of Object.keys(result.metafile.inputs)) {
   const end = index + (parts[index + 1].startsWith("@") ? 3 : 2);
   packages.add(parts.slice(0, end).join("/"));
 }
-const notices = [];
+const notices = [await readFile(resolve(root, "../../crates/bluepencil-node/THIRD-PARTY.txt"), "utf8")];
 for (const path of [...packages].sort()) {
   const directory = resolve(root, path);
   const file = (await readdir(directory)).find((name) => /^licen[cs]e(?:\..*)?$/i.test(name));

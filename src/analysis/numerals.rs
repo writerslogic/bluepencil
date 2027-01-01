@@ -86,7 +86,9 @@ const MEASURES: &[&str] = &[
     "lbs", "m", "mg", "miles", "million", "ml", "mm", "mph", "of", "or", "p", "percent", "pm", "thousand", "to",
     "trillion", "volts", "watts", "x",
 ];
-const UNITS: &[&str] = &[
+const SMALL: [&str; 20] = [
+    "zero",
+    "one",
     "two",
     "three",
     "four",
@@ -108,17 +110,19 @@ const UNITS: &[&str] = &[
 ];
 const TENS: &[&str] = &["twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety"];
 
-/// A number from 2 to 99 in words.
-fn in_words(number: usize) -> Option<String> {
-    if let Some(unit) = number.checked_sub(2).and_then(|at| UNITS.get(at)) {
-        return Some((*unit).to_string());
+/// English words for a number from zero to ninety-nine, decimal digits for larger numbers.
+pub fn spell(number: usize) -> String {
+    match number {
+        0..=19 => SMALL[number].to_owned(),
+        20..=99 => {
+            let tens = TENS[number / 10 - 2];
+            match number % 10 {
+                0 => tens.to_owned(),
+                unit => format!("{tens}-{}", SMALL[unit]),
+            }
+        }
+        _ => number.to_string(),
     }
-    let ten = TENS.get((number / 10).checked_sub(2)?)?;
-    Some(match number % 10 {
-        0 => (*ten).to_string(),
-        1 => format!("{ten}-one"),
-        unit => format!("{ten}-{}", UNITS[unit - 2]),
-    })
 }
 
 /// Whether `word`, with any closing punctuation, reads as a plural noun.
@@ -170,9 +174,9 @@ impl Counts {
     pub(crate) fn observe(&mut self, doc: &Document, sentence: &Sentence) {
         for word in &sentence.words {
             let first = word.lower.split('-').next().unwrap_or_default();
-            if UNITS[..8].contains(&first) {
+            if SMALL[2..10].contains(&first) {
                 self.spelled[0] += 1;
-            } else if UNITS[8..].contains(&first) || TENS.contains(&first) {
+            } else if SMALL[10..].contains(&first) || TENS.contains(&first) {
                 self.spelled[1] += 1;
             }
         }
@@ -189,7 +193,7 @@ impl Counts {
         for (span, number) in candidates(doc, sentence) {
             let i = span.len() - 1;
             if self.spelled[i] > self.digits[i] {
-                let message = in_words(number).expect("a count from 2 to 99");
+                let message = spell(number);
                 out.push(Finding { rule: "numeral", message, span });
             }
         }
@@ -255,5 +259,23 @@ mod tests {
     #[test]
     fn two_digits_are_compared_with_larger_numbers_in_words() {
         assert_eq!(found("She was eighty-one, and had filled it for 52 years. Thirty were good."), ["52"]);
+    }
+
+    #[test]
+    fn spells_small_numbers_without_counting_zero_or_one_as_a_preference() {
+        for (number, wording) in [
+            (0, "zero"),
+            (1, "one"),
+            (2, "two"),
+            (19, "nineteen"),
+            (20, "twenty"),
+            (21, "twenty-one"),
+            (99, "ninety-nine"),
+            (100, "100"),
+            (101, "101"),
+        ] {
+            assert_eq!(super::spell(number), wording);
+        }
+        assert!(found("One door, zero keys and 3 lanterns.").is_empty());
     }
 }

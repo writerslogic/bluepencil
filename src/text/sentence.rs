@@ -23,6 +23,109 @@ fn is_opener(c: char) -> bool {
     matches!(c, '"' | '\'' | '“' | '‘' | '(' | '[' | '«' | '¿' | '¡' | '„' | '‚' | '「' | '『' | '‹' | '»')
 }
 
+/// Writer-facing statistics on one editor block, including numerals and quoted reporting clauses.
+pub fn editor_spans(text: &str) -> impl Iterator<Item = Span> + '_ {
+    measurement_spans(text, Boundaries::Editor)
+}
+
+/// Lens sentence ranges, including fragments and abbreviation-aware English boundaries.
+pub fn lens_spans(text: &str) -> impl Iterator<Item = Span> + '_ {
+    measurement_spans(text, Boundaries::Lens)
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Boundaries {
+    Editor,
+    Lens,
+}
+
+fn reporting_clause(next: &str) -> bool {
+    let mut words = next.split_whitespace();
+    let Some(first) = words.next() else { return false };
+    first.starts_with(char::is_lowercase)
+        || (first.chars().all(char::is_alphabetic)
+            && words.next().is_some_and(|word| {
+                matches!(
+                    word.trim_end_matches(|c: char| !c.is_alphabetic()),
+                    "said" | "asked" | "answered" | "replied" | "whispered" | "shouted" | "murmured"
+                )
+            }))
+}
+
+fn measurement_spans(text: &str, policy: Boundaries) -> impl Iterator<Item = Span> + '_ {
+    let lens = policy == Boundaries::Lens;
+    let unspaced = move |c| matches!(c, '。' | '！' | '？') || lens && c == '．';
+    let terminal = move |c| matches!(c, '.' | '!' | '?' | '…') || unspaced(c) || lens && matches!(c, '।' | '؟' | '۔');
+    let closer = move |c| {
+        matches!(c, '"' | '\'' | '”' | '’' | ')' | ']' | '」' | '』' | '）')
+            || !lens && matches!(c, '»' | '›' | '}' | '】')
+    };
+    let mut chars = text.char_indices().peekable();
+    let mut start = 0;
+    let mut pending = false;
+    std::iter::from_fn(move || {
+        while let Some((at, first)) = chars.next() {
+            if !terminal(first) {
+                pending |= first.is_alphanumeric();
+                continue;
+            }
+            let mut spaceless =
+                unspaced(first) || !lens && first != '.' && text[..at].ends_with(tokenize::is_cjk_letter);
+            let mut dots = matches!(first, '.' | '…');
+            let mut emphatic = matches!(first, '!' | '?' | '！' | '？');
+            let mut single = true;
+            while let Some((_, mark)) = chars.next_if(|&(_, c)| terminal(c)) {
+                single = false;
+                spaceless |= unspaced(mark);
+                dots &= matches!(mark, '.' | '…');
+                emphatic |= matches!(mark, '!' | '?' | '！' | '？');
+            }
+            if lens
+                && first == '.'
+                && single
+                && chars
+                    .peek()
+                    .is_none_or(|&(_, c)| c.is_whitespace() || matches!(c, '"' | '\'' | '’' | '”' | ')' | ']'))
+                && super::abbreviations::lens(&text[..at], &text[at + 1..])
+            {
+                continue;
+            }
+            let mut quoted = false;
+            while let Some((_, c)) = chars.next_if(|&(_, c)| closer(c)) {
+                quoted |= !matches!(c, ')' | ']' | '}' | '）' | '】');
+            }
+            let end = chars.peek().map_or(text.len(), |&(end, _)| end);
+            let rest = &text[end..];
+            if !lens && !pending || !spaceless && !rest.is_empty() && !rest.starts_with(char::is_whitespace) {
+                continue;
+            }
+            let next = rest.trim_start();
+            if lens {
+                if quoted && emphatic && next.starts_with(char::is_lowercase) {
+                    continue;
+                }
+            } else if !spaceless {
+                let next = next.trim_start_matches(['¿', '¡']);
+                if !next.is_empty()
+                    && (first == '.' && single && !quoted && super::abbreviations::editor(&text[..at])
+                        || dots && (!single || first == '…') && next.starts_with(char::is_lowercase)
+                        || quoted && reporting_clause(next))
+                {
+                    continue;
+                }
+            }
+            let begin = end - text[start..end].trim_start().len();
+            start = end;
+            pending = false;
+            return Some(Span::new(begin, end));
+        }
+        let tail = text[start..].trim_end();
+        let end = start + tail.len();
+        start = text.len();
+        (!tail.is_empty() && (lens || pending)).then(|| Span::new(end - tail.trim_start().len(), end))
+    })
+}
+
 /// Splits a paragraph into sentences.
 ///
 /// A boundary needs terminal punctuation, optional closing quotes, whitespace, and then a capital, caseless
@@ -119,6 +222,25 @@ mod tests {
 
     fn sentences(text: &str) -> Vec<&str> {
         split(text, Span::new(0, text.len())).iter().map(|s| s.span.slice(text)).collect()
+    }
+
+    #[test]
+    fn measurement_policies_preserve_reporting_clauses_and_abbreviations() {
+        let text = "  “Wait... what?” she asked. “Go!” Rosa said. Sra. Díaz left.  ";
+        assert_eq!(
+            editor_spans(text).map(|s| s.slice(text)).collect::<Vec<_>>(),
+            ["“Wait... what?” she asked.", "“Go!” Rosa said.", "Sra. Díaz left."]
+        );
+        let text = "Dr.\u{a0}Smith left at 3.14 p.m. He ran. Wait… what? “Go!” she said.";
+        assert_eq!(
+            lens_spans(text).map(|s| s.slice(text)).collect::<Vec<_>>(),
+            ["Dr.\u{a0}Smith left at 3.14 p.m.", "He ran.", "Wait…", "what?", "“Go!” she said."]
+        );
+        let text = "他说「走吧。」然后走了！";
+        assert_eq!(editor_spans(text).count(), 2);
+        assert_eq!(lens_spans(text).count(), 2);
+        assert_eq!(editor_spans("… 😀").count(), 0);
+        assert_eq!(editor_spans("123").count(), 1);
     }
 
     #[test]

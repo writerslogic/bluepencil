@@ -837,7 +837,11 @@ impl<'a> Site<'a> {
         {
             return true;
         }
-        nominal && subject == "one"
+        nominal
+            && (subject == "one"
+                || subject.ends_with("ing")
+                    && tags(subject) & PARTICIPLE != 0
+                    && words.get(self.at + 1).is_some_and(|next| preposition(lower(next))))
     }
 
     /// The target may close a compound with the noun before it: "one city block", "the delivery
