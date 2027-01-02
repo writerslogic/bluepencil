@@ -64,7 +64,7 @@ test("the WebAssembly session guards supplied Graph reads and measures UTF-8 exc
     const { default: init, AnalysisSession } = await import(new URL("./pkg/bluepencil_web.js", location.href).href);
     await init();
     const key = {
-      producer: "narrative-graph@0.12.2", schema: 1, format: "plain", language: "en",
+      producer: "narrative-graph@0.12.3", schema: 1, format: "plain", language: "en",
       projection: "scene-1", options: "default", context: "initial", segmentation: "plain", scope: "full",
     };
     const full = { kind: "full", document: graph };
@@ -149,7 +149,8 @@ test("the WebAssembly session guards supplied Graph reads and measures UTF-8 exc
       rejects(/full Graph/, () => session.supply_graph(request.graph_stamp, key, source, lean));
       const installed = session.supply_graph(request.graph_stamp, key, source, full);
       const stamp = installed.graph_stamp;
-      const view = session.selected_measurements({ range, words: true, readability: "lens", speech: true, findings: true });
+      const selection = { range, words: true, readability: "lens", speech: true, findings: true };
+      const view = session.selected_measurements(selection);
       const before = session.current_findings();
       rejects(/obsolete/, () => session.clear_graph(request.graph_stamp));
       rejects(/obsolete/, () => session.clear_graph({ ...stamp, revision: Number.MAX_SAFE_INTEGER }));
@@ -161,6 +162,7 @@ test("the WebAssembly session guards supplied Graph reads and measures UTF-8 exc
       }
       rejects(/invalid Graph stamp/, () => session.clear_graph({ ...stamp, extra: true }));
       rejects(/invalid Graph key/, () => session.expect_graph(stamp, { ...key, extra: true }));
+      rejects(/incompatible/, () => session.expect_graph(stamp, { ...key, producer: "narrative-graph@0.12.2" }));
       rejects(/invalid Graph transfer/, () => session.supply_graph(stamp, key, source, { ...full, extra: true }));
       rejects(/invalid measurement request/, () => session.selected_measurements({ extra: true }));
       rejects(/UTF-8/, () => session.current_findings(1, 4));
@@ -172,17 +174,21 @@ test("the WebAssembly session guards supplied Graph reads and measures UTF-8 exc
       }
       const broken = { ...graph, mentions: [{ ...graph.mentions[0], span: [1, 4] }] };
       rejects(/mention/, () => session.supply_graph(stamp, key, source, { kind: "full", document: broken }));
+      const gap = { span: [0, 4], reason: "split_token" };
+      const transfer = { kind: "partial", document: graph, gaps: [gap] };
+      for (const invalid of [{ ...gap, reason: "failed" }, { ...gap, extra: true }]) {
+        rejects(/invalid Graph transfer/, () => session.supply_graph(stamp, key, source, { ...transfer, gaps: [invalid] }));
+      }
       const after = session.current_findings();
-      const partial = session.supply_graph(stamp, key, source, {
-        kind: "partial", document: graph, gaps: [{ span: [0, 4], reason: "split_token" }],
-      });
+      const retained = session.selected_measurements(selection);
+      const partial = session.supply_graph(stamp, key, source, transfer);
       const incomplete = session.selected_measurements({ speech: true });
       const cleared = session.clear_graph(partial.graph_stamp);
       rejects(/obsolete/, () => session.supply_graph(partial.graph_stamp, key, source, full));
       const leanKey = { ...key, scope: "names_and_dialogue" };
       const next = session.expect_graph(cleared.graph_stamp, leanKey);
       const names = session.supply_graph(next.graph_stamp, leanKey, source, lean);
-      return { local, waiting, stamp, view, before, after, incomplete, cleared, names, blocks: editorBlocks() };
+      return { local, waiting, stamp, view, before, after, retained, incomplete, cleared, names, blocks: editorBlocks() };
     } finally {
       session.free();
     }
@@ -203,6 +209,7 @@ test("the WebAssembly session guards supplied Graph reads and measures UTF-8 exc
   assert.equal(view.attributions[0].speaker, "Zoë");
   assert.equal(slice(view.attributions[0].dialogue), "Go now.");
   assert.deepEqual(after, before);
+  assert.deepEqual(result.retained, view);
   assert.equal(incomplete.evidence.speech, "partial");
   assert.deepEqual(incomplete.evidence.gaps, [{ span: { start: 0, end: 4 }, reason: "split_token" }]);
   assert.equal(incomplete.speech, undefined);

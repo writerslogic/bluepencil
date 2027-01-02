@@ -19,6 +19,7 @@ pub mod hapax;
 #[cfg(feature = "harper")]
 pub mod harper;
 pub mod hedges;
+pub mod languages;
 pub mod mixups;
 pub mod nominalization;
 pub mod numerals;

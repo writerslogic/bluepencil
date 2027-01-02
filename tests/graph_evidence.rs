@@ -25,10 +25,20 @@ fn precomputed_evidence_reuses_extraction_and_preserves_unicode_offsets() {
 
     let mut masked = Document::mechanical("mask.md", "# 😀\n\nMara said, “Hello.”", Format::Markdown);
     assert!(masked.prose.get(3..4).is_some() && masked.source.get(3..4).is_none());
-    let mut forged = (*read(&masked.prose)).clone();
+    let original = read(&masked.prose);
+    let mut forged = (*original).clone();
     forged.dialogue.lines[0].tag_span = Some([3, 4]);
-    assert!(masked.set_graph(Arc::new(forged)).is_err());
+    forged.validate_turns(&masked.prose).unwrap();
+    let forged = Arc::new(forged);
+    assert!(masked.set_graph(forged.clone()).is_err());
     assert!(masked.dialogue.is_empty());
+    let mut engine = AnalysisEngine::from_document(masked, AnalysisConfig::default(), Lexicons::shared()).unwrap();
+    let stamp = engine.set_graph_document(0, original.clone()).unwrap().graph_stamp;
+    let dialogue = engine.document().dialogue.clone();
+    assert!(engine.set_graph_document(0, forged).is_err());
+    assert_eq!(engine.graph_stamp(), stamp);
+    assert!(Arc::ptr_eq(engine.document().graph.as_ref().unwrap(), &original));
+    assert_eq!(engine.document().dialogue, dialogue);
 }
 
 #[test]
@@ -368,11 +378,44 @@ fn graph_feedback_checks_the_editor_revision_before_replacing_evidence() {
     assert_eq!(engine.counters().evidence_extractions, 3);
 }
 
+#[test]
+fn graph_feedback_keeps_the_corrected_speaker_beyond_the_first_section() {
+    let limit = narrative_graph::error::TEXT_LIMIT;
+    let lead = "🦊.";
+    let padding = " ".repeat(limit - lead.len() - 2);
+    let quote = "“It is late.”";
+    let text =
+        format!("{lead}{padding}\n\nNora and Elena met Victor by the gate.\n\n{quote}\n\n“Go home,” said Elena.");
+    let start = text.find(quote).unwrap();
+    assert!(start > limit);
+    let end = start + quote.len();
+    let feedback = narrative_graph::Context::default().with_resolved_speakers(vec![narrative_graph::ResolvedSpeaker {
+        quote: [start, end],
+        speaker: "Nora".into(),
+        confidence: 1.0,
+    }]);
+    let config = AnalysisConfig { diagnostics: vec![Diagnostic::UnclearSpeaker], ..Default::default() };
+    let mut engine = AnalysisEngine::new("long", text, Format::Plain, config, Lexicons::shared()).unwrap();
+    engine.set_graph_feedback(0, &feedback).unwrap();
+    finish(&mut engine);
+    let status = engine.evidence_status();
+    assert_eq!(status.names, Coverage::Partial);
+    assert_eq!(status.speech, Coverage::Partial);
+    assert_eq!(status.speakers, Coverage::Partial);
+    assert!(status.gaps.iter().any(|g| g.reason == "boundary_context" && g.span.start < limit && g.span.end > limit));
+    assert_eq!(assessed(&engine, Diagnostic::UnclearSpeaker), Assessment::Unassessed);
+    let rows = analysis::dialogue_tags::attributions(engine.document(), &Lexicons::shared());
+    assert_eq!(rows[0].dialogue, Span::new(start, end));
+    assert!(rows[0].supplied);
+    assert_eq!(rows[0].speaker.as_deref(), Some("nora"));
+    assert_eq!(rows[0].speaker_confidence, Some(1.0));
+}
+
 use bluepencil::{Coverage, Diagnostic, GraphInput, GraphKey, GraphScope, MeasurementRequest, engine::Assessment};
 
 fn key(engine: &AnalysisEngine) -> GraphKey {
     GraphKey {
-        producer: "narrative-graph@0.12.2".into(),
+        producer: "narrative-graph@0.12.3".into(),
         schema: 1,
         format: engine.document().format,
         language: engine.config().language.clone(),
@@ -408,7 +451,7 @@ fn guarded_install_is_atomic_and_rejects_same_length_and_obsolete_reads() {
         hosted(source, Format::Markdown, vec![Diagnostic::Adverbs, Diagnostic::DialogueTags, Diagnostic::Usage]);
     let prose = e.document().prose.clone();
     let key = key(&e);
-    let previous = GraphKey { producer: "narrative-graph@0.12.1".into(), ..key.clone() };
+    let previous = GraphKey { producer: "narrative-graph@0.12.2".into(), ..key.clone() };
     let reject_previous = |e: &mut AnalysisEngine| {
         let before = serde_json::to_value(e.snapshot(None)).unwrap();
         let pending = e.pending();

@@ -187,6 +187,16 @@ impl NativeAnalysisSession {
         serde_json::to_value(self.engine.selected_measurements(&request).map_err(error)?).map_err(error)
     }
 
+    #[napi(ts_return_type = "import('./session.js').SelectedGrammar")]
+    pub fn selected_grammar(
+        &self,
+        #[napi(ts_arg_type = "import('./session.js').GrammarRequest")] request: Value,
+    ) -> napi::Result<Value> {
+        let request = serde_json::from_value(request_object(request)?).map_err(|_| error("invalid grammar request"))?;
+        let report = self.engine.selected_grammar(&request, &CancellationToken::default()).map_err(error)?;
+        serde_json::to_value(report).map_err(error)
+    }
+
     #[napi(ts_return_type = "import('./session.js').Utf16Position")]
     pub fn utf16_position(&self, byte: f64) -> napi::Result<Value> {
         let doc = self.engine.document();

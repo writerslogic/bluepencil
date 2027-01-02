@@ -1,6 +1,8 @@
 //! Revision-bound inputs for applications that schedule Narrative Graph themselves.
 use crate::Span;
-use narrative_graph::{CharacterMention, Dialogue, DocumentAnalysis, NamesDialogueAnalysis, ReadGap, VoiceMode};
+use narrative_graph::{
+    CharacterMention, DocumentAnalysis, NamesDialogueAnalysis, NarrativeGraphError, ReadGap, VoiceMode,
+};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
@@ -31,7 +33,7 @@ pub struct GraphKey {
 
 impl GraphKey {
     pub(crate) fn validate(&self) -> Result<(), &'static str> {
-        if self.producer != "narrative-graph@0.12.2" || self.schema != 1 {
+        if self.producer != "narrative-graph@0.12.3" || self.schema != 1 {
             return Err("incompatible Narrative Graph product");
         }
         for field in [&self.projection, &self.options, &self.context, &self.segmentation] {
@@ -128,70 +130,26 @@ pub(crate) fn validate(
     text: &str,
     source: &str,
     mentions: &[CharacterMention],
-    dialogue: &Dialogue,
+    check: impl Fn(&str) -> narrative_graph::Result<()>,
 ) -> Result<(), &'static str> {
-    let probability = |chance: f32| (0.0..=1.0).contains(&chance);
-    if mentions.iter().any(|m| !valid(text, source, m.span) || m.confidence.is_some_and(|c| !probability(c))) {
-        return Err("invalid Graph mention");
-    }
-    if !dialogue.lines.is_sorted_by_key(|line| line.span) {
-        return Err("unordered Graph turns");
-    }
-    let mut enclosing = Vec::<[usize; 2]>::new();
-    for line in &dialogue.lines {
-        while enclosing.last().is_some_and(|outer| outer[1] <= line.span[0]) {
-            enclosing.pop();
-        }
-        if let Some(outer) = enclosing.last()
-            && (line.span[0] == outer[0] || line.span[1] > outer[1])
-        {
-            return Err("crossing or duplicate Graph turns");
-        }
-        enclosing.push(line.span);
-        if !valid(text, source, line.span)
-            || line.spoken_spans.is_empty()
-            || line.tag_span.is_some_and(|tag| !valid(text, source, tag))
-            || line.speaker.iter().chain(&line.listener).any(|id| id.trim().is_empty())
-            || line.possible_speakers.iter().any(|candidate| candidate.speaker.trim().is_empty())
-            || !line
-                .confidence
-                .into_iter()
-                .chain(line.listener_confidence)
-                .chain(line.possible_speakers.iter().map(|s| s.confidence))
-                .all(probability)
-        {
-            return Err("invalid Graph turn");
-        }
-        let mut previous = line.span[0];
-        for &[a, b] in &line.spoken_spans {
-            if a < previous
-                || b > line.span[1]
-                || !valid(text, source, [a, b])
-                || line.tag_span.is_some_and(|[start, end]| start < b && end > a)
-            {
-                return Err("invalid Graph speech or tag range");
+    // A byte-length preserving mask can hide a multibyte character.
+    let validate = |text| {
+        check(text).map_err(|error| match error {
+            NarrativeGraphError::InvalidEvidenceSpan(span) if mentions.iter().any(|m| m.span == span) => {
+                "invalid Graph mention"
             }
-            previous = b;
-        }
+            _ => "invalid Graph evidence range or attribution",
+        })
+    };
+    validate(text)?;
+    if !std::ptr::eq(text, source) {
+        validate(source)?;
     }
     Ok(())
 }
 
 pub(crate) fn project(text: &str, source: &str, graph: &DocumentAnalysis) -> Result<Vec<Piece>, &'static str> {
-    validate(text, source, &graph.mentions, &graph.dialogue)?;
-    if !graph.story.voices.is_sorted_by_key(|v| v.span)
-        || graph.story.spans().any(|s| !valid(text, source, s))
-        || graph.story.voices.iter().any(|v| {
-            v.content.iter().any(|s| s[0] < v.span[0] || s[1] > v.span[1])
-                || v.content.windows(2).any(|pair| pair[0][1] > pair[1][0])
-                || v.roles.iter().any(|r| {
-                    matches!(&r.resolution, narrative_graph::VoiceResolution::Known { characters }
-                if characters.is_empty() || characters.iter().any(|id|id.trim().is_empty()))
-                })
-        })
-    {
-        return Err("invalid Graph voice or story range");
-    }
+    validate(text, source, &graph.mentions, |s| graph.validate_turns(s))?;
     let mut pieces = Vec::new();
     for turn in graph.supported_turns() {
         if turn.disputed_voice
@@ -216,27 +174,23 @@ pub(crate) fn project(text: &str, source: &str, graph: &DocumentAnalysis) -> Res
     Ok(pieces)
 }
 
-pub(crate) fn gaps(text: &str, source: &str, gaps: &[ReadGap]) -> Result<Vec<EvidenceGap>, &'static str> {
+pub(crate) fn gaps(text: &str, source: &str, gaps: &[ReadGap]) -> Result<(usize, Vec<EvidenceGap>), &'static str> {
     use narrative_graph::GapKind;
-    if gaps.is_empty() || gaps.len() > 256 || !gaps.is_sorted_by_key(|g| g.span) {
-        return Err("invalid Graph coverage");
+    let covered = ReadGap::validate_partial(text, gaps).map_err(|_| "invalid Graph coverage gaps")?;
+    let mut projected = Vec::with_capacity(gaps.len());
+    for gap in gaps {
+        let [start, end] = gap.span;
+        if source.get(start..end).is_none() {
+            return Err("invalid Graph gap in source");
+        }
+        let reason = match gap.reason {
+            GapKind::BoundaryContext => "boundary_context",
+            GapKind::SplitToken => "split_token",
+            GapKind::SectionBudget => "section_budget",
+        };
+        projected.push(EvidenceGap { span: Span::new(start, end), reason });
     }
-    gaps.iter()
-        .enumerate()
-        .map(|(i, gap)| {
-            if !valid(text, source, gap.span)
-                || (gap.reason == GapKind::SectionBudget && (gap.span[1] != text.len() || i + 1 != gaps.len()))
-            {
-                return Err("invalid Graph gap");
-            }
-            let reason = match gap.reason {
-                GapKind::BoundaryContext => "boundary_context",
-                GapKind::SplitToken => "split_token",
-                GapKind::SectionBudget => "section_budget",
-            };
-            Ok(EvidenceGap { span: Span::new(gap.span[0], gap.span[1]), reason })
-        })
-        .collect()
+    Ok((covered, projected))
 }
 
 /// Native Graph wire payloads use scene-relative UTF-8 offsets. A partial read must
@@ -246,43 +200,22 @@ pub(crate) fn gaps(text: &str, source: &str, gaps: &[ReadGap]) -> Result<Vec<Evi
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum GraphTransfer {
     Full { document: Box<DocumentAnalysis> },
-    Partial { document: Box<DocumentAnalysis>, gaps: Vec<TransferGap> },
+    Partial { document: Box<DocumentAnalysis>, gaps: Vec<ReadGap> },
     NamesAndDialogue { document: Box<NamesDialogueAnalysis> },
-}
-
-#[cfg(feature = "graph-serde")]
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct TransferGap {
-    span: [usize; 2],
-    reason: String,
 }
 
 #[cfg(feature = "graph-serde")]
 impl GraphTransfer {
     /// # Errors
-    /// Returns an error for an unknown gap reason or invalid section count.
+    /// Returns an error for an invalid gap count.
     pub fn into_input(self) -> Result<GraphInput, &'static str> {
-        use narrative_graph::GapKind;
         Ok(match self {
             Self::Full { document } => GraphInput::Full(document.into()),
             Self::NamesAndDialogue { document } => GraphInput::NamesAndDialogue(document.into()),
             Self::Partial { document, gaps } => {
-                if !(1..=256).contains(&gaps.len()) {
+                if !(1..=narrative_graph::ReadLimits::MAX_SECTIONS).contains(&gaps.len()) {
                     return Err("invalid Graph gap count");
                 }
-                let gaps = gaps
-                    .into_iter()
-                    .map(|gap| {
-                        let reason = match gap.reason.as_str() {
-                            "boundary_context" => GapKind::BoundaryContext,
-                            "split_token" => GapKind::SplitToken,
-                            "section_budget" => GapKind::SectionBudget,
-                            _ => return Err("unknown Graph gap reason"),
-                        };
-                        Ok(ReadGap { span: gap.span, reason })
-                    })
-                    .collect::<Result<_, _>>()?;
                 GraphInput::Partial { document: document.into(), gaps }
             }
         })

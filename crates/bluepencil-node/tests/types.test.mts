@@ -52,12 +52,14 @@ import {
   type ByteSpan,
   type Coverage,
   type EvidenceStatus,
+  type GrammarRequest,
   type GraphGapReason,
   type GraphKey,
   type GraphStamp,
   type GraphTransfer,
   type MeasurementRequest,
   type Measurements,
+  type SelectedGrammar,
   type SelectedMeasurements,
 } from 'bluepencil-node';
 
@@ -73,12 +75,13 @@ function nativeSessionContract(source: string, key: GraphKey, document: unknown)
   const pending: AnalysisDelta = native.expectGraph(progress.graph_stamp, key);
   const attached = native.supplyGraph(pending.graph_stamp, key, source, { kind: 'full', document });
   const selected = native.selectedMeasurements({ editor: true, speech: true });
+  const grammar: SelectedGrammar = native.selectedGrammar({ limit: 1 });
   const coverage: Coverage = selected.evidence.speech;
   const counts: Measurements = native.measurements(null);
   const cleared: AnalysisDelta = native.clearGraph(attached.graph_stamp);
   const edit: AnalysisDelta = native.replaceBlocks(cleared.revision, 0, 0, '\n', [1] as const);
   const legacy: AnalysisDelta = new NativeAnalysisSession(source, 'plain').setEvidence(0, document);
-  void [ids, readings, coverage, counts, edit, legacy];
+  void [ids, readings, coverage, counts, edit, legacy, grammar];
 
   // @ts-expect-error The constructor accepts only known diagnostic names.
   new NativeAnalysisSession(source, 'plain', { diagnostics: ['unknown'] });
@@ -92,6 +95,8 @@ function nativeSessionContract(source: string, key: GraphKey, document: unknown)
   native.supplyGraph(pending.graph_stamp, key, source, { kind: 'partial', document });
   // @ts-expect-error A selected measurement requires a named readability method.
   native.selectedMeasurements({ readability: true });
+  // @ts-expect-error Grammar requests require an explicit limit.
+  native.selectedGrammar({ selection: { spelling: false } });
   // @ts-expect-error Agreement explanations can be null.
   native.explainAgreement(0, 0).outcome;
   // @ts-expect-error Editor counts may be omitted.
@@ -109,6 +114,16 @@ async function retainedSessionContract(): Promise<AnalysisSnapshot> {
   session.on('delta', (delta: AnalysisDelta) => { void delta.work.retokenized_words; });
   await session.ready;
   await session.replace(0, 0, 'Quietly. ');
+  const dictionary: readonly string[] = ['griffyn'];
+  const request: GrammarRequest = {
+    limit: 8, selection: { dictionary, common_typos_only: true, whitespace: false },
+    parse: [{ span: { start: 0, end: 7 }, upos: 'ADV', head: null, deprel: 'advmod', pron_type: null }],
+  };
+  const grammar: Promise<SelectedGrammar> = session.selectedGrammar(request);
+  const replacements: string[] = (await grammar).findings.flatMap(finding => finding.replacements);
+  // @ts-expect-error A parse requires absolute byte spans.
+  await session.selectedGrammar({ limit: 1, parse: [{ upos: 'ADV', deprel: 'advmod' }] });
+  void replacements;
   const result: AnalysisSnapshot = await session.currentFindings();
   const target = result.findings[0];
   if (target?.replacement) {
@@ -145,11 +160,11 @@ async function coordinatedSessionContract(source: string, document: unknown): Pr
   });
   const stamp: GraphStamp = (await session.ready).graph_stamp;
   const key: GraphKey = {
-    producer: 'narrative-graph@0.12.2', schema: 1, format: 'plain', language: 'en',
+    producer: 'narrative-graph@0.12.3', schema: 1, format: 'plain', language: 'en',
     projection: 'scene', options: 'default', context: 'incoming', segmentation: 'plain', scope: 'full',
   };
   // @ts-expect-error The previous producer also used schema 1.
-  await session.expectGraph(stamp, { ...key, producer: 'narrative-graph@0.12.1' });
+  await session.expectGraph(stamp, { ...key, producer: 'narrative-graph@0.12.2' });
   const pending = await session.expectGraph(stamp, key);
   const reason: GraphGapReason = 'boundary_context';
   const input: GraphTransfer = { kind: 'partial', document, gaps: [{ span: [0, 4], reason }] };
@@ -170,9 +185,11 @@ async function coordinatedSessionContract(source: string, document: unknown): Pr
   void [legacy, speakers, ranges, speaker, grade, selected.editor?.dialogue_words, selected.status];
   // @ts-expect-error A partial transfer must carry its gaps.
   const missingGaps: GraphTransfer = { kind: 'partial', document };
+  // @ts-expect-error Graph gaps accept only a byte pair and a reason.
+  const extraField: GraphTransfer = { ...input, gaps: [{ span: [0, 4], reason, extra: true }] };
   // @ts-expect-error An unversioned revision cannot revoke coordinated evidence.
   const stale: GraphStamp = { revision: complete.revision };
-  void [missingGaps, stale];
+  void [missingGaps, extraField, stale];
   const cleared = await session.clearGraph(complete.graph_stamp);
   await session.close();
   return cleared;

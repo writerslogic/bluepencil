@@ -43,13 +43,14 @@ impl Evidence {
         if chapter.len() > narrative_graph::error::TEXT_LIMIT {
             let read = narrative_graph::analyze_long_document_in(chapter, options, context, &[], Default::default())
                 .map_err(|_| "Graph section read failed")?;
-            let pieces = graph_input::project(chapter, source, &read.document)?;
+            let (covered, gaps) = graph_input::gaps(chapter, source, &read.gaps)?;
+            let pieces = graph_input::project(&chapter[..covered], &source[..covered], &read.document)?;
             return Ok(Self {
                 names: graph_input::name_mentions(&read.document.mentions)
                     .map(|s| offsets([s.start, s.end]))
                     .collect::<Result<_, _>>()?,
                 spoken: pieces.iter().map(|p| offsets([p.span.start, p.span.end])).collect::<Result<_, _>>()?,
-                gaps: graph_input::gaps(chapter, source, &read.gaps)?,
+                gaps,
             });
         }
         let first = doc.paragraphs.partition_point(|p| p.span.end <= range.start);

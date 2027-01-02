@@ -72,6 +72,12 @@ try {
 
 In the browser worker, open projected text with `AnalysisSession.with_blocks(text, starts, config)` and edit it with `session.replace_blocks(revision, start, end, replacement, starts)`.
 
+## Grammar and spelling
+
+Use `await session.selectedGrammar({ limit: 50, selection: { dictionary: ['Maristella'] } })` or `session.selected_grammar(...)` in a browser worker. Spelling, repetition and whitespace checks run without Graph. Outside English, turn off spelling and supply a Universal Dependencies parse for repetition. Spans use UTF-8 bytes.
+
+The limit is 1 through 65,536. Project words are excluded before clipping, with up to 4,096 words of 128 bytes each. Check `limited` for omitted findings and match `revision` and `sequence` before rendering them.
+
 ## Application-supplied Narrative Graph evidence
 
 Register the inputs before starting an asynchronous read. Here the application supplies `readGraph`, which returns Narrative Graph’s native JSON document for the plain English scene. For formatted sources, pass the exact masked prose sent to Graph. Native JSON uses snake_case fields and UTF-8 byte offsets. The camelCase, UTF-16 result of `analyzeDocumentNapi` requires conversion.
@@ -81,7 +87,7 @@ import { AnalysisSession } from 'bluepencil-node';
 const prose = '“Stay,” Zoë said.';
 const session = new AnalysisSession(prose, 'plain', { extract_evidence: false });
 const key = {
-  producer: 'narrative-graph@0.12.2', schema: 1, format: 'plain', language: 'en',
+  producer: 'narrative-graph@0.12.3', schema: 1, format: 'plain', language: 'en',
   projection: 'scene-7/blocks-1', options: 'cast-3/default', context: 'corrections-2',
   segmentation: 'whole-scene', scope: 'full',
 };
@@ -98,7 +104,7 @@ try {
 }
 ```
 
-Use stable key values that change with the source layout, extraction options, context or segmentation. Each `graph_stamp` pairs a revision with a generation, so a correction can invalidate a read without a text edit. Stale writes reject. The legacy `setEvidence(revision, document)` remains available for trusted full documents outside a coordinated request.
+Use stable key values that change with the source layout, extraction options, context or segmentation. Each `graph_stamp` pairs a revision with a generation, so a correction can invalidate a read without a text edit. Stale writes reject. Refresh cached reads from earlier Graph versions. The legacy `setEvidence(revision, document)` remains available for trusted full documents outside a coordinated request.
 
 Even with `pending: 0`, check `view.evidence.names`, `view.evidence.speech` and `view.evidence.speakers` separately. Automatic chapter reads use name and speech ranges. For application-supplied evidence, `scope: 'names_and_dialogue'` still takes Graph’s mentions and dialogue and leaves speaker coverage pending. Use a full read for speaker attribution. A `partial` transfer must include Graph’s gaps. Speech measurements can be absent until coverage is complete.
 

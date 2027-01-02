@@ -42,6 +42,7 @@ parentPort.on('message', request => {
       case 'applyAgreement': value = session.applyAgreement(request.revision, request.findingId); break;
       case 'measurements': value = session.measurements(request.readability); break;
       case 'selectedMeasurements': value = session.selectedMeasurements(request.selection); break;
+      case 'selectedGrammar': value = session.selectedGrammar(request.grammar); break;
       case 'position': value = session.utf16Position(request.byte); break;
       case 'offset': value = session.byteOffset(request.line, request.column); break;
       case 'clear': value = session.clearCaches(); break;

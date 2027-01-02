@@ -1,7 +1,7 @@
 import { EventEmitter } from 'node:events';
 import type {
-  AgreementExplanation, AnalysisConfig, AnalysisDelta, AnalysisSnapshot, GraphKey, GraphStamp,
-  GraphTransfer, MeasurementRequest, Measurements, SelectedMeasurements, SourceFormat, Utf16Position,
+  AgreementExplanation, AnalysisConfig, AnalysisDelta, AnalysisSnapshot, GrammarRequest, GraphKey, GraphStamp,
+  GraphTransfer, MeasurementRequest, Measurements, SelectedGrammar, SelectedMeasurements, SourceFormat, Utf16Position,
 } from './analysis.js';
 
 export * from './analysis.js';
@@ -33,6 +33,8 @@ export declare class AnalysisSession extends EventEmitter {
   applyAgreement(revision: number, id: number): Promise<AnalysisDelta>;
   measurements(readability?: boolean): Promise<Measurements>;
   selectedMeasurements(request?: MeasurementRequest): Promise<SelectedMeasurements>;
+  /** Check the current prose without reading Graph or advancing diagnostics. */
+  selectedGrammar(request: GrammarRequest): Promise<SelectedGrammar>;
   /** One-based line and UTF-16 column. */
   utf16Position(byte: number): Promise<Utf16Position>;
   byteOffset(line: number, utf16Column: number): Promise<number>;

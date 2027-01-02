@@ -1,6 +1,6 @@
 {
   "name": "bluepencil-node",
-  "version": "0.11.0",
+  "version": "0.11.1",
   "license": "AGPL-3.0-only",
   "author": "David Condrey",
   "description": "WritersLogic mechanical prose analysis, powered by Rust",

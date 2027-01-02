@@ -4,6 +4,18 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.11.1] - 2027-01-02
+
+### Fixed
+
+- Narrative Graph 0.12.3 preserves speaker and name corrections beyond the first section. Refresh older cached reads. BluePencil checks Graph ranges against both masked prose and original text.
+- Chinese nearby phrases respect the opt-in character echo setting.
+
+### Added
+
+- Rust, Node and browser sessions can request revision-bound grammar and spelling checks while Graph evidence is pending.
+- Rust callers can share cancellation with the reader and apply language-specific phrase lists and passive forms to an existing document.
+
 ## [0.11.0] - 2027-01-02
 
 ### Added
@@ -254,7 +266,8 @@ All notable changes to this project are documented here. The format follows [Kee
 - Commands: `nominal`, `tags`, `speakers`, `cast`, `tense`, `pov`, `arc`, `progress`, `config`, `schema`.
 - Model-backed commands `facts` (continuity ledger), `voice` (character voice consistency), and `scenes` (scene audit), and an `--explain` flag on the word-list commands and `echoes`. Each sends the text to the Claude API, is off unless asked for, and pins every cited quote back to a real `file:line:column`. Configured under `[model]`.
 
-[Unreleased]: https://github.com/writerslogic/bluepencil/compare/v0.11.0...HEAD
+[Unreleased]: https://github.com/writerslogic/bluepencil/compare/v0.11.1...HEAD
+[0.11.1]: https://github.com/writerslogic/bluepencil/releases/tag/v0.11.1
 [0.11.0]: https://github.com/writerslogic/bluepencil/releases/tag/v0.11.0
 [0.10.0]: https://github.com/writerslogic/bluepencil/releases/tag/v0.10.0
 [0.9.0]: https://github.com/writerslogic/bluepencil/releases/tag/v0.9.0

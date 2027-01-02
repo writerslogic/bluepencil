@@ -11,6 +11,7 @@ export declare class NativeAnalysisSession {
   applyAgreement(revision: number, id: number): import('./session.js').AnalysisDelta
   measurements(readability?: boolean | undefined | null): import('./session.js').Measurements
   selectedMeasurements(request: import('./session.js').MeasurementRequest): import('./session.js').SelectedMeasurements
+  selectedGrammar(request: import('./session.js').GrammarRequest): import('./session.js').SelectedGrammar
   utf16Position(byte: number): import('./session.js').Utf16Position
   byteOffset(line: number, utf16Column: number): number
   setEvidence(revision: number, evidence: unknown): import('./session.js').AnalysisDelta
@@ -377,4 +378,4 @@ export interface WordCount {
 }
 
 export { AnalysisSession } from './session.js';
-export type { AnalysisConfig, AnalysisDelta, AnalysisSnapshot, Diagnostic, TrackedFinding, ByteSpan, Utf16Position, GraphStamp, GraphKey, GraphTransfer, GraphGapReason, Coverage, EvidenceStatus, MeasurementRequest, SelectedMeasurements, Measurements, ReadabilityMethod, Availability } from './session.js';
+export type { AnalysisConfig, AnalysisDelta, AnalysisSnapshot, Diagnostic, TrackedFinding, ByteSpan, Utf16Position, GraphStamp, GraphKey, GraphTransfer, GraphGapReason, Coverage, EvidenceStatus, GrammarRequest, SelectedGrammar, MeasurementRequest, SelectedMeasurements, Measurements, ReadabilityMethod, Availability } from './session.js';
