@@ -422,7 +422,7 @@ test('worker binds Graph reads to the source and generation without losing local
     });
   });
   const key = {
-    producer: 'narrative-graph@0.12.2', schema: 1, format: 'plain', language: 'en',
+    producer: 'narrative-graph@0.12.3', schema: 1, format: 'plain', language: 'en',
     projection: 'scene-1', options: 'default', context: 'initial', segmentation: 'plain', scope: 'full',
   };
   const line = {
@@ -466,7 +466,7 @@ test('worker binds Graph reads to the source and generation without losing local
   const stamp = before.graph_stamp;
   await assert.rejects(session.clearGraph([stamp.revision, stamp.generation]), /request object/);
   await assert.rejects(session.expectGraph(stamp, Object.values(key)), /request object/);
-  await assert.rejects(session.expectGraph(stamp, { ...key, producer: 'narrative-graph@0.12.1' }), /incompatible/);
+  await assert.rejects(session.expectGraph(stamp, { ...key, producer: 'narrative-graph@0.12.2' }), /incompatible/);
   await assert.rejects(session.clearGraph(request.graph_stamp), /obsolete/);
   const unpaired = passage + '\uD800';
   assert.notStrictEqual(unpaired, source);
@@ -476,9 +476,14 @@ test('worker binds Graph reads to the source and generation without losing local
   await assert.rejects(session.supplyGraph(stamp, { ...key, context: 'changed' }, source, full), /inputs/);
   const broken = { ...document, mentions: [{ ...mentions[0], span: [1, 4] }] };
   await assert.rejects(session.supplyGraph(stamp, key, source, { kind: 'full', document: broken }), /mention/);
-  const partial = { kind: 'partial', document, gaps: [{ span: [0, 4], reason: 'split_token' }] };
+  const gap = { span: [0, 4], reason: 'split_token' };
+  const partial = { kind: 'partial', document, gaps: [gap] };
   await assert.rejects(session.supplyGraph(stamp, key, source, { ...partial, gaps: [] }), /gap/);
+  for (const invalid of [{ ...gap, reason: 'failed' }, { ...gap, extra: true }]) {
+    await assert.rejects(session.supplyGraph(stamp, key, source, { ...partial, gaps: [invalid] }), /invalid Graph transfer/);
+  }
   assert.deepStrictEqual(await session.currentFindings(), before);
+  assert.deepStrictEqual(await session.selectedMeasurements({ speech: true }), measured);
   const incomplete = await session.supplyGraph(stamp, key, source, partial);
   assert.strictEqual(incomplete.evidence.speech, 'partial');
   assert.deepStrictEqual(incomplete.evidence.gaps, [{ span: { start: 0, end: 4 }, reason: 'split_token' }]);
@@ -492,6 +497,69 @@ test('worker binds Graph reads to the source and generation without losing local
   assert.strictEqual(names.evidence.speech, 'complete');
   assert.strictEqual(names.evidence.speakers, 'pending');
   assert.strictEqual(names.work.evidence_extractions, 0);
+});
+
+test('worker grammar applies the dictionary before clipping without advancing diagnostics', { timeout: 10000 }, async (t) => {
+  const text = '😀 They recieved it. She held the the letter.';
+  const bytes = Buffer.from(text);
+  const session = new addon.AnalysisSession(text, 'plain', { diagnostics: [], extract_evidence: false });
+  t.after(() => session.close());
+  const analyzed = new Promise(resolve => session.once('delta', resolve));
+  await session.ready;
+  assert.strictEqual((await analyzed).pending, 0);
+  const before = await session.currentFindings();
+  const result = await session.selectedGrammar({ limit: 1 });
+  assert.strictEqual(result.revision, before.revision);
+  assert.strictEqual(result.sequence, before.sequence);
+  assert.strictEqual(result.language, 'en');
+  assert.strictEqual(result.limited, true);
+  assert.strictEqual(result.findings.length, 1);
+  const [typo] = result.findings;
+  assert.strictEqual(typo.kind, 'spelling');
+  assert.strictEqual(bytes.subarray(typo.span.start, typo.span.end).toString(), 'recieved');
+  assert.strictEqual(typo.replacements[0], 'received');
+  const muted = await session.selectedGrammar({ limit: 1, selection: { dictionary: ['Recieved'] } });
+  assert.strictEqual(muted.limited, false);
+  assert.deepStrictEqual(muted.findings.map(hit => hit.kind), ['repetition']);
+  assert.strictEqual(muted.findings[0].span.start, bytes.lastIndexOf('the'));
+  for (const limit of [65535, 65536]) {
+    const all = await session.selectedGrammar({ limit });
+    assert.deepStrictEqual(all.findings, [typo, ...muted.findings]);
+    assert.strictEqual(all.limited, false);
+  }
+  for (const limit of [0, 65537]) await assert.rejects(session.selectedGrammar({ limit }), /finding limit/);
+  for (const request of [
+    [], {}, { limit: 1.5 }, { limit: 1, extra: true },
+    { limit: 1, selection: [] }, { limit: 1, selection: { typo: true } },
+  ]) {
+    await assert.rejects(session.selectedGrammar(request), /request/);
+  }
+  await assert.rejects(session.selectedGrammar({ limit: 1, selection: { dictionary: [' '] } }), /grammar request/);
+  const split = { span: { start: 1, end: 4 }, upos: 'SYM', deprel: 'dep' };
+  await assert.rejects(session.selectedGrammar({ limit: 1, parse: [split] }), /parsed word/);
+  assert.deepStrictEqual(await session.currentFindings(), before);
+});
+
+test('worker repetition outside English requires a parse with matching roles', async (t) => {
+  const session = new addon.AnalysisSession('Vio el el perro.', 'plain', {
+    language: 'es', diagnostics: [], extract_evidence: false,
+  });
+  t.after(() => session.close());
+  await session.ready;
+  const request = { limit: 1, selection: { spelling: false } };
+  await assert.rejects(session.selectedGrammar({ limit: 1 }), /spelling/);
+  await assert.rejects(session.selectedGrammar(request), /parse/);
+  const parse = [
+    { span: { start: 0, end: 3 }, upos: 'VERB', head: null, deprel: 'root' },
+    { span: { start: 4, end: 6 }, upos: 'DET', head: 3, deprel: 'det' },
+    { span: { start: 7, end: 9 }, upos: 'DET', head: 3, deprel: 'det:art' },
+    { span: { start: 10, end: 15 }, upos: 'NOUN', head: 0, deprel: 'obj' },
+  ];
+  const result = await session.selectedGrammar({ ...request, parse });
+  assert.strictEqual(result.language, 'es');
+  assert.deepStrictEqual(result.findings.map(hit => hit.span), [parse[2].span]);
+  parse[2].head = 0;
+  assert.deepStrictEqual((await session.selectedGrammar({ ...request, parse })).findings, []);
 });
 
 test('worker measurements retain absolute UTF-8 coordinates and the legacy aggregate contract', async (t) => {

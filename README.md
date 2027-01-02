@@ -43,7 +43,7 @@ For an editor, keep an `AnalysisEngine` across edits. Request counts, sentence r
 | --- | --- |
 | `cli` (default) | Command-line interface |
 | `imports` | Document archive import |
-| `graph` | Narrative Graph 0.12.2 names, spoken ranges, supported speakers and English part-of-speech tags |
+| `graph` | Narrative Graph 0.12.3 names, spoken ranges, supported speakers and English part-of-speech tags |
 | `graph-serde` | Serialized full, partial and names-and-dialogue inputs |
 | `harper` | Optional English writing marks and spelling suggestions on Rust 1.96 or newer, independent of Graph |
 | `lsp` | Language server: `cargo install bluepencil --no-default-features --features lsp` |

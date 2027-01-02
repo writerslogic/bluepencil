@@ -83,6 +83,7 @@ class AnalysisSession extends EventEmitter {
   applyAgreement(revision, id) { return this._request('applyAgreement', { revision, findingId: id }); }
   measurements(readability = false) { return this._request('measurements', { readability }); }
   selectedMeasurements(selection = {}) { return this._request('selectedMeasurements', { selection }); }
+  selectedGrammar(grammar) { return this._request('selectedGrammar', { grammar }); }
   utf16Position(byte) { return this._request('position', { byte }); }
   byteOffset(line, column) { return this._request('offset', { line, column }); }
   clearCaches() { return this._request('clear', {}); }

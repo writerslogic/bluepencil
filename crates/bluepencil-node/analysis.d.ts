@@ -9,7 +9,7 @@ export interface Utf16Position { line: number; column: number }
 /** A revision can have several generations of evidence, including after a correction. */
 export interface GraphStamp { revision: number; generation: number }
 export interface GraphKey {
-  producer: 'narrative-graph@0.12.2';
+  producer: 'narrative-graph@0.12.3';
   schema: 1;
   format: SourceFormat;
   language: string;
@@ -150,6 +150,42 @@ export interface AnalysisSnapshot<Absent = null> {
   evidence: EvidenceStatus;
   findings: TrackedFinding<Absent>[];
   status: AnalysisDelta['status'];
+}
+export interface GrammarRequest {
+  /** Return the earliest findings, with a limit from 1 through 65,536. */
+  limit: number;
+  /** Checks default to enabled. Outside English, disable spelling and supply a parse for repetition. */
+  selection?: {
+    repetition?: boolean;
+    spelling?: boolean;
+    /** Defaults to false. */
+    common_typos_only?: boolean;
+    whitespace?: boolean;
+    /** Up to 4,096 project terms of at most 128 UTF-8 bytes each, lowercased before spelling checks. */
+    dictionary?: readonly string[];
+  };
+  /** Universal Dependencies words in source order, with absolute UTF-8 byte spans. */
+  parse?: readonly {
+    span: ByteSpan;
+    upos: string;
+    /** Zero-based index in this parse including punctuation. Omit or use null for roots. */
+    head?: number | null;
+    deprel: string;
+    pron_type?: string | null;
+  }[];
+}
+export interface SelectedGrammar {
+  revision: number;
+  sequence: number;
+  language: string;
+  /** True when another qualifying finding was omitted. */
+  limited: boolean;
+  findings: Array<{
+    kind: 'spelling' | 'repetition' | 'whitespace';
+    span: ByteSpan;
+    message: string;
+    replacements: string[];
+  }>;
 }
 export type ReadabilityMethod = 'blue_pencil' | 'lens';
 export type Availability = 'complete' | 'insufficient_sample' | 'unsupported_language';

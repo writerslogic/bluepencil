@@ -487,6 +487,41 @@ fn a_character_window_reseeds_inside_a_multi_character_token() {
 }
 
 #[test]
+fn nearby_chinese_phrases_are_opt_in_and_keep_their_source_ranges() {
+    let source = "風起。白色的船。白色的船來了。";
+    let config = AnalysisConfig {
+        language: "zh-Hant".into(),
+        diagnostics: vec![],
+        extract_evidence: false,
+        repeat_min: 4,
+        repeat_max: 4,
+        repeat_count: 2,
+        ..Default::default()
+    };
+    let mut engine = AnalysisEngine::new("scene", source, Format::Plain, config, Lexicons::shared()).unwrap();
+    let nearby = |e: &AnalysisEngine, window| {
+        e.selected_measurements(&MeasurementRequest { repetition: true, nearby_window: window, ..Default::default() })
+            .unwrap()
+    };
+    assert_eq!(nearby(&engine, Some(4)).repetition_status, Some(Assessment::Unassessed));
+    engine.configure(AnalysisConfig { character_echoes: true, ..engine.config().clone() }).unwrap();
+    assert_eq!(nearby(&engine, None).repetition_status, Some(Assessment::Unassessed));
+    assert!(nearby(&engine, Some(3)).repetition.unwrap().is_empty());
+    for window in [4, 5] {
+        let result = nearby(&engine, Some(window));
+        assert_eq!(result.repetition_status, Some(Assessment::Finalized));
+        let phrases = result.repetition.unwrap();
+        assert_eq!(phrases.len(), 1);
+        let spans = &phrases[0].spans;
+        assert_eq!(spans.iter().map(|span| span.slice(source)).collect::<Vec<_>>(), ["白色的船", "白色的船"]);
+        assert!(spans[0].end < spans[1].start);
+    }
+    engine.configure(AnalysisConfig { echo_dialogue: false, ..engine.config().clone() }).unwrap();
+    assert_eq!(nearby(&engine, Some(4)).repetition_status, Some(Assessment::Unassessed));
+    assert_eq!(engine.counters().evidence_extractions, 0);
+}
+
+#[test]
 fn echo_state_converges_and_ngram_updates_are_paragraph_local() {
     let text = "The lantern glowed very quietly.\n\nShe opened the window very slowly.\n\n".repeat(250);
     let mut e = engine(&text, Format::Plain);
@@ -1705,12 +1740,48 @@ fn repeated_editor_splits_and_joins_match_fresh_blocks_and_cached_totals() {
 }
 
 #[test]
+fn grammar_requests_bound_project_terms_before_checking_the_scene() {
+    use bluepencil::analysis::grammar::GrammarRequest;
+    use serde_json::{from_value, json};
+    let request = |dictionary: Vec<String>| {
+        from_value::<GrammarRequest>(json!({"limit":1,"selection":{"dictionary":dictionary}}))
+    };
+    for len in [127, 128, 129] {
+        assert_eq!(request(vec!["a".repeat(len - 2) + "é"]).is_ok(), len <= 128);
+    }
+    for count in [4095, 4096, 4097] {
+        assert_eq!(request(vec!["Term".into(); count]).is_ok(), count <= 4096);
+    }
+    let text = "She recieved the the box.";
+    let e = engine(text, Format::Plain);
+    let token = CancellationToken::default();
+    let mut check = request(vec!["Recieved".into()]).unwrap();
+    let result = e.selected_grammar(&check, &token).unwrap();
+    assert!(!result.limited);
+    assert_eq!(result.findings.len(), 1);
+    assert_eq!(result.findings[0].span.slice(text), "the");
+    for (limit, allowed) in [(0, false), (1, true), (2, true), (65_535, true), (65_536, true), (65_537, false)] {
+        check.limit = limit;
+        assert_eq!(e.selected_grammar(&check, &token).is_ok(), allowed);
+    }
+    check.limit = 1;
+    token.cancel();
+    assert_eq!(e.selected_grammar(&check, &token).unwrap_err(), "grammar check cancelled");
+    assert_eq!(e.counters().evidence_extractions, 0);
+}
+
+#[test]
 fn local_spelling_needs_no_reader_and_respects_dictionary_language_and_cancellation() {
     use bluepencil::analysis::grammar::{FindingKind, Selection};
+    use std::sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    };
     let text = "😀 They recieved it. She held the the letter.";
     let config = AnalysisConfig { diagnostics: Vec::new(), ..Default::default() };
     let mut e = AnalysisEngine::new("words", text, Format::Plain, config, Lexicons::shared()).unwrap();
-    let token = CancellationToken::default();
+    let flag = Arc::new(AtomicBool::new(false));
+    let token = CancellationToken::from_flag(flag.clone());
     let selection = Selection::default();
     let (typos, clipped) = e.grammar(1, &selection, None, &token).unwrap();
     assert!(clipped);
@@ -1736,7 +1807,7 @@ fn local_spelling_needs_no_reader_and_respects_dictionary_language_and_cancellat
         .unwrap();
     assert_eq!(report.availability, bluepencil::analysis::readability::Availability::UnsupportedLanguage);
     assert!(report.scores.is_none());
-    token.cancel();
+    flag.store(true, Ordering::Release);
     assert!(e.grammar(2, &localized, Some(&[]), &token).is_err());
     assert_eq!(e.counters().evidence_extractions, 0);
     assert_eq!(e.pending(), 0);

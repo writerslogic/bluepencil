@@ -23,6 +23,29 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
 };
 
+/// Preserve unknown fields and reject positional arrays in serialized session requests.
+///
+/// # Errors
+/// Returns a deserialization error for an invalid object or request.
+pub fn deserialize_request<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(input: D) -> Result<T, D::Error> {
+    use serde::de::{MapAccess, Visitor, value::MapAccessDeserializer};
+    use std::marker::PhantomData;
+    // serde-wasm-bindgen probes only known struct fields. Preserve all keys for deny_unknown_fields.
+    struct Object<T>(PhantomData<T>);
+    impl<'de, T: serde::Deserialize<'de>> Visitor<'de> for Object<T> {
+        type Value = T;
+
+        fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("a request object")
+        }
+
+        fn visit_map<A: MapAccess<'de>>(self, fields: A) -> Result<T, A::Error> {
+            T::deserialize(MapAccessDeserializer::new(fields))
+        }
+    }
+    input.deserialize_any(Object::<T>(PhantomData))
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Diagnostic {
@@ -331,6 +354,11 @@ impl AnalysisConfig {
 #[derive(Debug, Clone, Default)]
 pub struct CancellationToken(Arc<AtomicBool>);
 impl CancellationToken {
+    /// Share a single cancellation flag with the caller's existing work. Once set, the flag must stay set.
+    pub fn from_flag(flag: Arc<AtomicBool>) -> Self {
+        Self(flag)
+    }
+
     pub fn cancel(&self) {
         self.0.store(true, Ordering::Release);
     }

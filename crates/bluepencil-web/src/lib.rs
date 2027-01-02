@@ -2,8 +2,7 @@ mod manuscript;
 
 use bluepencil::{AnalysisConfig, GraphKey, GraphStamp, GraphTransfer, MeasurementRequest};
 use manuscript::{BROWSER_INPUT_BYTES, BrowserManuscript, parse_format};
-use serde::de::{DeserializeOwned, MapAccess, SeqAccess, Visitor, value::MapAccessDeserializer};
-use std::marker::PhantomData;
+use serde::de::{DeserializeOwned, SeqAccess, Visitor};
 use wasm_bindgen::prelude::*;
 
 const MAX_SAFE_INTEGER: u64 = 9_007_199_254_740_991;
@@ -370,6 +369,15 @@ impl AnalysisSession {
         to_js(&self.engine.selected_measurements(&request).map_err(js_error)?)
     }
 
+    #[wasm_bindgen(unchecked_return_type = "SelectedGrammar")]
+    pub fn selected_grammar(
+        &self,
+        #[wasm_bindgen(unchecked_param_type = "GrammarRequest")] request: JsValue,
+    ) -> Result<JsValue, JsValue> {
+        let request = request_object(request, "invalid grammar request")?;
+        to_js(&self.engine.selected_grammar(&request, &self.cancellation).map_err(js_error)?)
+    }
+
     #[wasm_bindgen(unchecked_return_type = "Utf16Position")]
     pub fn utf16_position(&self, byte: f64) -> Result<JsValue, JsValue> {
         let doc = self.engine.document();
@@ -446,21 +454,8 @@ fn block_starts(value: JsValue, bytes: usize) -> Result<Vec<usize>, JsValue> {
 }
 
 fn request_object<T: DeserializeOwned>(value: JsValue, message: &'static str) -> Result<T, JsValue> {
-    // serde-wasm-bindgen probes only known struct fields. Preserve all keys for deny_unknown_fields.
-    struct Object<T>(PhantomData<T>);
-    impl<'de, T: serde::Deserialize<'de>> Visitor<'de> for Object<T> {
-        type Value = T;
-
-        fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-            f.write_str("a request object")
-        }
-
-        fn visit_map<A: MapAccess<'de>>(self, fields: A) -> Result<T, A::Error> {
-            T::deserialize(MapAccessDeserializer::new(fields))
-        }
-    }
-    let input = serde_wasm_bindgen::Deserializer::from(value);
-    serde::Deserializer::deserialize_any(input, Object::<T>(PhantomData)).map_err(|_| js_error(message))
+    bluepencil::engine::deserialize_request(serde_wasm_bindgen::Deserializer::from(value))
+        .map_err(|_| js_error(message))
 }
 
 fn parse_stamp(value: JsValue) -> Result<GraphStamp, JsValue> {

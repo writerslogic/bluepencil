@@ -4,7 +4,7 @@ use super::{AnalysisEngine, Assessment, CancellationToken, Diagnostic, RuleStatu
 use crate::analysis::harper::{BlockMarks, CheckError, EnglishChecker, GrammarMark};
 use crate::analysis::{
     counts::Counts,
-    dialogue, dialogue_tags, grammar,
+    dialogue, dialogue_tags, echoes, grammar,
     readability::{self, ReadabilityAnalysis, ReadabilityMethod},
     repetition::{self, LensEcho, Repeat, RepetitionIndex},
     rhythm,
@@ -26,7 +26,8 @@ pub struct MeasurementRequest {
     pub editor: bool,
     pub rhythm: bool,
     pub repetition: bool,
-    /// Restrict repeated phrases to a word window, respecting the configured dialogue preference.
+    /// Restrict phrases to a word window. With character echoes enabled, Chinese prose
+    /// also supports nearby repetitions of Han characters.
     pub nearby_window: Option<usize>,
     pub lens_echoes: bool,
     pub speech: bool,
@@ -126,7 +127,9 @@ impl AnalysisEngine {
         });
         let mut repeats = None;
         let repetition_status = request.repetition.then(|| {
-            if !Diagnostic::Repetition.supports(&config.language)
+            let nearby_characters =
+                request.nearby_window.is_some() && config.character_echoes && echoes::character_pairs(&config.language);
+            if !(nearby_characters || Diagnostic::Repetition.supports(&config.language))
                 || (request.nearby_window.is_some() && !config.echo_dialogue && !self.doc.complete_speech())
             {
                 return Assessment::Unassessed;
@@ -210,6 +213,16 @@ impl AnalysisEngine {
         parse: Option<&[grammar::ParsedWord<'_>]>,
         cancel: &CancellationToken,
     ) -> Result<(Vec<grammar::GrammarFinding>, bool), &'static str> {
+        self.check_grammar(limit, selection, parse, cancel)
+    }
+
+    fn check_grammar<T: AsRef<str>>(
+        &self,
+        limit: usize,
+        selection: &grammar::Selection,
+        parse: Option<&[grammar::ParsedToken<T>]>,
+        cancel: &CancellationToken,
+    ) -> Result<(Vec<grammar::GrammarFinding>, bool), &'static str> {
         if !Diagnostic::Agreement.supports(&self.config.language) {
             if selection.spelling {
                 return Err("spelling requires English prose");
@@ -218,7 +231,30 @@ impl AnalysisEngine {
                 return Err("repeated words outside English require a parse");
             }
         }
-        grammar::check_selected(&self.doc, limit, selection, parse, cancel)
+        grammar::check_tokens(&self.doc, limit, selection, parse, cancel)
+    }
+
+    /// Run a revision-tagged, whole-document grammar request without advancing any diagnostics.
+    ///
+    /// # Errors
+    /// Rejects limits outside 1..=65,536 and propagates [`Self::grammar`] errors.
+    pub fn selected_grammar(
+        &self,
+        request: &grammar::GrammarRequest,
+        cancel: &CancellationToken,
+    ) -> Result<grammar::SelectedGrammar, &'static str> {
+        if !(1..=65_536).contains(&request.limit) {
+            return Err("invalid grammar finding limit");
+        }
+        let (findings, limited) =
+            self.check_grammar(request.limit, &request.selection, request.parse.as_deref(), cancel)?;
+        Ok(grammar::SelectedGrammar {
+            revision: self.revision,
+            sequence: self.sequence,
+            language: self.config.language.clone(),
+            findings,
+            limited,
+        })
     }
 }
 

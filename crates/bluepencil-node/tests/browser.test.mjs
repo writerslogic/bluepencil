@@ -70,6 +70,45 @@ test('installed WASM session returns structured incremental results and precise 
   } finally { session.free(); }
 });
 
+test('WASM grammar returns clipped UTF-8 findings without advancing the session', async () => {
+  const root = process.env.BLUEPENCIL_PACKAGE || resolve(import.meta.dirname, '..');
+  const browser = pathToFileURL(resolve(root, 'browser/bluepencil_web.js'));
+  const { default: init, AnalysisSession } = await import(browser);
+  await init({ module_or_path: await readFile(new URL('./bluepencil_web_bg.wasm', browser)) });
+  const text = '😀 They recieved  it.';
+  const bytes = Buffer.from(text);
+  const session = new AnalysisSession(text, 'plain', { diagnostics: ['adverbs'], extract_evidence: false });
+  try {
+    const before = session.current_findings();
+    const result = session.selected_grammar({ limit: 1 });
+    assert.equal(result.revision, before.revision);
+    assert.equal(result.sequence, before.sequence);
+    assert.equal(result.limited, true);
+    assert.equal(result.findings.length, 1);
+    const [typo] = result.findings;
+    assert.equal(typo.kind, 'spelling');
+    assert.equal(bytes.subarray(typo.span.start, typo.span.end).toString(), 'recieved');
+    assert.equal(typo.replacements[0], 'received');
+    const spaces = session.selected_grammar({ limit: 65536, selection: { spelling: false } });
+    assert.equal(spaces.limited, false);
+    assert.deepEqual(spaces.findings.map(hit => hit.kind), ['whitespace']);
+    assert.deepEqual(spaces.findings[0].replacements, ['']);
+    for (const limit of [0, 65537]) assert.throws(() => session.selected_grammar({ limit }), /finding limit/);
+    for (const request of [
+      [], {}, { limit: 1.5 }, { limit: 1, extra: true },
+      { limit: 1, selection: [] }, { limit: 1, selection: { typo: true } },
+    ]) {
+      assert.throws(() => session.selected_grammar(request), /request/);
+    }
+    const split = { span: { start: 1, end: 4 }, upos: 'SYM', deprel: 'dep' };
+    assert.throws(() => session.selected_grammar({ limit: 1, parse: [split] }), /parsed word/);
+    session.cancel();
+    assert.throws(() => session.selected_grammar({ limit: 1 }), /cancelled/);
+    session.resume();
+    assert.deepEqual(session.current_findings(), before);
+  } finally { session.free(); }
+});
+
 test('WASM Graph requests and selected measurements track the same editor revision', async () => {
   const root = process.env.BLUEPENCIL_PACKAGE || resolve(import.meta.dirname, '..');
   const browser = pathToFileURL(resolve(root, 'browser/bluepencil_web.js'));
@@ -79,7 +118,7 @@ test('WASM Graph requests and selected measurements track the same editor revisi
   const session = AnalysisSession.with_blocks(text, [5], { extract_evidence: false });
   try {
     const key = {
-      producer: 'narrative-graph@0.12.2', schema: 1, format: 'plain', language: 'en',
+      producer: 'narrative-graph@0.12.3', schema: 1, format: 'plain', language: 'en',
       projection: 'blocks-1', options: 'default', context: 'initial', segmentation: 'plain', scope: 'names_and_dialogue',
     };
     const input = { kind: key.scope, document: { mentions: [], dialogue: { lines: [], unattributed: 0 } } };
@@ -89,6 +128,8 @@ test('WASM Graph requests and selected measurements track the same editor revisi
     const request = session.expect_graph(stamp, key);
     const installed = session.supply_graph(request.graph_stamp, key, text, input);
     assert.throws(() => session.clear_graph(Object.values(installed.graph_stamp)), /Graph stamp/);
+    const previous = { ...key, producer: 'narrative-graph@0.12.2' };
+    assert.throws(() => session.expect_graph(installed.graph_stamp, previous), /incompatible/);
     const before = session.selected_measurements({ editor: true, words: true, speech: true });
     assert.deepEqual(before.graph_stamp, installed.graph_stamp);
     assert.equal(before.evidence.speakers, 'pending');

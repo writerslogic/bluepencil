@@ -1,10 +1,10 @@
 # Library and incremental sessions
 
-BluePencil 0.11.0 supports Rust 1.89 for the core and language server. Use Rust 1.96 or newer with the optional `harper` feature. For a library that accepts Narrative Graph evidence, add this dependency to `Cargo.toml`.
+BluePencil 0.11.1 supports Rust 1.89 for the core and language server. Use Rust 1.96 or newer with the optional `harper` feature. For a library that accepts Narrative Graph evidence, add this dependency to `Cargo.toml`.
 
 ```toml
 [dependencies]
-bluepencil = { version = "0.11.0", default-features = false, features = ["graph"] }
+bluepencil = { version = "0.11.1", default-features = false, features = ["graph"] }
 ```
 
 Omit `features` for mechanical analysis alone. The default `cli` feature includes `graph`, `imports` and `config`. Enable `graph-serde` for serialized Graph products (`GraphTransfer::into_input`) or `harper` for optional English writing checks. See the [feature table](https://github.com/writerslogic/bluepencil#library).
@@ -46,7 +46,7 @@ For standalone text, `bluepencil::text::tokenize::words` and `bluepencil::text::
 
 ## Narrative Graph evidence
 
-The `graph` feature re-exports Narrative Graph 0.12.2. `Document::parse_by_chapter` and automatic chapter reads in `AnalysisEngine` reuse BluePencil's word boundaries to request `NamesAndSpeech`. BluePencil translates each chapter's name and speech ranges to document bytes. An interrupted quotation keeps its spoken pieces separate. Oversized chapters use Graph's long reader and retain any coverage gaps.
+The `graph` feature re-exports Narrative Graph 0.12.3. Discard older cached reads, even with the same schema number. Speaker and mention corrections now use absolute byte spans across sections. `Document::parse_by_chapter` and automatic chapter reads in `AnalysisEngine` reuse BluePencil's word boundaries to request `NamesAndSpeech`. BluePencil translates each chapter's name and speech ranges to document bytes. An interrupted quotation keeps its spoken pieces separate. Oversized chapters use Graph's long reader and retain any coverage gaps.
 
 For speaker attribution, use `Document::parse` or supply a full Graph read. The optional `UnclearSpeaker` diagnostic requests a full read when automatic extraction is enabled. English agreement and adverb checks reuse sentence word boundaries with `tag_without_features`, which returns part-of-speech tags without grammatical feature strings.
 
@@ -65,7 +65,7 @@ fn main() -> Result<(), &'static str> {
         "scene.md", "# One\n\nMara said, “Hello.”", Format::Markdown, config, Lexicons::shared(),
     )?;
     let key = GraphKey {
-        producer: "narrative-graph@0.12.2".into(),
+        producer: "narrative-graph@0.12.3".into(),
         schema: 1,
         format: engine.document().format,
         language: engine.config().language.clone(),
@@ -104,6 +104,8 @@ For trusted, synchronous reads, `Document::with_graph` and `engine.set_graph_doc
 `TagLexicon::speech_register` says whether a word is a speech verb, and how marked it is. It accepts every form of a listed verb ("whisper", "whispering") and listed phrases ("chimed in"), and returns `None` for anything else.
 
 `Diagnostic::rules` lists the rule names that a check can report. Every rule belongs to exactly one check. Add `Transitions`, `PronounOpenings`, `Alliteration`, `VagueWords`, `StickySentences` or `UnclearSpeaker` to `AnalysisConfig::diagnostics` to opt in to those checks.
+
+`analysis::languages::find` applies caller-supplied filler, cliché and redundancy lists to existing sentence tokens. Build each list once with `PhraseSet::from_literal`. For passive voice, pass the auxiliary and participle forms to `Passive::Agent` or `Passive::German`. Omitted checks stay off.
 
 ## Style measures and typical ranges
 
@@ -163,11 +165,13 @@ fn measure(engine: &AnalysisEngine, range: Span) -> Result<SelectedMeasurements,
 
 `counts` always uses BluePencil's lexical policy. `editor` adds block and CJK counts. Word and sentence ranges follow the requested readability method. Keep the method with the scores. `BluePencil` joins compounds and counts alphanumeric characters. `Lens` uses alphabetic runs and characters, counts all polysyllables for Fog and rounds scores to two decimals. Combine raw totals only within a method.
 
-Check the requested readability report's `availability` for `Complete`, `InsufficientSample` or `UnsupportedLanguage`. SMOG has its own availability and needs 30 eligible sentences. For nearby phrases set `repetition: true` and a positive `nearby_window` in words, then inspect `repetition_status`. With `speech: true`, speech and attributions appear when `Document::complete_speech()` is true, including explicit Fountain dialogue.
+Check the requested readability report's `availability` for `Complete`, `InsufficientSample` or `UnsupportedLanguage`. SMOG has its own availability and needs 30 eligible sentences. For nearby phrases set `repetition: true` and a positive `nearby_window` in words, then inspect `repetition_status`. In Chinese, enable `character_echoes` for nearby phrases. Whole-document repetition remains unavailable in Chinese. With `speech: true`, speech and attributions appear when `Document::complete_speech()` is true, including explicit Fountain dialogue.
 
-## Optional English checks
+## Grammar and spelling
 
-`engine.grammar` runs selected mechanical checks independently of Graph. With `harper`, retain one `analysis::harper::EnglishChecker` per worker. `engine.writing_marks` returns part-of-speech and grammar marks for an English block of at most 32 KiB, in UTF-8 bytes relative to that block. Call `engine.visible_grammar` again as speech or core findings change. It filters duplicates, releases only typing slips while speech is incomplete and rejects marks if the block text changed.
+`engine.grammar` borrows parse tokens. `engine.selected_grammar` takes an owned request and returns the current revision, sequence and language with up to 65,536 findings. Both work without Graph. Outside English, disable spelling and provide a parse for repetition. To share cancellation with the reader, use `CancellationToken::from_flag` with the same `Arc<AtomicBool>`.
+
+With `harper`, retain one `analysis::harper::EnglishChecker` per worker. `engine.writing_marks` returns part-of-speech and grammar marks for an English block of at most 32 KiB, in UTF-8 bytes relative to that block. Call `engine.visible_grammar` again as speech or core findings change. It filters duplicates, releases only typing slips while speech is incomplete and rejects marks if the block text changed.
 
 ## How updates stay cheap
 

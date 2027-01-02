@@ -4,14 +4,14 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use foldhash::{HashMap, HashSet};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use super::spelling::{MAX_QUERY_CHARS, contains, filtered_spelling_suggestions, zipf_frequency};
 use crate::lexicon::bundled;
 use crate::text::tokenize::alphabetic_words;
 use crate::{CancellationToken, Document, Format, Lexicons, Span};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum FindingKind {
     Spelling,
@@ -19,7 +19,8 @@ pub enum FindingKind {
     Whitespace,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct GrammarFinding {
     pub kind: FindingKind,
     pub span: Span,
@@ -27,14 +28,41 @@ pub struct GrammarFinding {
     pub replacements: Vec<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
 pub struct Selection {
     pub repetition: bool,
     pub spelling: bool,
     pub common_typos_only: bool,
     pub whitespace: bool,
     /// Lowercase project terms excluded before clipping the result.
+    #[serde(deserialize_with = "dictionary")]
     pub dictionary: Arc<BTreeSet<String>>,
+}
+
+fn dictionary<'de, D: serde::Deserializer<'de>>(input: D) -> Result<Arc<BTreeSet<String>>, D::Error> {
+    struct Dictionary;
+    impl<'de> serde::de::Visitor<'de> for Dictionary {
+        type Value = Arc<BTreeSet<String>>;
+
+        fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("up to 4096 project terms")
+        }
+
+        fn visit_seq<A: serde::de::SeqAccess<'de>>(self, mut entries: A) -> Result<Self::Value, A::Error> {
+            let mut terms = BTreeSet::new();
+            let mut count = 0;
+            while let Some(term) = entries.next_element::<String>()? {
+                if count == 4096 || term.len() > 128 || term.trim().is_empty() || term.contains(['\n', '\r', '\0']) {
+                    return Err(serde::de::Error::custom("invalid grammar dictionary"));
+                }
+                terms.insert(term.to_lowercase());
+                count += 1;
+            }
+            Ok(Arc::new(terms))
+        }
+    }
+    input.deserialize_seq(Dictionary)
 }
 
 impl Default for Selection {
@@ -51,20 +79,48 @@ impl Default for Selection {
 
 /// Universal Dependencies evidence for repetition in a supplied parse. Heads are zero-based
 /// indices in the complete slice, including punctuation. A sentence root has no head.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ParsedWord<'a> {
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ParsedToken<T> {
+    #[serde(deserialize_with = "crate::engine::deserialize_request")]
     pub span: Span,
-    pub upos: &'a str,
+    pub upos: T,
     pub head: Option<usize>,
-    pub deprel: &'a str,
-    pub pron_type: Option<&'a str>,
+    pub deprel: T,
+    pub pron_type: Option<T>,
+}
+
+/// A borrowed token for the native grammar checker.
+pub type ParsedWord<'a> = ParsedToken<&'a str>;
+
+/// A whole-document check for a retained session. Only the optional parse owns its labels.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GrammarRequest {
+    pub limit: usize,
+    #[serde(default, deserialize_with = "crate::engine::deserialize_request")]
+    pub selection: Selection,
+    pub parse: Option<Vec<ParsedToken<String>>>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct SelectedGrammar {
+    pub revision: u64,
+    pub sequence: u64,
+    pub language: String,
+    pub findings: Vec<GrammarFinding>,
+    pub limited: bool,
 }
 
 fn check_cancelled(cancel: &CancellationToken) -> Result<(), &'static str> {
     if cancel.is_cancelled() { Err("grammar check cancelled") } else { Ok(()) }
 }
 
-fn validate_parse(doc: &Document, parse: &[ParsedWord<'_>], cancel: &CancellationToken) -> Result<(), &'static str> {
+fn validate_parse<T: AsRef<str>>(
+    doc: &Document,
+    parse: &[ParsedToken<T>],
+    cancel: &CancellationToken,
+) -> Result<(), &'static str> {
     if parse.len() > doc.prose.len() {
         return Err("too many parsed words");
     }
@@ -78,9 +134,9 @@ fn validate_parse(doc: &Document, parse: &[ParsedWord<'_>], cancel: &Cancellatio
             || span.get(&doc.prose).is_none()
             || span.get(&doc.source).is_none()
             || word.head.is_some_and(|i| i >= parse.len())
-            || word.upos.len() > 16
-            || word.deprel.len() > 32
-            || word.pron_type.is_some_and(|value| value.len() > 256)
+            || word.upos.as_ref().len() > 16
+            || word.deprel.as_ref().len() > 32
+            || word.pron_type.as_ref().is_some_and(|value| value.as_ref().len() > 256)
         {
             return Err("invalid parsed word");
         }
@@ -108,6 +164,16 @@ pub fn check_selected(
     limit: usize,
     selection: &Selection,
     parse: Option<&[ParsedWord<'_>]>,
+    cancel: &CancellationToken,
+) -> Result<(Vec<GrammarFinding>, bool), &'static str> {
+    check_tokens(doc, limit, selection, parse, cancel)
+}
+
+pub(crate) fn check_tokens<T: AsRef<str>>(
+    doc: &Document,
+    limit: usize,
+    selection: &Selection,
+    parse: Option<&[ParsedToken<T>]>,
     cancel: &CancellationToken,
 ) -> Result<(Vec<GrammarFinding>, bool), &'static str> {
     check_cancelled(cancel)?;
@@ -284,13 +350,13 @@ fn repeated_pair(text: &str, a: &Word<'_>, b: &Word<'_>) -> bool {
         && between.matches('\n').count() < 2
 }
 
-fn is_doubling_slip(
+fn is_doubling_slip<T: AsRef<str>>(
     doc: &Document,
     previous: Option<&Word<'_>>,
     first: &Word<'_>,
     second: &Word<'_>,
     next: Option<&Word<'_>>,
-    parse: Option<&[ParsedWord<'_>]>,
+    parse: Option<&[ParsedToken<T>]>,
 ) -> bool {
     let text = &doc.prose;
     if second.text != "I" && second.text.starts_with(char::is_uppercase) {
@@ -339,23 +405,23 @@ fn is_doubling_slip(
     }
 }
 
-fn same_role(parse: &[ParsedWord<'_>], first: Span, second: Span) -> bool {
+fn same_role<T: AsRef<str>>(parse: &[ParsedToken<T>], first: Span, second: Span) -> bool {
     let at = |span: Span| {
         let i = parse.partition_point(|w| w.span.end <= span.start);
         parse.get(i).filter(|w| w.span.start < span.end).map(|w| (i, w))
     };
     let (Some((ia, a)), Some((ib, b))) = (at(first), at(second)) else { return false };
-    let function = match b.upos {
+    let function = match b.upos.as_ref() {
         "DET" | "ADP" | "CCONJ" | "SCONJ" | "AUX" | "PART" => true,
-        "PRON" => b.pron_type != Some("Prs"),
+        "PRON" => b.pron_type.as_ref().map(AsRef::as_ref) != Some("Prs"),
         _ => false,
     };
-    let relation = b.deprel.split(':').next().unwrap_or_default();
+    let relation = b.deprel.as_ref().split(':').next().unwrap_or_default();
     function
         && ia != ib
         && (a.head == b.head || a.head == Some(ib) || b.head == Some(ia))
-        && a.upos == b.upos
-        && a.deprel.split(':').next() == Some(relation)
+        && a.upos.as_ref() == b.upos.as_ref()
+        && a.deprel.as_ref().split(':').next() == Some(relation)
         && !matches!(relation, "fixed" | "flat" | "compound")
 }
 

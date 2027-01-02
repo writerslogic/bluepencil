@@ -303,7 +303,7 @@ dependencies = [
 
 [[package]]
 name = "bluepencil"
-version = "0.11.0"
+version = "0.11.1"
 dependencies = [
  "anyhow",
  "clap",
@@ -329,7 +329,7 @@ dependencies = [
 
 [[package]]
 name = "bluepencil-node"
-version = "0.11.0"
+version = "0.11.1"
 dependencies = [
  "bluepencil",
  "napi",
@@ -340,7 +340,7 @@ dependencies = [
 
 [[package]]
 name = "bluepencil-web"
-version = "0.11.0"
+version = "0.11.1"
 dependencies = [
  "bluepencil",
  "serde",
@@ -3346,9 +3346,9 @@ dependencies = [
 
 [[package]]
 name = "narrative-graph"
-version = "0.12.2"
+version = "0.12.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9b83200faf70881924aeec81b0536bfe806942b34bb64aedcc2236b29e6534b0"
+checksum = "db848c698c630f896c9f8a07de5d7a50b519ff30dda79f13b138b5c78619c082"
 dependencies = [
  "serde",
 ]

@@ -1195,27 +1195,24 @@ impl Document {
         let mut pieces = Vec::new();
         let graph = match input {
             GraphInput::NamesAndDialogue(read) => {
-                graph_input::validate(&self.prose, &self.source, &read.mentions, &read.dialogue)?;
+                graph_input::validate(&self.prose, &self.source, &read.mentions, |s| read.validate_ranges(s))?;
                 self.mentioned_names(graph_input::name_mentions(&read.mentions), &mut names);
                 dialogue.extend(read.dialogue.spoken_passages().map(|([a, b], _)| Span::new(a, b)));
                 status.speakers = Coverage::Pending;
                 None
             }
             full => {
-                let mut covered = self.prose.len();
-                let graph = match full {
-                    GraphInput::Full(graph) => graph,
+                let (covered, graph) = match full {
+                    GraphInput::Full(graph) => (self.prose.len(), graph),
                     GraphInput::Partial { document, gaps } => {
                         status = EvidenceStatus::uniform(Coverage::Partial);
-                        status.gaps = graph_input::gaps(&self.prose, &self.source, &gaps)?;
-                        if let Some(gap) = gaps.last().filter(|g| g.reason == narrative_graph::GapKind::SectionBudget) {
-                            covered = gap.span[0];
-                        }
-                        document
+                        let (covered, projected) = graph_input::gaps(&self.prose, &self.source, &gaps)?;
+                        status.gaps = projected;
+                        (covered, document)
                     }
                     GraphInput::NamesAndDialogue(_) => unreachable!(),
                 };
-                pieces = graph_input::project(&self.prose[..covered], &self.source, &graph)?;
+                pieces = graph_input::project(&self.prose[..covered], &self.source[..covered], &graph)?;
                 self.mentioned_names(graph_input::name_mentions(&graph.mentions), &mut names);
                 dialogue.extend(pieces.iter().map(|p| p.span));
                 (status.speech == Coverage::Complete).then_some(graph)
