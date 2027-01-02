@@ -1,4 +1,5 @@
 use anyhow::Result;
+use bluepencil::Document;
 use bluepencil::analysis::counts::Counts;
 use schemars::JsonSchema;
 use serde::Serialize;
@@ -6,8 +7,8 @@ use serde::Serialize;
 use crate::cli::Input;
 use crate::context::Context;
 use crate::output::human::{minutes, thousands};
-use crate::output::json;
 use crate::output::table::{Align, Table};
+use crate::output::{json, write_stdout};
 
 #[derive(Serialize, JsonSchema)]
 pub struct FileCounts {
@@ -23,6 +24,10 @@ pub struct CountOutput {
 
 pub fn run(ctx: &Context, input: &Input) -> Result<()> {
     let docs = ctx.mechanical_documents(input)?;
+    crate::exit::finish(write_counts(ctx, &docs))
+}
+
+fn write_counts(ctx: &Context, docs: &[Document]) -> Result<()> {
     let rows: Vec<(String, Counts)> = docs.iter().map(|d| (d.name.clone(), Counts::of(d))).collect();
     let total = rows.iter().fold(Counts::default(), |acc, (_, c)| acc.merge(*c));
 
@@ -55,6 +60,5 @@ pub fn run(ctx: &Context, input: &Input) -> Result<()> {
     if rows.len() > 1 {
         t.row(cells("total", &total));
     }
-    t.print();
-    Ok(())
+    write_stdout(|out| writeln!(out, "{t}"))
 }

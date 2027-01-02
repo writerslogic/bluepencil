@@ -8,6 +8,10 @@ const CODES: [&str; 9] = ["es", "fr", "de", "pt", "it", "nl", "sv", "ru", "id"];
 
 /// The bundled stop words of the language whose primary subtag is `primary`, built on first use.
 pub fn bundled(primary: &str) -> Option<&'static WordSet> {
+    if primary.eq_ignore_ascii_case("zh") {
+        static CHINESE: OnceLock<WordSet> = OnceLock::new();
+        return Some(CHINESE.get_or_init(|| WordSet::from_list(include_str!("../../data/stopwords-zh.txt").lines())));
+    }
     static SETS: [OnceLock<WordSet>; CODES.len()] = [const { OnceLock::new() }; CODES.len()];
     let slot = CODES.iter().position(|code| primary.eq_ignore_ascii_case(code))?;
     Some(SETS[slot].get_or_init(|| {

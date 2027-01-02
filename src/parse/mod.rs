@@ -11,6 +11,7 @@ mod splice;
 use crate::document::{Format, Heading};
 use crate::span::Span;
 
+#[derive(Default)]
 pub struct Parsed {
     pub prose: String,
     pub headings: Vec<Heading>,

@@ -1,6 +1,6 @@
 //! Finite English agreement over bounded subject readings in the shared token stream.
 
-use crate::{Document, Paragraph, Sentence, Span, Word};
+use crate::{Document, Paragraph, SentenceRef, Span, WordRef, Words};
 
 mod lattice;
 mod model;
@@ -193,19 +193,19 @@ pub(crate) enum Decision {
     Repair { span: Span, subject: Span, replacement: String },
 }
 
-pub(crate) fn observe(doc: &Document, p: &Paragraph, s: &Sentence, at: usize, include_quoted: bool) -> Decision {
-    let words = &s.words;
-    let word = &words[at];
-    let Some(verb) = Verb::at(&word.lower) else { return Decision::OutsideScope };
+pub(crate) fn observe(doc: &Document, p: &Paragraph, s: SentenceRef<'_>, at: usize, include_quoted: bool) -> Decision {
+    let words = s.words;
+    let word = words.at(at);
+    let Some(verb) = Verb::at(word.lower) else { return Decision::OutsideScope };
     if at == 0 || !include_quoted && p.quoted_at(word.span.start) {
         return Decision::Abstain;
     }
-    let previous = lower(&words[at - 1]);
+    let previous = lower(words.at(at - 1));
     if previous == "to" || verb_requires_base(previous) {
         return Decision::Abstain;
     }
     let Some(start) = left_boundary(&doc.prose, words, at) else { return Decision::Abstain };
-    let prefix = trim_adverbs(&words[start..at]);
+    let prefix = trim_adverbs(words.slice(start..at));
     if prefix.last().is_some_and(|word| lower(word) == "to" || verb_requires_base(lower(word))) {
         return Decision::Abstain;
     }
@@ -213,22 +213,22 @@ pub(crate) fn observe(doc: &Document, p: &Paragraph, s: &Sentence, at: usize, in
         return Decision::Abstain;
     };
     let Some(person) = subject.person else { return Decision::Abstain };
-    let correction = verb.form(&word.lower, person);
+    let correction = verb.form(word.lower, person);
     if correction == word.lower.as_str() {
         return Decision::Accepted;
     }
     if correction.is_empty()
         || !include_quoted && p.quoted_at(subject.head.start)
-        || matches!(verb, Verb::Was) && word.lower.starts_with("were") && irrealis(&words[..at])
+        || matches!(verb, Verb::Was) && word.lower.starts_with("were") && irrealis(words.slice(..at))
         || matches!(verb, Verb::Lexical(_))
-            && (tags(&word.lower) & PAST != 0
+            && (tags(word.lower) & PAST != 0
                 || !lexical_slot(doc, s, start, at, subject)
-                || mandative(&words[..at])
+                || mandative(words.slice(..at))
                 || past_context(words, at))
     {
         return Decision::Abstain;
     }
-    let Some(replacement) = preserve_form(doc.text(word.span), &word.lower, correction) else {
+    let Some(replacement) = preserve_form(doc.text(word.span), word.lower, correction) else {
         return Decision::Abstain;
     };
     Decision::Repair { span: word.span, subject: subject.head, replacement }
@@ -249,13 +249,13 @@ fn tags(word: &str) -> u16 {
     entry(word).map_or(0, |entry| entry.1)
 }
 
-fn lower(word: &Word) -> &str {
+fn lower(word: WordRef<'_>) -> &str {
     word.lower.as_str()
 }
 
-fn left_boundary(prose: &str, words: &[Word], at: usize) -> Option<usize> {
+fn left_boundary(prose: &str, words: Words<'_>, at: usize) -> Option<usize> {
     for i in (at.saturating_sub(WINDOW)..at).rev() {
-        let gap = Span::new(words[i].span.end, words[i + 1].span.start);
+        let gap = Span::new(words.at(i).span.end, words.at(i + 1).span.start);
         if gap.len() > MAX_GAP {
             return None;
         }
@@ -266,19 +266,18 @@ fn left_boundary(prose: &str, words: &[Word], at: usize) -> Option<usize> {
     (at <= WINDOW).then_some(0)
 }
 
-fn trim_adverbs(words: &[Word]) -> &[Word] {
+fn trim_adverbs(words: Words<'_>) -> Words<'_> {
     let count = words
-        .iter()
         .rev()
         .take(3)
-        .take_while(|w| matches!(lower(w), "not" | "never") || tags(lower(w)) & (ADVERB | 3) == ADVERB)
+        .take_while(|&w| matches!(lower(w), "not" | "never") || tags(lower(w)) & (ADVERB | 3) == ADVERB)
         .count();
-    &words[..words.len() - count]
+    words.slice(..words.len() - count)
 }
 
-fn subject(doc: &Document, words: &[Word]) -> Option<Subject> {
-    let first = words.iter().position(|w| !matches!(lower(w), "and" | "but" | "then" | "yet"))?;
-    let words = &words[first..];
+fn subject(doc: &Document, words: Words<'_>) -> Option<Subject> {
+    let first = words.map(lower).position(|word| !matches!(word, "and" | "but" | "then" | "yet"))?;
+    let words = words.slice(first..);
     let mut result = noun_phrase(doc, words, true);
     if let Some((marker, antecedent)) = words.split_last()
         && relativizer(lower(marker))
@@ -287,16 +286,16 @@ fn subject(doc: &Document, words: &[Word]) -> Option<Subject> {
         result = merge_subjects(result, relative_subject(doc, antecedent));
     }
     let mut coordination_start = 0;
-    for (i, w) in words.iter().enumerate().take(words.len().saturating_sub(1)) {
-        let follower = &words[i + 1];
+    for (i, w) in words.enumerate().take(words.len().saturating_sub(1)) {
+        let follower = words.at(i + 1);
         let explicit_subject = pronoun(lower(follower)).is_some()
             || determiner(lower(follower)) != 0
             || title_case(doc.text(follower.span));
         let marker = match lower(w) {
-            "that" => explicit_subject && i != 0 && !preposition(lower(&words[i - 1])),
+            "that" => explicit_subject && i != 0 && !preposition(lower(words.at(i - 1))),
             "because" | "although" | "if" | "when" | "while" | "unless" | "whether" => true,
             "and" | "but" => {
-                let complete = has_finite_clause(doc, &words[coordination_start..i]);
+                let complete = has_finite_clause(doc, words.slice(coordination_start..i));
                 if complete {
                     coordination_start = i + 1;
                 }
@@ -307,7 +306,7 @@ fn subject(doc: &Document, words: &[Word]) -> Option<Subject> {
         if !marker {
             continue;
         }
-        result = merge_subjects(result, noun_phrase(doc, &words[i + 1..], true));
+        result = merge_subjects(result, noun_phrase(doc, words.slice(i + 1..), true));
     }
     result
 }
@@ -320,40 +319,42 @@ fn merge_subjects(first: Option<Subject>, second: Option<Subject>) -> Option<Sub
     }
 }
 
-fn has_finite_clause(doc: &Document, words: &[Word]) -> bool {
-    words.iter().enumerate().skip(1).any(|(i, w)| {
+fn has_finite_clause(doc: &Document, words: Words<'_>) -> bool {
+    words.enumerate().skip(1).any(|(i, w)| {
         let word = lower(w);
-        (auxiliary(word) || tags(word) & FINITE != 0) && noun_phrase(doc, trim_adverbs(&words[..i]), true).is_some()
+        (auxiliary(word) || tags(word) & FINITE != 0)
+            && noun_phrase(doc, trim_adverbs(words.slice(..i)), true).is_some()
     })
 }
 
-fn relative_subject(doc: &Document, words: &[Word]) -> Option<Subject> {
+fn relative_subject(doc: &Document, words: Words<'_>) -> Option<Subject> {
     let (last, preceding) = words.split_last()?;
     if matches!(lower(last), "i" | "he" | "she" | "it" | "you" | "we" | "they") {
         return None;
     }
     let mut result = None;
-    for (i, anchor) in preceding.iter().enumerate() {
+    for (i, anchor) in preceding.enumerate() {
         if determiner(lower(anchor)) != 0 {
-            result = merge_subjects(result, noun_phrase(doc, &words[i..], false));
+            result = merge_subjects(result, noun_phrase(doc, words.slice(i..), false));
         }
     }
-    let inner = nominal(doc, std::slice::from_ref(last));
-    if preceding.iter().any(|word| preposition(lower(word))) { merge_subjects(result, inner) } else { result.or(inner) }
+    let inner = nominal(doc, words.slice(preceding.len()..));
+    if preceding.map(lower).any(preposition) { merge_subjects(result, inner) } else { result.or(inner) }
 }
 
-fn existential(doc: &Document, words: &[Word], start: usize, at: usize, verb: Verb) -> Option<Subject> {
-    if !matches!(verb, Verb::Be | Verb::Was) || !matches!(lower(&words[at - 1]), "there") {
+fn existential(doc: &Document, words: Words<'_>, start: usize, at: usize, verb: Verb) -> Option<Subject> {
+    if !matches!(verb, Verb::Be | Verb::Was) || !matches!(lower(words.at(at - 1)), "there") {
         return None;
     }
-    if start + 1 != at && !matches!(lower(&words[at - 2]), "that" | "because" | "if" | "when" | "but" | "and" | "so") {
+    if start + 1 != at && !matches!(lower(words.at(at - 2)), "that" | "because" | "if" | "when" | "but" | "and" | "so")
+    {
         return None;
     }
     let from = at + 1 + usize::from(words.get(at + 1).is_some_and(|w| lower(w) == "not"));
     existential_tail(doc, words, from)
 }
 
-fn existential_tail(doc: &Document, words: &[Word], from: usize) -> Option<Subject> {
+fn existential_tail(doc: &Document, words: Words<'_>, from: usize) -> Option<Subject> {
     let limit = words.len().min(from + 6);
     let first = lower(words.get(from)?);
     if determiner(first) == 0 && pronoun(first).is_none() && tags(first) & (SINGULAR | PLURAL) == 0 {
@@ -361,8 +362,8 @@ fn existential_tail(doc: &Document, words: &[Word], from: usize) -> Option<Subje
     }
     let mut result: Option<Subject> = None;
     for end in from + 1..=limit {
-        let previous = words[end - 2].span.end;
-        let current = words[end - 1].span.start;
+        let previous = words.at(end - 2).span.end;
+        let current = words.at(end - 1).span.start;
         let gap = Span::new(previous, current);
         if gap.len() > MAX_GAP {
             return None;
@@ -374,10 +375,10 @@ fn existential_tail(doc: &Document, words: &[Word], from: usize) -> Option<Subje
             }
             break;
         }
-        if matches!(lower(&words[end - 1]), "and" | "or") {
+        if matches!(lower(words.at(end - 1)), "and" | "or") {
             return None;
         }
-        let candidate = nominal(doc, &words[from..end]);
+        let candidate = nominal(doc, words.slice(from..end));
         if let Some(alternative) = candidate {
             if let Some(earlier) = result
                 && earlier.person != alternative.person
@@ -393,30 +394,29 @@ fn existential_tail(doc: &Document, words: &[Word], from: usize) -> Option<Subje
     })
 }
 
-fn noun_phrase(doc: &Document, words: &[Word], allow_relative: bool) -> Option<Subject> {
+fn noun_phrase(doc: &Document, words: Words<'_>, allow_relative: bool) -> Option<Subject> {
     if words.first().is_none_or(|first| preposition(lower(first)) || non_subject(lower(first))) {
         return None;
     }
     let split = words
-        .iter()
         .enumerate()
         .skip(1)
-        .find(|(_, w)| preposition(lower(w)) || relativizer(lower(w)))
+        .find(|&(_, w)| preposition(lower(w)) || relativizer(lower(w)))
         .map_or(words.len(), |(i, _)| i);
-    let subject = nominal(doc, &words[..split])?;
-    let mut tail = &words[split..];
+    let subject = nominal(doc, words.slice(..split))?;
+    let mut tail = words.slice(split..);
     while let Some((marker, rest)) = tail.split_first() {
         if relativizer(lower(marker)) {
             return (allow_relative && relative(doc, rest)).then_some(subject);
         }
-        let end = rest.iter().position(|w| preposition(lower(w)) || relativizer(lower(w))).unwrap_or(rest.len());
-        nominal(doc, &rest[..end])?;
-        tail = &rest[end..];
+        let end = rest.map(lower).position(|word| preposition(word) || relativizer(word)).unwrap_or(rest.len());
+        nominal(doc, rest.slice(..end))?;
+        tail = rest.slice(end..);
     }
     Some(subject)
 }
 
-fn nominal(doc: &Document, words: &[Word]) -> Option<Subject> {
+fn nominal(doc: &Document, words: Words<'_>) -> Option<Subject> {
     let (first, tail) = words.split_first()?;
     if tail.is_empty()
         && let Some(person) = pronoun(lower(first)).or_else(|| demonstrative(lower(first)))
@@ -434,8 +434,7 @@ fn nominal(doc: &Document, words: &[Word]) -> Option<Subject> {
         || preposition(name)
         || non_subject(name)
         || modifiers.len() > 5
-        || modifiers.iter().any(|w| {
-            let word = lower(w);
+        || modifiers.map(lower).any(|word| {
             let flags = tags(word);
             determiner(word) != 0
                 || pronoun(word).is_some()
@@ -484,22 +483,21 @@ fn nominal(doc: &Document, words: &[Word]) -> Option<Subject> {
     Some(Subject { person, head: head.span })
 }
 
-fn relative(doc: &Document, words: &[Word]) -> bool {
-    for (i, w) in words.iter().enumerate() {
+fn relative(doc: &Document, words: Words<'_>) -> bool {
+    for (i, w) in words.enumerate() {
         let word = lower(w);
         if tags(word) & FINITE == 0 && Verb::at(word).is_none() && !auxiliary(word) {
             continue;
         }
-        let prefix = trim_adverbs(&words[..i]);
+        let prefix = trim_adverbs(words.slice(..i));
         if !prefix.is_empty() && noun_phrase(doc, prefix, false).is_none() {
             continue;
         }
-        let mut rest = &words[i + 1..];
+        let mut rest = words.slice(i + 1..);
         if auxiliary(word) {
             let skip = rest
-                .iter()
                 .take(4)
-                .take_while(|w| {
+                .take_while(|&w| {
                     let next = lower(w);
                     auxiliary(next)
                         || tags(next) & (PARTICIPLE | ADVERB) != 0
@@ -509,12 +507,12 @@ fn relative(doc: &Document, words: &[Word]) -> bool {
             if rest.is_empty() || verb_requires_base(word) && skip == 0 {
                 continue;
             }
-            rest = &rest[skip..];
+            rest = rest.slice(skip..);
         }
         let rest = trim_adverbs(rest);
         if rest.is_empty()
             || noun_phrase(doc, rest, false).is_some()
-            || preposition(lower(&rest[0])) && noun_phrase(doc, &rest[1..], false).is_some()
+            || preposition(lower(rest.at(0))) && noun_phrase(doc, rest.slice(1..), false).is_some()
         {
             return true;
         }
@@ -522,10 +520,10 @@ fn relative(doc: &Document, words: &[Word]) -> bool {
     false
 }
 
-fn lexical_slot(doc: &Document, sentence: &Sentence, start: usize, at: usize, subject: Subject) -> bool {
-    let words = &sentence.words;
-    let word = lower(&words[at]);
-    let prev = &words[at - 1];
+fn lexical_slot(doc: &Document, sentence: SentenceRef<'_>, start: usize, at: usize, subject: Subject) -> bool {
+    let words = sentence.words;
+    let word = lower(words.at(at));
+    let prev = words.at(at - 1);
     let noun = tags(word) & (SINGULAR | PLURAL) != 0;
     if noun && (preposition(lower(prev)) || competing_nominal(doc, words, start, at)) {
         return false;
@@ -538,12 +536,12 @@ fn lexical_slot(doc: &Document, sentence: &Sentence, start: usize, at: usize, su
         if noun && prev.span == subject.head && pronoun(lower(prev)).is_none() {
             return false;
         }
-        return doc.prose[words[at].span.end..sentence.span.end]
+        return doc.prose[words.at(at).span.end..sentence.span.end]
             .chars()
             .next()
             .is_some_and(|c| matches!(c, '.' | '!' | '?' | '”' | '’' | '"'));
     };
-    let gap = Span::new(words[at].span.end, next.span.start);
+    let gap = Span::new(words.at(at).span.end, next.span.start);
     if gap.len() > MAX_GAP {
         return false;
     }
@@ -554,7 +552,7 @@ fn lexical_slot(doc: &Document, sentence: &Sentence, start: usize, at: usize, su
         return gap.slice(&doc.prose).starts_with(['.', ',', ';', '!', '?']);
     }
     let word = lower(next);
-    if noun && title_case(doc.text(words[at].span)) {
+    if noun && title_case(doc.text(words.at(at).span)) {
         return false;
     }
     pronoun(word).is_some()
@@ -563,19 +561,19 @@ fn lexical_slot(doc: &Document, sentence: &Sentence, start: usize, at: usize, su
         || tags(word) & FINITE == 0 && (!noun || tags(word) & (ADJECTIVE | ADVERB | PROPER) != 0)
 }
 
-fn competing_nominal(doc: &Document, words: &[Word], start: usize, at: usize) -> bool {
+fn competing_nominal(doc: &Document, words: Words<'_>, start: usize, at: usize) -> bool {
     for i in at + 1..words.len().min(at + 12) {
-        let gap = Span::new(words[i - 1].span.end, words[i].span.start);
+        let gap = Span::new(words.at(i - 1).span.end, words.at(i).span.start);
         if gap.len() > MAX_GAP || gap.slice(&doc.prose).chars().any(|c| !c.is_whitespace()) {
             break;
         }
-        let next = lower(&words[i]);
+        let next = lower(words.at(i));
         let finite = auxiliary(next) || tags(next) & FINITE != 0 && tags(next) & (SINGULAR | PLURAL) == 0;
         let relative =
             i == at + 1 && pronoun(next).is_some() && words.get(i + 1).is_some_and(|verb| auxiliary(lower(verb)));
         if (finite || relative)
-            && noun_phrase(doc, &words[start..i], false)
-                .is_some_and(|reading| reading.head.start >= words[at].span.start)
+            && noun_phrase(doc, words.slice(start..i), false)
+                .is_some_and(|reading| reading.head.start >= words.at(at).span.start)
         {
             return true;
         }
@@ -761,16 +759,12 @@ fn collective(word: &str) -> bool {
     )
 }
 
-fn irrealis(words: &[Word]) -> bool {
-    words
-        .iter()
-        .rev()
-        .take(WINDOW)
-        .any(|w| matches!(lower(w), "if" | "wish" | "wishes" | "wished" | "though" | "suppose"))
+fn irrealis(words: Words<'_>) -> bool {
+    words.rev().take(WINDOW).any(|w| matches!(lower(w), "if" | "wish" | "wishes" | "wished" | "though" | "suppose"))
 }
 
-fn mandative(words: &[Word]) -> bool {
-    words.iter().rev().take(WINDOW).any(|w| {
+fn mandative(words: Words<'_>) -> bool {
+    words.rev().take(WINDOW).any(|w| {
         matches!(
             lower(w),
             "demand"
@@ -808,14 +802,13 @@ fn mandative(words: &[Word]) -> bool {
     })
 }
 
-fn past_context(words: &[Word], at: usize) -> bool {
-    let context = &words[at.saturating_sub(WINDOW)..at];
-    if context.iter().any(|w| matches!(lower(w), "now" | "today" | "currently")) {
+fn past_context(words: Words<'_>, at: usize) -> bool {
+    let context = words.slice(at.saturating_sub(WINDOW)..at);
+    if context.map(lower).any(|word| matches!(word, "now" | "today" | "currently")) {
         return false;
     }
     context
-        .iter()
-        .filter(|w| {
+        .filter(|&w| {
             let word = lower(w);
             tags(word) & (PAST | 3) == PAST && (Verb::at(word).is_none() || matches!(word, "was" | "were"))
         })

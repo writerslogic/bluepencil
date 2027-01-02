@@ -2,7 +2,7 @@
   "name": "bluepencil",
   "displayName": "bluepencil",
   "description": "Prose analysis for writers: echoes, repeats, rhythm, dialogue, readability, and more",
-  "version": "0.10.0",
+  "version": "0.11.0",
   "publisher": "writerslogic",
   "icon": "icon.png",
   "homepage": "https://writerslogic.github.io/bluepencil/",
@@ -108,6 +108,7 @@
   "scripts": {
     "vscode:prepublish": "npm run build:engine && npm run compile",
     "build:engine": "wasm-pack build ../../crates/bluepencil-web --release --target nodejs --out-dir ../../editors/vscode/engine",
+    "postbuild:engine": "node -e \"require('node:fs').copyFileSync('../../crates/bluepencil-node/THIRD-PARTY.txt', 'engine/THIRD-PARTY.txt')\"",
     "compile": "tsc -p ./",
     "watch": "tsc -watch -p ./"
   },

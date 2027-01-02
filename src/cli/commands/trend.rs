@@ -8,9 +8,9 @@ use crate::gitdiff::{document_at, git_output, repo_relative_path, resolve_ref};
 pub struct TrendPoint {
     pub label: String,
     pub words: usize,
-    pub echoes_per_1k: f64,
-    pub adverbs_per_1k: f64,
-    pub cliches_per_1k: f64,
+    pub echoes_per_1k: Option<f64>,
+    pub adverbs_per_1k: Option<f64>,
+    pub cliches_per_1k: Option<f64>,
 }
 
 /// Samples word count and a few style-flag rates across git history, so `report --html` can
@@ -22,19 +22,23 @@ pub fn collect(ctx: &Context, docs: &[Document], since: &str, points: usize) -> 
     let since = resolve_ref(since)?;
     let rels = docs.iter().map(|d| repo_relative_path(&d.name)).collect::<Result<Vec<_>>>()?;
     let commits = sampled_commits(&since, points.max(2))?;
+    let parse = ctx.chapter_parser();
 
     commits
         .iter()
         .map(|rev| {
-            let sampled =
-                rels.iter().filter_map(|rel| document_at(rev, "HEAD", rel).transpose()).collect::<Result<Vec<_>>>()?;
+            let sampled = rels
+                .iter()
+                .filter_map(|rel| document_at(rev, "HEAD", rel, &parse).transpose())
+                .collect::<Result<Vec<_>>>()?;
             let m = measure(ctx, &sampled, "trend");
+            let rate = |metric: &str, count| (!m.unassessed.contains(&metric)).then(|| m.per_1k(count));
             Ok(TrendPoint {
                 label: commit_date(rev)?,
                 words: m.counts.words,
-                echoes_per_1k: m.per_1k(m.echoes),
-                adverbs_per_1k: m.per_1k(m.adverbs),
-                cliches_per_1k: m.per_1k(m.cliches),
+                echoes_per_1k: rate("echoes", m.echoes),
+                adverbs_per_1k: rate("adverbs", m.adverbs),
+                cliches_per_1k: rate("cliches", m.cliches),
             })
         })
         .collect()

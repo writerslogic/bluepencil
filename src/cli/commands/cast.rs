@@ -21,9 +21,7 @@ pub struct CastOutput {
 }
 
 pub fn run(ctx: &Context, input: &Input) -> Result<()> {
-    let docs = ctx.documents(input)?;
-    let ignore: std::collections::HashSet<String> =
-        ctx.config.continuity.ignore.iter().map(|s| s.to_lowercase()).collect();
+    let (docs, ignore) = ctx.continuity_input(input)?;
 
     if ctx.json {
         let files = docs

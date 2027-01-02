@@ -4,6 +4,32 @@
 pub const RULES: &[(&str, &str, &str)] = &[
     ("homonym", "Possible word mix-up", "Check whether a similar-sounding word fits the sentence."),
     ("numeral", "Number style", "The surrounding prose usually spells out counts of this size."),
+    (
+        "transition",
+        "Consecutive transitions",
+        "Two sentences open with transitions. Check whether the connection is already clear.",
+    ),
+    (
+        "pronoun-opening",
+        "Pronoun opening",
+        "Several sentences begin with pronouns. A different opening may help the rhythm.",
+    ),
+    (
+        "alliteration",
+        "Alliteration",
+        "Several nearby words begin with the same sound. Read the passage aloud to hear the effect.",
+    ),
+    ("vague", "Vague word", "A more specific word may help readers picture the scene."),
+    (
+        "sticky-sentence",
+        "Connecting words",
+        "Common connecting words make up most of this sentence. Check whether a shorter phrasing works.",
+    ),
+    (
+        "unclear-speaker",
+        "Unclear speaker",
+        "A reader may have trouble following who speaks here. A name or action can help.",
+    ),
     ("subject-verb-agreement", "Subject–verb agreement", "The verb form can be adjusted to agree with its subject."),
     (
         "repeated-phrase",

@@ -1,6 +1,32 @@
-use crate::common::bluepencil;
+use crate::common::{Repo, bluepencil, json};
 
-use crate::common::Repo;
+#[cfg(target_os = "linux")]
+#[test]
+fn stdout_failures_are_cli_errors_and_closed_pipes_keep_the_check_result() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("draft.md"), "The rain fell.").unwrap();
+    std::fs::write(dir.path().join("bluepencil.toml"), "[check]\nmax_sentence_words = 1\n").unwrap();
+    for command in ["count", "report", "check"] {
+        for json in [false, true] {
+            let mut cmd = bluepencil();
+            if json {
+                cmd.arg("--json");
+            }
+            cmd.current_dir(dir.path()).args([command, "draft.md"]);
+            let full = std::fs::OpenOptions::new().write(true).open("/dev/full").unwrap();
+            let output = cmd.stdout(full).output().unwrap();
+            let err = String::from_utf8_lossy(&output.stderr);
+            assert_eq!(output.status.code(), Some(2), "{command} json={json}: {err}");
+            assert!(err.starts_with("bluepencil: writing stdout"), "{command} json={json}: {err}");
+
+            let (reader, writer) = std::io::pipe().unwrap();
+            drop(reader);
+            let output = cmd.stdout(writer).output().unwrap();
+            assert_eq!(output.status.code(), Some(i32::from(command == "check")), "{command} json={json}");
+            assert!(output.stderr.is_empty(), "{command} json={json}: {}", String::from_utf8_lossy(&output.stderr));
+        }
+    }
+}
 
 #[test]
 fn totals_add_up_a_phrase_shared_by_several_files() {
@@ -85,6 +111,67 @@ fn report_counts_and_shortlists_the_same_narrated_perception() {
     assert_eq!(filters[0]["message"], "noticed");
     assert_eq!(filters[0]["line"], 3);
     assert_eq!(filters[0]["column"], 5);
+}
+
+#[test]
+fn each_check_limit_matches_the_corresponding_report_metric() {
+    let dir = tempfile::tempdir().unwrap();
+    let draft = "She filled the kettle. She lifted the kettle. She washed the kettle. She dropped the kettle. \
+                 At the end of the day, she noticed an extraordinary collection of mysterious photographs. \
+                 She walked slowly along the corridor in the direction of the laboratory.\n\n\
+                 “The investigation requires considerable patience and careful observation,” Elizabeth said.";
+    std::fs::write(dir.path().join("draft.md"), draft).unwrap();
+    let (ok, report) = json(dir.path(), &["report", "draft.md"]);
+    assert!(ok, "{report}");
+    let value = |path: &str| report["total"].pointer(path).unwrap().as_f64().unwrap();
+    let rate = |path: &str| value(path) * 1000.0 / value("/counts/words");
+    for (limit, rule, expected) in [
+        ("max_echoes_per_1k = 0.0", "echoes per 1k words", rate("/echoes")),
+        ("max_adverbs_per_1k = 0.0", "adverbs per 1k words", rate("/adverbs")),
+        ("max_filter_per_1k = 0.0", "filter words per 1k words", rate("/filter")),
+        ("max_cliches = 0", "cliches", value("/cliches")),
+        ("max_repeated_starter_runs = 0", "repeated opener runs", value("/repeated_starter_runs")),
+        ("max_monotonous_runs = 0", "monotonous runs", value("/monotonous_runs")),
+        ("max_sentence_words = 1", "longest sentence (words)", value("/sentence_lengths/max")),
+        ("max_grade = 0.0", "Flesch-Kincaid grade", value("/readability/flesch_kincaid_grade")),
+        ("min_mattr = 1.0", "MATTR", value("/diversity/mattr")),
+        ("max_dialogue_ratio = 0.0", "dialogue ratio", value("/dialogue/ratio")),
+    ] {
+        std::fs::write(dir.path().join("bluepencil.toml"), format!("[check]\n{limit}\n")).unwrap();
+        let (ok, check) = json(dir.path(), &["check", "draft.md"]);
+        assert!(!ok && check["passed"] == false && check.get("unassessed").is_none(), "{limit} {check}");
+        let rows = check["violations"].as_array().unwrap();
+        assert_eq!(rows.len(), 1, "{limit} {check}");
+        assert_eq!(rows[0]["rule"], rule);
+        assert!((rows[0]["actual"].as_f64().unwrap() - expected).abs() < 1e-10, "{limit} {check}");
+    }
+}
+
+#[test]
+fn overuse_alone_excludes_names_and_warns_in_input_order() {
+    let dir = tempfile::tempdir().unwrap();
+    let names = "That morning Elizabeth met Thomas. At noon Elizabeth greeted Jane. By dusk Elizabeth left.";
+    let kettle = "The kettle rattled. She lifted the kettle. Steam rose from the kettle.";
+    let lantern = "He lit the lantern. A lantern hung outside. The lantern faded.";
+    std::fs::write(dir.path().join("z.md"), format!("{names} {kettle}")).unwrap();
+    std::fs::write(dir.path().join("names.md"), names).unwrap();
+    std::fs::write(dir.path().join("a.md"), format!("{names} {kettle} {lantern}")).unwrap();
+    let settings = "[check]\nmax_overused = 0\n[check.severity]\noverused = \"warn\"\n";
+    std::fs::write(dir.path().join("bluepencil.toml"), settings).unwrap();
+    let run = |command: &str| json(dir.path(), &[command, "z.md", "names.md", "a.md"]);
+    let (ok, report) = run("report");
+    assert!(ok, "{report}");
+    let counts: Vec<_> = report["files"].as_array().unwrap().iter().map(|f| f["overused"].as_u64().unwrap()).collect();
+    assert_eq!(counts, [1, 0, 2]);
+    let (ok, check) = run("check");
+    assert!(ok, "{check}");
+    assert_eq!(
+        check,
+        serde_json::json!({"passed": true, "violations": [
+            {"file": "z.md", "rule": "overused words", "limit": 0.0, "actual": 1.0, "severity": "warn"},
+            {"file": "a.md", "rule": "overused words", "limit": 0.0, "actual": 2.0, "severity": "warn"}
+        ]})
+    );
 }
 
 #[test]

@@ -1,3 +1,5 @@
+use std::fmt;
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Align {
     Left,
@@ -24,6 +26,12 @@ impl Table {
     }
 
     pub fn print(&self) {
+        println!("{self}");
+    }
+}
+
+impl fmt::Display for Table {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let width = |s: &str| s.chars().count();
         let mut widths: Vec<usize> = self.headers.iter().map(|h| width(h)).collect();
         for row in &self.rows {
@@ -47,10 +55,11 @@ impl Table {
                 .collect::<Vec<_>>()
                 .join("  ")
         };
-        println!("{}", render(&self.headers));
-        println!("{}", render(&widths.iter().map(|w| "─".repeat(*w)).collect::<Vec<_>>()));
+        writeln!(f, "{}", render(&self.headers))?;
+        write!(f, "{}", render(&widths.iter().map(|w| "─".repeat(*w)).collect::<Vec<_>>()))?;
         for row in &self.rows {
-            println!("{}", render(row));
+            write!(f, "\n{}", render(row))?;
         }
+        Ok(())
     }
 }

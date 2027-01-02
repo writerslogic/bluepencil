@@ -63,7 +63,7 @@ struct Item<'a> {
     location: String,
     rule: &'a str,
     message: &'a str,
-    text: &'a str,
+    text: String,
     in_dialogue: bool,
     context: String,
     passage: String,
@@ -87,6 +87,12 @@ pub struct Target<'a> {
     pub span: Span,
     pub rule: &'a str,
     pub message: &'a str,
+}
+
+impl<'a> Target<'a> {
+    pub fn echo(doc: &'a Document, echo: &bluepencil::analysis::echoes::Echo, message: &'a str) -> Self {
+        Self { doc, span: echo.second, rule: "echoes", message }
+    }
 }
 
 const SYSTEM: &str = "\
@@ -132,18 +138,33 @@ fn reply_schema() -> Value {
     })
 }
 
+/// Limit the input to `excerpt` too, since a single sentence can span a whole manuscript.
+fn snippet(doc: &Document, bounds: Span, at: usize, limit: usize) -> String {
+    let after = doc.prose[at..bounds.end].chars().take(limit).count();
+    let before = (limit / 2).max(limit - after);
+    let start = doc.prose[bounds.start..at]
+        .char_indices()
+        .rev()
+        .nth(before)
+        .map_or(bounds.start, |(i, c)| bounds.start + i + c.len_utf8());
+    let end = doc.prose[start..bounds.end].char_indices().nth(limit).map_or(bounds.end, |(i, _)| start + i);
+    excerpt(doc, Span::new(start, end), limit)
+}
+
 /// Sentences overlapping `span`, flattened to one line and clipped.
 fn surrounding(doc: &Document, span: Span) -> String {
     let mut start = span.start;
     let mut end = span.end;
-    for s in doc.sentences() {
-        if s.span.end <= span.start || s.span.start >= span.end {
-            continue;
+    let first = doc.paragraphs.partition_point(|p| p.span.end <= span.start);
+    for p in doc.paragraphs[first..].iter().take_while(|p| p.span.start < span.end) {
+        let from = p.sentence_partition_point(|s| s.end <= span.start);
+        let to = p.sentence_partition_point(|s| s.start < span.end);
+        if from < to {
+            start = start.min(doc.sentence(p, from).span.start);
+            end = end.max(doc.sentence(p, to - 1).span.end);
         }
-        start = start.min(s.span.start);
-        end = end.max(s.span.end);
     }
-    excerpt(doc, Span::new(start, end), CONTEXT_CHARS)
+    snippet(doc, Span::new(start, end), span.start, CONTEXT_CHARS)
 }
 
 /// The paragraph holding `span` and the ones on either side, clipped around the finding.
@@ -155,13 +176,13 @@ fn passage(doc: &Document, span: Span) -> String {
     let half = PASSAGE_CHARS / 2;
     let mut start = doc.paragraphs[at.saturating_sub(1)].span.start.max(span.start.saturating_sub(half));
     let mut end = last.span.end.min(span.end + half);
-    while !doc.source.is_char_boundary(start) {
+    while !doc.prose.is_char_boundary(start) {
         start -= 1;
     }
-    while !doc.source.is_char_boundary(end) {
+    while !doc.prose.is_char_boundary(end) {
         end += 1;
     }
-    excerpt(doc, Span::new(start, end), PASSAGE_CHARS)
+    snippet(doc, Span::new(start, end), span.start, PASSAGE_CHARS)
 }
 
 /// What the model cannot see from single passages: who narrates, in which tense, and how often
@@ -221,7 +242,7 @@ fn items<'a>(targets: &'a [Target<'a>], chosen: &[usize]) -> Vec<Item<'a>> {
             location: location(t.doc, t.span),
             rule: t.rule,
             message: t.message,
-            text: t.doc.text(t.span),
+            text: snippet(t.doc, t.span, t.span.start, CONTEXT_CHARS),
             in_dialogue: t.doc.in_dialogue(t.span),
             context: surrounding(t.doc, t.span),
             passage: passage(t.doc, t.span),
@@ -319,6 +340,35 @@ mod tests {
         assert_eq!(items[1].index, 1);
         assert!(items[1].in_dialogue, "`just` sits inside quoted speech");
         assert!(items[1].context.contains("I just think so"));
+    }
+
+    #[test]
+    fn echo_prompt_uses_the_spoken_repeat_and_omits_masked_markup() {
+        let source = format!(
+            "The quartzite glowed. \"I found rock<!--{}-->salt and quar<!--MASKED-->tzite,\" she said.",
+            "HIDDEN".repeat(1024)
+        );
+        let mut doc = Document::mechanical("ch.html", source, Format::Html);
+        doc.dialogue = vec![Span::new(doc.source.find('"').unwrap(), doc.source.rfind('"').unwrap() + 1)];
+        let echoes = bluepencil::analysis::echoes::echoes(
+            &doc,
+            &bluepencil::Lexicons::shared(),
+            50,
+            4,
+            &Default::default(),
+            true,
+        );
+        let echo = echoes.iter().find(|e| e.first == find(&doc, "quartzite")).unwrap();
+        let targets = [Target::echo(&doc, echo, "Repeated later")];
+        let findings = items(&targets, &[0]);
+        let item = &findings[0];
+        assert_eq!(item.location, location(&doc, echo.second));
+        assert!(item.in_dialogue);
+        assert_eq!(item.text, "quartzite");
+        assert!(item.context.contains("quartzite") && item.context.chars().count() <= CONTEXT_CHARS);
+        assert!(item.passage.contains("quartzite") && item.passage.chars().count() <= PASSAGE_CHARS);
+        let input = user_message(&manuscripts(&targets), &findings).unwrap();
+        assert!(!input.contains("HIDDEN") && !input.contains("MASKED"));
     }
 
     #[test]

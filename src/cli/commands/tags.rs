@@ -1,4 +1,7 @@
+use std::collections::BTreeMap;
+
 use anyhow::Result;
+use bluepencil::EvidenceStatus;
 use bluepencil::analysis::{
     self,
     dialogue_tags::{TagKind, attributions, unquoted_thoughts},
@@ -30,6 +33,9 @@ pub struct TagsOutput {
     pub beat: usize,
     pub untagged: usize,
     pub tags: Vec<TagRow>,
+    /// Files excluded from these counts because speech coverage was incomplete.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub unassessed: BTreeMap<String, EvidenceStatus>,
 }
 
 fn bucket(kind: TagKind, adverb: bool) -> &'static str {
@@ -46,8 +52,13 @@ pub fn run(ctx: &Context, args: &ListArgs) -> Result<()> {
     let docs = ctx.documents(&args.input)?;
     let mut untagged = 0usize;
     let mut rows = Vec::new();
+    let mut unassessed = BTreeMap::new();
 
     for doc in &docs {
+        if !doc.complete_speech() {
+            unassessed.insert(doc.name.clone(), doc.evidence_status().clone());
+            continue;
+        }
         let dismissed = ctx.dismissals.within(doc);
         for a in attributions(doc, &ctx.lexicons) {
             let Some(tag_span) = a.tag else {
@@ -86,11 +97,17 @@ pub fn run(ctx: &Context, args: &ListArgs) -> Result<()> {
             beat,
             untagged,
             tags: rows.into_iter().take(ctx.limit).collect(),
+            unassessed,
         });
     }
 
+    for file in unassessed.keys() {
+        println!("Skipped {file} because speech coverage is incomplete.");
+    }
     if rows.is_empty() && untagged == 0 {
-        println!("No dialogue found.");
+        if unassessed.is_empty() {
+            println!("No dialogue found.");
+        }
         return Ok(());
     }
 

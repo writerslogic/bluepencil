@@ -8,15 +8,18 @@ use std::sync::OnceLock;
 use bluepencil::analysis::counts::Counts;
 use bluepencil::config::{Config, Project};
 use bluepencil::dismiss::{self, Dismissed};
-use bluepencil::engine::FindingRef;
+use bluepencil::engine::{FindingRef, RuleStatus};
 use bluepencil::fixes;
 use bluepencil::location::SourceIndex;
 use bluepencil::text::normalize::visible;
-use bluepencil::{AnalysisConfig, AnalysisEngine, CancellationToken, Document, Format, Span, review};
+use bluepencil::{
+    AnalysisConfig, AnalysisEngine, CancellationToken, Document, EvidenceStatus, Format, GraphStamp, Span, review,
+};
 use serde::Serialize;
 
 pub const BROWSER_INPUT_BYTES: usize = 16 * 1024 * 1024;
 const LEGACY_FINDINGS: usize = 150;
+const VISIBLE_FINDINGS: usize = 1000;
 
 #[derive(Serialize)]
 pub struct FindingView {
@@ -53,6 +56,13 @@ pub struct FixView {
 }
 
 #[derive(Serialize)]
+struct ReviewStatus {
+    graph_stamp: GraphStamp,
+    evidence: EvidenceStatus,
+    status: Vec<RuleStatus>,
+}
+
+#[derive(Serialize)]
 pub struct Summary {
     words: usize,
     sentences: usize,
@@ -61,6 +71,8 @@ pub struct Summary {
     rule_counts: BTreeMap<&'static str, usize>,
     length: usize,
     chapters: usize,
+    #[serde(flatten)]
+    review: ReviewStatus,
 }
 
 #[derive(Serialize)]
@@ -70,6 +82,8 @@ pub struct LegacyAnalysis {
     paragraphs: usize,
     findings: Vec<FindingView>,
     truncated: bool,
+    #[serde(flatten)]
+    review: ReviewStatus,
 }
 
 #[derive(Serialize)]
@@ -79,6 +93,8 @@ pub struct VisibleReview {
     truncated: bool,
     rule_counts: BTreeMap<&'static str, usize>,
     complete: bool,
+    #[serde(flatten)]
+    review: ReviewStatus,
 }
 
 #[derive(Serialize)]
@@ -89,6 +105,8 @@ pub struct ProgressSummary {
     complete: bool,
     completed: usize,
     total: usize,
+    #[serde(flatten)]
+    review: ReviewStatus,
 }
 
 pub struct BrowserManuscript {
@@ -97,7 +115,7 @@ pub struct BrowserManuscript {
     counts: Counts,
     stage: usize,
     chart_data: OnceLock<ChartData>,
-    finished: bool,
+    finished: Option<GraphStamp>,
     project: Project,
     dismissed: OnceLock<Dismissed>,
     max_bytes: usize,
@@ -129,7 +147,7 @@ impl BrowserManuscript {
             counts: Counts::default(),
             stage: 0,
             chart_data: OnceLock::new(),
-            finished: false,
+            finished: None,
             project,
             dismissed: OnceLock::new(),
             max_bytes,
@@ -153,12 +171,20 @@ impl BrowserManuscript {
     fn restart(&mut self) {
         self.chart_data.take();
         self.dismissed.take();
-        self.finished = false;
+        self.finished = None;
         self.stage = 0;
     }
 
     pub fn is_finished(&self) -> bool {
-        self.engine.pending() == 0 && self.finished
+        self.engine.pending() == 0 && self.finished == Some(self.engine.graph_stamp())
+    }
+
+    fn review_status(&self) -> ReviewStatus {
+        ReviewStatus {
+            graph_stamp: self.engine.graph_stamp(),
+            evidence: self.engine.evidence_status(),
+            status: self.engine.status(),
+        }
     }
 
     pub fn stages(&self) -> usize {
@@ -166,13 +192,15 @@ impl BrowserManuscript {
     }
 
     pub fn progress(&self) -> ProgressSummary {
+        let complete = self.is_finished();
         ProgressSummary {
             words: self.engine.document().word_count(),
             length: self.engine.document().source_index().length,
-            total_findings: self.engine.finding_count(),
-            complete: self.is_finished(),
+            total_findings: if complete { self.review_total() } else { self.engine.finding_count() },
+            complete,
             completed: self.stage,
             total: self.stages(),
+            review: self.review_status(),
         }
     }
 
@@ -191,7 +219,8 @@ impl BrowserManuscript {
                 "Analysis reached the browser memory budget. Select fewer diagnostics or use the CLI.".to_owned()
             );
         }
-        self.stage += pending - delta.pending;
+        // Finishing a Graph read can enqueue more work than this batch completed.
+        self.stage += pending.saturating_sub(delta.pending);
         if self.engine.pending() == 0 {
             self.finish();
         }
@@ -219,11 +248,16 @@ impl BrowserManuscript {
     }
 
     fn finish(&mut self) {
+        self.chart_data.take();
         let mut counts = BTreeMap::new();
         self.visit(None, |finding| *counts.entry(finding.rule).or_default() += 1);
         self.rule_counts = counts;
         self.counts = Counts::of(self.engine.document());
-        self.finished = true;
+        self.finished = Some(self.engine.graph_stamp());
+    }
+
+    fn review_total(&self) -> usize {
+        self.rule_counts.values().sum()
     }
 
     pub fn summary(&self) -> Result<Summary, &'static str> {
@@ -234,10 +268,11 @@ impl BrowserManuscript {
             words: self.counts.words,
             sentences: self.counts.sentences,
             paragraphs: self.counts.paragraphs,
-            total_findings: self.rule_counts.values().sum(),
+            total_findings: self.review_total(),
             rule_counts: self.rule_counts.clone(),
             length: self.engine.document().source_index().length,
             chapters: self.chart_data.get_or_init(|| self.build_chart()).chapter_count(),
+            review: self.review_status(),
         })
     }
 
@@ -245,10 +280,10 @@ impl BrowserManuscript {
         if from > to || to > self.engine.document().source_index().length {
             return Err("Choose a passage within this manuscript.");
         }
-        Ok(Span::new(
-            self.engine.document().source_index().byte(&self.engine.document().source, from),
-            self.engine.document().source_index().byte(&self.engine.document().source, to),
-        ))
+        let doc = self.engine.document();
+        let byte =
+            |at| doc.source_index().checked_byte(&doc.source, at).ok_or("passage splits a UTF-16 surrogate pair");
+        Ok(Span::new(byte(from)?, byte(to)?))
     }
 
     pub fn visible(&self, from: usize, to: usize, enabled: &str) -> Result<VisibleReview, &'static str> {
@@ -261,18 +296,20 @@ impl BrowserManuscript {
             return Err("Choose available finding types.");
         }
         let enabled: HashSet<_> = enabled.iter().map(String::as_str).collect();
-        let mut selected = Vec::new();
         let mut rule_counts = BTreeMap::new();
-        self.visit(Some(span), |finding| {
-            *rule_counts.entry(finding.rule).or_default() += 1;
-            if enabled.contains(finding.rule) {
-                selected.push(finding);
-            }
+        let selected = self.first_findings(Some(span), VISIBLE_FINDINGS, |rule| {
+            *rule_counts.entry(rule).or_default() += 1;
+            enabled.contains(rule)
         });
-        selected.sort_unstable_by_key(|f| (f.span, f.rule));
-        let total = selected.len();
-        let findings = self.views(&selected[..total.min(1000)]);
-        Ok(VisibleReview { findings, total, truncated: total > 1000, rule_counts, complete: self.is_finished() })
+        let total = enabled.iter().filter_map(|&rule| rule_counts.get(rule)).sum();
+        Ok(VisibleReview {
+            findings: self.views(&selected),
+            total,
+            truncated: total > selected.len(),
+            rule_counts,
+            complete: self.is_finished(),
+            review: self.review_status(),
+        })
     }
 
     fn dismissed(&self) -> &Dismissed {
@@ -281,6 +318,29 @@ impl BrowserManuscript {
 
     fn visit<'a>(&'a self, visible: Option<Span>, visit: impl FnMut(FindingRef<'a>)) {
         review::visit(&self.engine, self.dismissed(), self.project.config.review.confidence, visible, visit);
+    }
+
+    fn first_findings<'a>(
+        &'a self,
+        visible: Option<Span>,
+        limit: usize,
+        mut include: impl FnMut(&'static str) -> bool,
+    ) -> Vec<FindingRef<'a>> {
+        let order = |f: &FindingRef<'a>| (f.span, f.rule, f.message);
+        let mut selected = Vec::new();
+        self.visit(visible, |finding| {
+            if include(finding.rule) {
+                selected.push(finding);
+                // Later diagnostics can precede earlier ones. Keep the first page of each two-page batch.
+                if selected.len() == 2 * limit {
+                    selected.select_nth_unstable_by_key(limit, order);
+                    selected.truncate(limit);
+                }
+            }
+        });
+        selected.sort_unstable_by_key(order);
+        selected.truncate(limit);
+        selected
     }
 
     fn views(&self, findings: &[FindingRef<'_>]) -> Vec<FindingView> {
@@ -315,23 +375,14 @@ impl BrowserManuscript {
     }
 
     pub fn legacy_analysis(&self) -> LegacyAnalysis {
-        let mut selected = Vec::new();
-        self.visit(None, |finding| {
-            let position =
-                selected.partition_point(|f: &FindingRef<'_>| (f.span, f.rule) < (finding.span, finding.rule));
-            if position < LEGACY_FINDINGS {
-                if selected.len() == LEGACY_FINDINGS {
-                    selected.pop();
-                }
-                selected.insert(position, finding);
-            }
-        });
+        let selected = self.first_findings(None, LEGACY_FINDINGS, |_| true);
         LegacyAnalysis {
             words: self.counts.words,
             sentences: self.counts.sentences,
             paragraphs: self.counts.paragraphs,
             findings: self.views(&selected),
-            truncated: self.rule_counts.values().sum::<usize>() > LEGACY_FINDINGS,
+            truncated: self.review_total() > LEGACY_FINDINGS,
+            review: self.review_status(),
         }
     }
 }
@@ -367,12 +418,7 @@ fn views(
             let start = source_index.position(&doc.source, finding.span.start);
             let end = source_index.position(&doc.source, finding.span.end);
             let utf16 = |byte| source_index.position(&doc.source, byte).utf16;
-            let paragraph = doc.paragraphs.get(doc.paragraphs.partition_point(|p| p.span.end <= finding.span.start));
-            let sentence = paragraph
-                .and_then(|p| p.sentences.get(p.sentences.partition_point(|s| s.span.end <= finding.span.start)));
-            let context = sentence
-                .filter(|sentence| sentence.span.start <= finding.span.start)
-                .map_or(finding.span, |sentence| sentence.span);
+            let context = doc.sentence_at(finding.span.start).map_or(finding.span, |s| s.span);
             FindingView {
                 rule: finding.rule,
                 message: finding.message.to_owned(),
@@ -409,3 +455,103 @@ fn excerpt(source: &str, context: Span, at: usize) -> String {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod review_tests {
+    use super::*;
+    use bluepencil::{Coverage, Diagnostic, engine::Assessment};
+
+    #[test]
+    fn bounded_reviews_keep_reading_order_and_total_counts() {
+        let line = "She moved very slowly.\n\n";
+        let source = line.repeat(VISIBLE_FINDINGS + 1);
+        let mut book = BrowserManuscript::new(&source, Format::Plain, BROWSER_INPUT_BYTES).unwrap();
+        book.project.config.review.confidence = 0;
+        let config = AnalysisConfig {
+            diagnostics: vec![Diagnostic::Hedges, Diagnostic::Adverbs, Diagnostic::Starters],
+            ..book.engine.config().clone()
+        };
+        book.engine.configure(config).unwrap();
+        while !book.is_finished() {
+            book.advance().unwrap();
+        }
+        for count in [VISIBLE_FINDINGS - 1, VISIBLE_FINDINGS, VISIBLE_FINDINGS + 1] {
+            let page = book.visible(0, count * line.len(), r#"["intensifier"]"#).unwrap();
+            assert_eq!(page.total, count);
+            assert_eq!(page.truncated, count > VISIBLE_FINDINGS);
+            assert_eq!(page.rule_counts["adverb"], count);
+            assert_eq!(page.findings.len(), count.min(VISIBLE_FINDINGS));
+        }
+        let all = review::findings(&book.engine, book.dismissed(), 0, None);
+        assert!(all.len() > 2 * VISIBLE_FINDINGS);
+        let rules = serde_json::to_string(&rule_names().collect::<Vec<_>>()).unwrap();
+        let page = book.visible(0, source.len(), &rules).unwrap();
+        assert_eq!(page.total, all.len());
+        let legacy = book.legacy_analysis();
+        for (limit, findings) in [(VISIBLE_FINDINGS, page.findings), (LEGACY_FINDINGS, legacy.findings)] {
+            assert_eq!(findings.len(), limit);
+            for (view, expected) in findings.iter().zip(&all) {
+                assert_eq!(
+                    (view.start, view.rule, view.message.as_str()),
+                    (expected.span.start, expected.rule, expected.message)
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn completed_progress_counts_only_reviewed_findings() {
+        let mut book = BrowserManuscript::new("She moved very slowly.", Format::Plain, BROWSER_INPUT_BYTES).unwrap();
+        let config = "[[dismiss]]\npassage = \"She moved very slowly.\"";
+        book.configure(config, &HashMap::new()).unwrap();
+        while !book.is_finished() {
+            assert_eq!(book.progress().total_findings, book.engine.finding_count());
+            book.advance().unwrap();
+        }
+        assert!(book.engine.finding_count() > 0);
+        assert_eq!(book.progress().total_findings, 0);
+        assert_eq!(book.summary().unwrap().total_findings, 0);
+    }
+
+    #[test]
+    fn evidence_removal_at_the_same_revision_retires_charts_and_review_results() {
+        let mut book = BrowserManuscript::new("“Wait,” she whispered.", Format::Plain, BROWSER_INPUT_BYTES).unwrap();
+        while !book.is_finished() {
+            book.advance().unwrap();
+        }
+        let stamp = book.summary().unwrap().review.graph_stamp;
+        assert!(book.chart_data.get().is_some());
+        let cleared = book.engine.clear_graph(stamp).unwrap();
+        assert_eq!(cleared.graph_stamp.revision, stamp.revision);
+        assert_ne!(cleared.graph_stamp.generation, stamp.generation);
+        assert!(book.summary().is_err());
+        assert!(book.chart(0, 0, "whole", "auto").is_err());
+        assert!(!book.progress().complete);
+        while !book.is_finished() {
+            book.advance().unwrap();
+        }
+        assert!(book.chart_data.get().is_none());
+        let visible = book.visible(0, 0, "[]").unwrap();
+        assert!(visible.complete);
+        assert_eq!(visible.review.graph_stamp, cleared.graph_stamp);
+        assert_eq!(visible.review.evidence.speech, Coverage::Pending);
+        assert!(
+            visible.review.status.iter().any(|rule| {
+                rule.diagnostic == Diagnostic::DialogueTags && rule.assessment == Assessment::Unassessed
+            })
+        );
+        let summary = serde_json::to_value(book.summary().unwrap()).unwrap();
+        assert_eq!(summary["graph_stamp"]["generation"], cleared.graph_stamp.generation);
+        assert_eq!(summary["evidence"]["speech"], "pending");
+        assert!(summary["status"].is_array());
+    }
+
+    #[test]
+    fn browser_passage_queries_reject_split_surrogates() {
+        let mut book = BrowserManuscript::new("🌊 Café.", Format::Plain, BROWSER_INPUT_BYTES).unwrap();
+        assert!(book.visible(0, 1, "[]").is_err());
+        assert!(book.prioritize(1, 2).is_err());
+        assert!(book.replace(1, 2, "a").is_err());
+        assert_eq!(book.byte_range(0, 2).unwrap(), Span::new(0, 4));
+    }
+}

@@ -14,6 +14,9 @@ window = 50
 min_length = 4
 # Names and places are skipped unless this is true.
 include_names = false
+include_dialogue = true
+# In Chinese, compare adjacent character pairs.
+character_echoes = false
 ignore = []
 
 [repeats]

@@ -20,26 +20,64 @@ const DISMISS = "bluepencil.dismissFinding";
 let client: LanguageClient | undefined;
 let output: vscode.OutputChannel;
 let diagnostics: vscode.DiagnosticCollection;
+let coverageStatus: vscode.StatusBarItem;
 let lspUnavailableWarned = false;
 interface BundledSession {
+    readonly id: number;
+    readonly document: vscode.TextDocument;
     worker: Worker;
     version: number;
     generation: number;
+    configuration: number;
     /** What the Problems panel shows for this document now. */
     shown: { finding: BundledFinding; diagnostic: vscode.Diagnostic }[];
     /** The configuration in use and the word lists it names. */
     files: string[];
     configError?: string;
+    speechNotice: string | undefined;
     reports: Map<number, { resolve: (analysis: BundledAnalysis) => void; reject: (error: Error) => void }>;
 }
 const sessions = new Map<string, BundledSession>();
 const watchers = new Map<string, vscode.FileSystemWatcher>();
+let nextSession = 0;
 let nextReport = 0;
+
+function dialogueNotice(review: unknown): string | undefined {
+    if (typeof review !== "object" || review === null || !("evidence" in review)) return;
+    const evidence = review.evidence;
+    if (typeof evidence !== "object" || evidence === null || !("speech" in evidence)) return;
+    switch (evidence.speech) {
+        case "partial": return "Dialogue checks covered only part of this manuscript.";
+        case "failed": return "Dialogue checks failed.";
+        case "unsupported": return "Dialogue checks are unavailable for this language.";
+        case "pending": return "Dialogue checks are pending.";
+        default: return;
+    }
+}
+
+function showCoverage(): void {
+    const doc = vscode.window.activeTextEditor?.document;
+    const notice = doc && sessions.get(doc.uri.toString())?.speechNotice;
+    if (!notice || isLspRunning()) {
+        coverageStatus.hide();
+        return;
+    }
+    coverageStatus.tooltip = notice;
+    coverageStatus.show();
+}
+
+function clearResults(session: BundledSession): void {
+    diagnostics.delete(session.document.uri);
+    session.shown = [];
+    session.speechNotice = undefined;
+    showCoverage();
+}
 
 function closeSession(key: string): void {
     const session = sessions.get(key);
     if (!session) return;
     sessions.delete(key);
+    showCoverage();
     diagnostics.delete(vscode.Uri.parse(key));
     for (const report of session.reports.values()) report.reject(new Error("Analysis session closed."));
     session.reports.clear();
@@ -77,11 +115,17 @@ function viewportFor(doc: vscode.TextDocument): { from: number; to: number } {
     const last = doc.lineAt(doc.lineCount-1);
     const length = doc.offsetAt(last.range.end);
     const editor = vscode.window.visibleTextEditors.find(editor => editor.document.uri.toString() === doc.uri.toString());
-    if (!editor || !editor.visibleRanges.length) return { from: 0, to: Math.min(5000, length) };
-    return {
-        from: Math.max(0, doc.offsetAt(editor.visibleRanges[0].start)-500),
-        to: Math.min(length, doc.offsetAt(editor.visibleRanges[editor.visibleRanges.length-1].end)+500),
+    const start = editor?.visibleRanges[0]?.start;
+    const end = editor?.visibleRanges.at(-1)?.end;
+    const from = start ? Math.max(0, doc.offsetAt(start) - 500) : 0;
+    const to = Math.min(length, end ? doc.offsetAt(end) + 500 : 5000);
+    const splitsPair = (offset: number) => {
+        const at = doc.positionAt(offset);
+        return at.character > 0 && /[\uD800-\uDBFF][\uDC00-\uDFFF]/.test(
+            doc.lineAt(at.line).text.slice(at.character - 1, at.character + 1),
+        );
     };
+    return { from: splitsPair(from) ? from - 1 : from, to: splitsPair(to) ? to + 1 : to };
 }
 
 interface OffsetRange {
@@ -104,6 +148,7 @@ interface BundledAnalysis {
     sentences: number;
     findings: BundledFinding[];
     truncated: boolean;
+    evidence?: unknown;
 }
 
 /** bluepencil's `list_command` JSON shape: { total, per_1k_words, summary, findings }. */
@@ -128,7 +173,10 @@ interface ListCommandOutput {
 export function activate(context: vscode.ExtensionContext): void {
     output = vscode.window.createOutputChannel("bluepencil");
     diagnostics = vscode.languages.createDiagnosticCollection("bluepencil");
-    context.subscriptions.push(output, diagnostics);
+    coverageStatus = vscode.window.createStatusBarItem("bluepencil.coverage", vscode.StatusBarAlignment.Left);
+    coverageStatus.name = "bluepencil dialogue checks";
+    coverageStatus.text = "$(warning) bluepencil · Dialogue checks incomplete";
+    context.subscriptions.push(output, diagnostics, coverageStatus, vscode.window.onDidChangeActiveTextEditor(showCoverage));
 
     context.subscriptions.push(
         vscode.commands.registerCommand("bluepencil.checkFile", () => runCliCheckOnActiveEditor()),
@@ -159,13 +207,13 @@ export function activate(context: vscode.ExtensionContext): void {
             closeSession(document.uri.toString());
             return;
         }
-        diagnostics.delete(document.uri);
         const session = sessions.get(document.uri.toString());
         if (!session) {
+            diagnostics.delete(document.uri);
             runBundledCheck(document);
             return;
         }
-        session.shown = [];
+        clearResults(session);
         session.version = document.version;
         session.worker.postMessage({ type: "edit", generation: ++session.generation, version: document.version, viewport: viewportFor(document),
             changes: [...contentChanges].sort((a,b) => b.rangeOffset-a.rangeOffset).map(change => ({
@@ -316,17 +364,27 @@ function ensureSession(doc: vscode.TextDocument): BundledSession {
     if (existing) return existing;
     if (sessions.size >= 4) closeSession(sessions.keys().next().value!);
     const session: BundledSession = {
+        id: ++nextSession,
+        document: doc,
         worker: new Worker(join(__dirname, "analysis-worker.js")),
         version: doc.version,
         generation: 0,
+        configuration: 0,
         shown: [],
         files: [],
+        speechNotice: undefined,
         reports: new Map(),
     };
     sessions.set(key, session);
     session.worker.on("message", message => {
         if (sessions.get(key) !== session) return;
         if (message.type === "project") {
+            const configuration: unknown = message.configuration;
+            if (typeof configuration !== "number" || !Number.isSafeInteger(configuration) || configuration < session.configuration) return;
+            if (configuration !== session.configuration) {
+                session.configuration = configuration;
+                clearResults(session);
+            }
             session.files = message.files;
             watchProjects();
             // Documents that share a broken configuration report it once.
@@ -340,23 +398,29 @@ function ensureSession(doc: vscode.TextDocument): BundledSession {
             else refreshProjects();
             return;
         }
+        const current = message.version === doc.version && message.generation === session.generation
+            && message.configuration === session.configuration;
         if (message.type === "report" || message.id !== undefined) {
             const request = session.reports.get(message.id);
             if (request) {
                 session.reports.delete(message.id);
-                if (message.type === "error" || message.version !== doc.version || message.generation !== session.generation) request.reject(new Error(message.message || "Manuscript changed during the report."));
+                if (message.type === "error" || !current) request.reject(new Error(message.message || "Manuscript changed during the report."));
                 else request.resolve(message.analysis);
             }
+            return;
         }
-        if (message.version !== doc.version || message.generation !== session.generation || isLspRunning()) return;
-        if (message.type === "findings") {
+        if (!current || isLspRunning()) return;
+        if (message.type === "coverage") {
+            session.speechNotice = dialogueNotice(message);
+            showCoverage();
+        } else if (message.type === "findings") {
             session.shown = (message.findings as BundledFinding[]).map(finding => ({ finding, diagnostic: bundledDiagnostic(doc, finding) }));
             diagnostics.set(doc.uri, session.shown.map(({ diagnostic }) => diagnostic));
         } else if (message.type === "error") {
             session.shown = [];
             diagnostics.delete(doc.uri);
             output.appendLine(`bluepencil could not analyze ${doc.uri.fsPath}: ${message.message}`);
-            if (message.id === undefined) closeSession(key);
+            closeSession(key);
         }
     });
     session.worker.on("error", error => {
@@ -393,8 +457,9 @@ function bundledDiagnostic(doc: vscode.TextDocument, finding: BundledFinding): v
 
 function provideCodeActions(doc: vscode.TextDocument, at: vscode.Range): vscode.CodeAction[] {
     if (isLspRunning()) return [];
-    const shown = sessions.get(doc.uri.toString())?.shown ?? [];
-    const touched = shown.filter(({ diagnostic }) => diagnostic.range.intersection(at));
+    const session = sessions.get(doc.uri.toString());
+    if (!session || session.document !== doc || session.version !== doc.version || session.configError) return [];
+    const touched = session.shown.filter(({ diagnostic }) => diagnostic.range.intersection(at));
     const edits = touched.flatMap(({ finding: { fix }, diagnostic }) => {
         if (!fix) return [];
         const action = new vscode.CodeAction(fix.title, vscode.CodeActionKind.QuickFix);
@@ -409,24 +474,37 @@ function provideCodeActions(doc: vscode.TextDocument, at: vscode.Range): vscode.
         if (!passage) return [];
         const title = `Dismiss “${label}” in this sentence`;
         const action = new vscode.CodeAction(title, vscode.CodeActionKind.QuickFix);
-        action.command = { title, command: DISMISS, arguments: [doc.uri.toString(), passage, rule] };
+        action.command = {
+            title, command: DISMISS,
+            arguments: [doc.uri.toString(), passage, rule, session.id, session.version, session.generation, session.configuration],
+        };
         action.diagnostics = [diagnostic];
         return [action];
     });
     return [...edits, ...dismissals];
 }
 
-function dismissFinding(key: string, passage: string, rule: string): void {
-    const session = sessions.get(key);
-    if (!session) return;
+function dismissFinding(
+    key: unknown, passage: unknown, rule: unknown, sessionId: unknown,
+    version: unknown, generation: unknown, configuration: unknown,
+): void {
+    const session = typeof key === "string" ? sessions.get(key) : undefined;
+    if (!session || session.id !== sessionId || session.document.isClosed || session.document.uri.scheme !== "file"
+        || session.document.version !== version || session.version !== version || session.generation !== generation
+        || session.configuration !== configuration || session.configError || isLspRunning() || usesCli(session.document)
+        || typeof passage !== "string" || !passage || typeof rule !== "string"
+        || !session.shown.some(({ finding }) => finding.rule === rule && finding.passage === passage)) {
+        void vscode.window.showWarningMessage("bluepencil: this observation is no longer current.");
+        return;
+    }
     const unsaved = vscode.workspace.textDocuments.find(doc => doc.isDirty && doc.uri.fsPath === session.files[0]);
     if (unsaved) {
         void vscode.window.showWarningMessage(`bluepencil: save ${unsaved.uri.fsPath} first, then dismiss this again.`);
         return;
     }
-    const uri = vscode.Uri.parse(key);
+    const uri = session.document.uri;
     const root = vscode.workspace.getWorkspaceFolder(uri)?.uri.fsPath ?? dirname(uri.fsPath);
-    session.worker.postMessage({ type: "dismiss", passage, rule, root });
+    session.worker.postMessage({ type: "dismiss", version, generation, configuration, passage, rule, root });
 }
 
 function bundledAnalysis(doc: vscode.TextDocument): Promise<BundledAnalysis> {
@@ -535,6 +613,8 @@ async function runReportCommand(): Promise<void> {
             output.clear();
             output.appendLine(`bluepencil · ${editor.document.uri.fsPath}`);
             output.appendLine(`${analysis.words} words · ${analysis.sentences} sentences · ${analysis.findings.length} observations`);
+            const notice = dialogueNotice(analysis);
+            if (notice) output.appendLine(notice);
             output.appendLine("");
             for (const finding of analysis.findings.slice(0, 25)) {
                 const pos = editor.document.positionAt(finding.start);

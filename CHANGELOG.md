@@ -4,12 +4,36 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.11.0] - 2027-01-02
+
 ### Added
 
 - 106 stock and redundant phrases that the bundled lists lacked.
 - `analysis::mixups`: words and set phrases written for one they sound like ("its a pity", "free reign").
 - `analysis::numerals`: digits that count things in prose that spells such numbers out.
 - The global `usage` diagnostic reports both checks in sessions and in `review --all`.
+- Retained sessions can accept a revision-bound Graph read, replace it after a correction or withdraw it. Names, speech and speaker coverage are reported separately. A partial long read includes its gaps.
+- Selected measurements include UTF-8 ranges, editor blocks and counts, nearby repetition, rhythm, raw readability totals, and named BluePencil and Lens scoring methods. SMOG reports the 30 sampled sentences when available.
+- Optional diagnostics cover transitions, pronoun openings, alliteration, vague words, sticky sentences and unclear speakers. Chinese character echoes and excluding dialogue from echoes are opt-in.
+- Local grammar and spelling support project words and parsed repetitions. The optional `harper` feature adds English editor marks and suggestions on Rust 1.96 or newer without requiring Graph.
+
+### Changed
+
+- BluePencil 0.11.0 uses Narrative Graph 0.12.2. Standalone chapter reads reuse existing word boundaries for name and speech ranges. English part-of-speech checks reuse those boundaries and omit grammatical feature strings.
+- Speaker attribution still uses a separate full read. Speaker IDs require a supported turn. Interrupted speech retains separate pieces and a shared reporting span. Raw confidence may be absent. Speaker corrections refresh dependent observations while preserving local findings.
+- `check` computes the measures needed for configured limits. `check --since` uses one Git diff, skips files with no added or modified lines before reading them and continues to skip whole-document limits.
+- Incremental edits reuse word facts and paragraph-level usage counts. The repetition index stores longer phrases only when their shortest tracked prefix repeats. Removing the first paragraph no longer shifts every later occurrence of a repeated phrase.
+- The voice-sensitive part of `usage` remains incomplete while speech is unavailable. CLI and editor reports identify unavailable checks and insufficient samples. Standalone clients can still use automatic extraction. Bare `set_evidence` calls require caller-verified inputs.
+- Default English grammar suggestions favor common adjacent-letter transpositions. The raw dictionary search retains its distance, frequency and lexical ordering.
+- **Rust callers must update token access.** `Document` stores source and prose as `DocumentText` and yields borrowed `SentenceRef` and `WordRef` values from compact tokens. Replace `p.sentences` with `doc.sentences_in(p)`. See the [Rust migration guide](docs/src/library.md#reading-text-and-tokens-in-011).
+- **Delta consumers must apply `suffix_shift` when present.** This single shift covers uniform moves. Explicit owner moves in `relocated` take precedence. In Rust, call `delta.relocate` on each survivor after removals and before additions. See [replaying deltas](docs/src/library.md#retained-sessions).
+- Rust callers using exhaustive config literals should include the new echo settings or use `..Default::default()`. Exhaustive `Diagnostic` matches need `Usage` and the six opt-in variants. `dialogue_tags::Attribution` adds `turn`, `reporting` and `supplied`.
+- Editor dismissals require a current finding. Language clients should return the complete command supplied by `textDocument/codeAction`, including its opaque publication ID. An obsolete command leaves the project configuration unchanged.
+
+### Fixed
+
+- Reading a completed Node session no longer triggers another empty update. Browser clients can request a bounded first batch of findings and still receive the complete filtered count when analysis finishes.
+- Repetition checks respect explicit editor block boundaries, including when a block contains a hard line break. Combining marks and joiners stay with their words in Lens readability counts.
 
 ## [0.10.0] - 2026-12-28
 
@@ -230,7 +254,12 @@ All notable changes to this project are documented here. The format follows [Kee
 - Commands: `nominal`, `tags`, `speakers`, `cast`, `tense`, `pov`, `arc`, `progress`, `config`, `schema`.
 - Model-backed commands `facts` (continuity ledger), `voice` (character voice consistency), and `scenes` (scene audit), and an `--explain` flag on the word-list commands and `echoes`. Each sends the text to the Claude API, is off unless asked for, and pins every cited quote back to a real `file:line:column`. Configured under `[model]`.
 
-[Unreleased]: https://github.com/writerslogic/bluepencil/compare/v0.6.1...HEAD
+[Unreleased]: https://github.com/writerslogic/bluepencil/compare/v0.11.0...HEAD
+[0.11.0]: https://github.com/writerslogic/bluepencil/releases/tag/v0.11.0
+[0.10.0]: https://github.com/writerslogic/bluepencil/releases/tag/v0.10.0
+[0.9.0]: https://github.com/writerslogic/bluepencil/releases/tag/v0.9.0
+[0.8.0]: https://github.com/writerslogic/bluepencil/releases/tag/v0.8.0
+[0.7.0]: https://github.com/writerslogic/bluepencil/releases/tag/v0.7.0
 [0.6.1]: https://github.com/writerslogic/bluepencil/releases/tag/v0.6.1
 [0.6.0]: https://github.com/writerslogic/bluepencil/releases/tag/v0.6.0
 [0.5.0]: https://github.com/writerslogic/bluepencil/releases/tag/v0.5.0

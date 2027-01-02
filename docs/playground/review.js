@@ -3,6 +3,12 @@ export const MAX_INPUT_BYTES = 16 * 1024 * 1024;
 export const rules = {
   homonym: { label: "Possible word mix-up", plural: "Word mix-ups", why: "Check whether a similar-sounding word fits the sentence." },
   numeral: { label: "Number style", plural: "Number styles", why: "The surrounding prose usually spells out counts of this size." },
+  "transition": { label: "Consecutive transitions", plural: "Consecutive transitions", why: "Two sentences open with transitions. Check whether the connection is already clear." },
+  "pronoun-opening": { label: "Pronoun opening", plural: "Pronoun openings", why: "Several sentences begin with pronouns. A different opening may help the rhythm." },
+  "alliteration": { label: "Alliteration", plural: "Alliteration", why: "Several nearby words begin with the same sound. Read the passage aloud to hear the effect." },
+  "vague": { label: "Vague word", plural: "Vague words", why: "A more specific word may help readers picture the scene." },
+  "sticky-sentence": { label: "Connecting words", plural: "Connecting words", why: "Common connecting words make up most of this sentence. Check whether a shorter phrasing works." },
+  "unclear-speaker": { label: "Unclear speaker", plural: "Unclear speakers", why: "A reader may have trouble following who speaks here. A name or action can help." },
   "subject-verb-agreement": { label: "Subject–verb agreement", plural: "Agreement", why: "The verb form can be adjusted to agree with its subject." },
   "repeated-phrase": { label: "Repeated phrase", plural: "Repeated phrases", why: "A phrase of four to six words appears at least three times. Check whether it is a deliberate refrain or a habit." },
   "repeated-starter": { label: "Repeated opening", plural: "Repeated openings", why: "Several narration sentences begin the same way. Repetition can create emphasis; keep it when the rhythm is intentional." },
@@ -33,9 +39,9 @@ export const rules = {
 export const groups = [
   { id: "grammar", label: "Grammar", color: "#a1d5cd", rules: ["subject-verb-agreement", "homonym"] },
   { id: "repetition", label: "Repetition", color: "#9bbfff", rules: ["habit", "echo", "repeated-phrase", "repeated-starter"] },
-  { id: "style", label: "Style", color: "#e2ba75", rules: ["numeral", "nominal", "cliche-idiom", "cliche-fiction", "cliche-essay", "redundancy", "ai-prose", "passive", "filter", "hedge", "filler", "intensifier", "pacing", "adverb"] },
+  { id: "style", label: "Style", color: "#e2ba75", rules: ["transition", "pronoun-opening", "alliteration", "vague", "sticky-sentence", "numeral", "nominal", "cliche-idiom", "cliche-fiction", "cliche-essay", "redundancy", "ai-prose", "passive", "filter", "hedge", "filler", "intensifier", "pacing", "adverb"] },
   { id: "rhythm", label: "Rhythm", color: "#7dcfb2", rules: ["long-sentence", "monotony"] },
-  { id: "dialogue", label: "Dialogue", color: "#e3a3c5", rules: ["dialogue-tag", "dialogue-beat", "adverbial-tag"] },
+  { id: "dialogue", label: "Dialogue", color: "#e3a3c5", rules: ["unclear-speaker", "dialogue-tag", "dialogue-beat", "adverbial-tag"] },
   { id: "narrative", label: "Narrative", color: "#c5a4f4", rules: ["tense-drift", "pov-drift"] },
 ];
 

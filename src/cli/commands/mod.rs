@@ -41,6 +41,8 @@ pub mod trend;
 mod unique;
 mod wdiff;
 
+use std::collections::BTreeMap;
+
 use anyhow::Result;
 use bluepencil::analysis::tally;
 use bluepencil::{Diagnostic, Document, Finding, Lexicons};
@@ -59,13 +61,14 @@ pub fn run(cli: Cli) -> Result<Status> {
         _ => {}
     }
     let ctx = Context::new(&cli.global)?;
-    if diagnostic(&cli.command).is_some_and(|d| !ctx.assesses(d)) {
-        let reason = if Diagnostic::Rhythm.supports(&ctx.language) {
+    let reports_availability = ctx.json && matches!(&cli.command, Command::Readability(_));
+    if !reports_availability && diagnostic(&cli.command).is_some_and(|d| !ctx.analysis.supports(d)) {
+        let reason = if Diagnostic::Rhythm.supports(&ctx.analysis.language) {
             "its word lists and grammar are English"
         } else {
             "it counts words, which this language does not separate with spaces"
         };
-        anyhow::bail!("this command cannot read prose in {} ([project] language): {reason}", ctx.language);
+        anyhow::bail!("this command cannot read prose in {} ([project] language): {reason}", ctx.analysis.language);
     }
     if ctx.explain && !supports_explain(&cli.command) {
         anyhow::bail!(
@@ -167,6 +170,9 @@ pub struct ListOutput {
     pub per_1k_words: f64,
     pub summary: Vec<(String, usize)>,
     pub findings: Vec<output::Located>,
+    /// Incomplete dialogue coverage can affect review scores and notes.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub unassessed: BTreeMap<String, bluepencil::EvidenceStatus>,
 }
 
 /// Shared driver for commands that locate words or phrases from a list.
@@ -176,7 +182,7 @@ pub(crate) fn list_command(ctx: &Context, args: &ListArgs, find: Finder, label: 
     let docs = if explaining { ctx.chaptered_documents(&args.input)? } else { ctx.mechanical_documents(&args.input)? };
     let per_doc: Vec<Vec<Finding>> =
         docs.iter().map(|d| ctx.dismissals.within(d).kept(find(d, &ctx.lexicons))).collect();
-    list_findings(ctx, args, &docs, &per_doc, &[], label)
+    list_findings(ctx, args, &docs, &per_doc, None, label)
 }
 
 /// Prints each document's findings, with notes when asked to explain them.
@@ -185,10 +191,15 @@ fn list_findings(
     args: &ListArgs,
     docs: &[Document],
     per_doc: &[Vec<Finding>],
-    confidence: &[u8],
+    confidence: Option<&[u8]>,
     label: &str,
 ) -> Result<()> {
     let explaining = ctx.explain && !args.summary;
+    let unassessed: BTreeMap<_, _> = docs
+        .iter()
+        .filter(|doc| (confidence.is_some() || explaining) && !doc.complete_speech())
+        .map(|doc| (doc.name.clone(), doc.evidence_status().clone()))
+        .collect();
     let total_words: usize = docs.iter().map(Document::word_count).sum();
     let all: Vec<Finding> = per_doc.iter().flatten().cloned().collect();
     let items: Vec<(&Document, &Finding)> =
@@ -208,7 +219,7 @@ fn list_findings(
         for (located, note) in findings.iter_mut().zip(notes) {
             located.note = note;
         }
-        for (located, &confidence) in findings.iter_mut().zip(confidence) {
+        for (located, &confidence) in findings.iter_mut().zip(confidence.unwrap_or_default()) {
             located.confidence = Some(confidence);
         }
         return output::json::print(&ListOutput {
@@ -216,9 +227,13 @@ fn list_findings(
             per_1k_words: bluepencil::stats::per_thousand(all.len(), total_words),
             summary: tally(&all),
             findings,
+            unassessed,
         });
     }
 
+    for file in unassessed.keys() {
+        eprintln!("Dialogue coverage is incomplete for {file}. Some observations may change.");
+    }
     if args.summary {
         human::ranked(&tally(&all), label, ctx.limit, Some(total_words));
     } else if notes.is_empty() {

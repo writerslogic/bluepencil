@@ -43,3 +43,115 @@ DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
 THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+Third-party resource notices
+
+Dale-Chall familiar-word data (The New Dale-Chall, 1995)
+Source: words/dale-chall 2.0.1, commit cc171e5a515ef67818fa17308dfceff38a21efa4
+Data is embedded into the native library. Original license follows.
+
+Reference: Chall, J. S., and Dale, E. (1995). Readability Revisited: The New
+Dale-Chall Readability Formula. Cambridge, MA: Brookline Books.
+
+Limitations: the table is a snapshot of 2,942 familiar-word entries derived
+from that list (American English, fourth-grade familiarity). Words are matched
+by exact lowercase form, so an inflected form that is not itself listed (for
+example "walked", where only "walk" is listed) counts as unfamiliar, and
+proper nouns count as unfamiliar. Scores therefore run higher than a
+hand-scored application of the published procedure and are suited to comparing
+passages with each other, not to certifying a grade level.
+
+(The MIT License)
+
+Copyright (c) 2014 Titus Wormer <tituswormer@gmail.com>
+
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of this software and associated documentation files (the
+'Software'), to deal in the Software without restriction, including
+without limitation the rights to use, copy, modify, merge, publish,
+distribute, sublicense, and/or sell copies of the Software, and to
+permit persons to whom the Software is furnished to do so, subject to
+the following conditions:
+
+The above copyright notice and this permission notice shall be
+included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED 'AS IS', WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
+IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
+TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
+SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+Spelling word list (data/spelling_words.txt)
+Created from SCOWLv2 (https://github.com/en-wl/wordlist), tag rel-2026.02.25,
+commit 7e99edab8e32f9f9ea2b15f249ca8d4d67237410, with
+  ./scowl word-list 70 A,B,Z,C 5 --deaccent
+then lowercased, reduced to words of three or more ASCII letters, sorted in
+byte order and deduplicated. It does not use the Australian word list.
+SHA-256 of data/spelling_words.txt:
+6a94d01fe0959f3fb4216dc7e8f4961c397e90c2a0e4b20cf89eeb29baa25376
+
+Copyright 2000-2026 by Kevin Atkinson
+
+Permission to use, copy, modify, distribute, and sell any part of SCOWLv2, or
+word lists created from it, is hereby granted without fee, provided that the
+above copyright notice appears in all copies and that both the above
+copyright notice and this notice appear in supporting documentation.  Kevin
+Atkinson makes no representations about the suitability of this database for
+any purpose.  It is provided "as is" without express or implied warranty.
+
+SCOWL is derived from many sources, most of which are in the Public Domain.
+Data from the Corpus of Contemporary American English (COCA) was also used.
+
+All data from COCA comes from 3-gram data that is not freely available;
+however, the usage is within the rights given by the NDA that was signed when
+purchasing the data.  More information on COCA is available at
+https://www.english-corpora.org/coca/.
+
+The primary source of words for SCOWL comes from 12dicts and ENABLE2K.  Both
+are in the Public Domain, but Alan Beale <biljir@pobox.com> deserves special
+credit as he is the author of 12dicts and a major contributor to ENABLE2K.  In
+addition, he gave me an incredible amount of feedback and created a number of
+special lists in order to help improve the overall quality of SCOWL.
+
+Word frequency adjustments (data/lens-frequency.tsv)
+The adjustments reproduce the Lens 50,000-entry table from the bundled English frequencies.
+A zero removes a form. Other rows restore forms missing from the bundled data.
+Original table and credits follow.
+Derived from the wordfreq data set by Robyn Speer and contributors
+(https://github.com/rspeer/wordfreq). The table lists the 50,000 most
+frequent English words with their Zipf frequency, one `word<TAB>zipf` per
+line. The wordfreq release it was taken from is not recorded in this
+repository, and the extraction script is not included.
+SHA-256 of src/substrate/freq_data.txt:
+41e2d20957079b8cf1385cb92c8fe5528645a6db92f10f7c7ab504198f8010fb
+
+License: the data is licensed under Creative Commons Attribution-ShareAlike
+4.0 International (CC BY-SA 4.0), https://creativecommons.org/licenses/by-sa/4.0/
+The data is embedded in this crate's compiled library as a sorted lookup
+table. This notice is the attribution; the table was reduced to its top
+50,000 entries and rounded to two decimals, and no other change is claimed.
+Redistributing the table, or a work that is an adaptation of it, requires the
+same license for the table. The narrative-lens source code remains licensed
+under AGPL-3.0-only; only this table is CC BY-SA 4.0.
+
+The following is taken from the wordfreq README
+(https://github.com/rspeer/wordfreq/blob/master/README.md, as of v3.0.2).
+wordfreq draws on Luminoso's Exquisite Corpus. For English its sources are
+Wikipedia; subtitles (OpenSubtitles 2018 from OPUS, and SUBTLEX); news
+(NewsCrawl 2014 and GlobalVoices); books (Google Books Ngrams 2012); web text
+(OSCAR); Twitter; and Reddit. The wordfreq data files are distributed under
+CC BY-SA 4.0 and the wordfreq code under Apache-2.0. The data is a snapshot of
+language usage through about 2021 (wordfreq 3.x) and is not expected to be
+updated.
+
+Credits requested by the wordfreq README:
+- Google Books Ngram Viewer is the source of the books data
+  (https://books.google.com/ngrams).
+- SUBTLEX (Brysbaert et al.): the SUBTLEX authors are credited, and SUBTLEX
+  is freely available data.
+- Subtitle data is used with attribution to OpenSubtitles.
+- The Leeds Internet Corpus, Wikipedia and ParaCrawl are named as
+  CC-licensed sources.

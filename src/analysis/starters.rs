@@ -12,32 +12,36 @@ pub struct Starters {
     pub findings: Vec<Finding>,
 }
 
-fn opening(sentence: &crate::Sentence) -> Option<(&str, usize)> {
+fn opening(sentence: crate::SentenceRef<'_>) -> Option<(&str, usize)> {
     sentence.words.first().map(|word| (word.lower.as_str(), 1))
 }
 
 /// Opening words of sentences and paragraphs, plus runs of `run`+ consecutive sentences
 /// that open with the same word.
 pub fn starters(doc: &Document, run: usize) -> Starters {
+    Starters {
+        sentence: ranked(doc.sentences().filter_map(opening)),
+        paragraph: ranked(doc.paragraphs.iter().filter_map(|p| doc.sentences_in(p).next()).filter_map(opening)),
+        findings: repeated_openers(doc, run),
+    }
+}
+
+/// Runs of at least `run` consecutive sentences opening with the same word, in document order.
+pub fn repeated_openers(doc: &Document, run: usize) -> Vec<Finding> {
     let mut findings = Vec::new();
     let mut stream = StarterStream::new(run);
     for p in &doc.paragraphs {
-        for index in 0..p.sentences.len() {
-            stream.observe(&doc.prose, p, index, &mut findings);
+        for index in 0..p.sentence_count() {
+            stream.observe(doc, p, index, &mut findings);
         }
     }
-    stream.finish(&mut findings);
-
-    Starters {
-        sentence: ranked(doc.sentences().filter_map(opening)),
-        paragraph: ranked(doc.paragraphs.iter().filter_map(|p| p.sentences.first()).filter_map(opening)),
-        findings,
-    }
+    stream.finish(doc, &mut findings);
+    findings
 }
 
 pub(crate) struct StarterStream {
     min_run: usize,
-    active: Option<(std::sync::Arc<String>, Option<usize>, Span, usize)>,
+    active: Option<(u32, Option<usize>, Span, usize)>,
 }
 
 impl StarterStream {
@@ -45,27 +49,28 @@ impl StarterStream {
         Self { min_run, active: None }
     }
 
-    pub(crate) fn observe(&mut self, prose: &str, p: &crate::Paragraph, index: usize, out: &mut Vec<Finding>) {
-        let s = &p.sentences[index];
+    pub(crate) fn observe(&mut self, doc: &Document, p: &crate::Paragraph, index: usize, out: &mut Vec<Finding>) {
+        let s = doc.sentence(p, index);
         let Some(word) = s.words.first() else { return };
-        if super::echoes::breaks_run(prose, p, index) {
-            self.finish(out);
+        if super::echoes::breaks_run(doc, p, index) {
+            self.finish(doc, out);
         } else if let Some((start, section, span, count)) = &mut self.active
             && *section == p.section
-            && std::sync::Arc::ptr_eq(start, &word.lower)
+            && *start == word.sym
         {
             span.end = s.span.end;
             *count += 1;
         } else {
-            self.finish(out);
-            self.active = Some((word.lower.clone(), p.section, s.span, 1));
+            self.finish(doc, out);
+            self.active = Some((word.sym, p.section, s.span, 1));
         }
     }
 
-    pub(crate) fn finish(&mut self, out: &mut Vec<Finding>) {
-        if let Some((word, _, span, count)) = self.active.take()
+    pub(crate) fn finish(&mut self, doc: &Document, out: &mut Vec<Finding>) {
+        if let Some((sym, _, span, count)) = self.active.take()
             && count >= self.min_run
         {
+            let word = doc.lower(sym);
             out.push(Finding {
                 rule: "repeated-starter",
                 message: format!("{count} sentences in a row start with \"{word}\""),

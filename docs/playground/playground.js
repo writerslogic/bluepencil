@@ -284,6 +284,11 @@ function scheduleViewport() {
   frame = requestAnimationFrame(() => {
     frame = undefined;
     viewport = editor.range();
+    const doc = editor.view.state.doc;
+    const splitsPair = (at) => at > 0 && at < doc.length
+      && /[\uD800-\uDBFF][\uDC00-\uDFFF]/.test(doc.sliceString(at - 1, at + 1));
+    if (splitsPair(viewport.from)) viewport.from--;
+    if (splitsPair(viewport.to)) viewport.to++;
     chart.viewport(viewport);
     if (!summary || !worker) return;
     const key = `${revision}:${viewport.from}:${viewport.to}:${[...enabled].join(",")}`;
@@ -325,14 +330,26 @@ function applyVisible(result) {
   renderViewportStatus();
 }
 
+function dialogueNotice(review) {
+  switch (review?.evidence?.speech) {
+    case "partial": return "Dialogue checks covered only part of this manuscript.";
+    case "failed": return "Dialogue checks failed.";
+    case "unsupported": return "Dialogue checks are unavailable for this language.";
+    case "pending": return "Dialogue checks are pending.";
+    default: return "";
+  }
+}
+
 function renderViewportStatus() {
   const result = visibleResult;
   const lines = `lines ${number(viewport.fromLine)}–${number(viewport.toLine)} + buffer`;
+  const limited = result.complete && dialogueNotice(result);
+  const empty = limited ? "No observations from available checks" : "No observations";
   status.textContent = result.total
     ? `${number(result.total)} observations near this passage · ${lines}${result.truncated ? " · showing the first 1,000" : ""}`
-    : `${enabled.size ? "No observations" : "Highlights hidden"} near this passage · ${lines}`;
-  status.title = status.textContent;
+    : `${enabled.size ? empty : "Highlights hidden"} near this passage · ${lines}`;
   if (result.complete === false) status.textContent += " · analysis is still running";
+  status.title = status.textContent;
 }
 
 function stopWorker() {
@@ -407,8 +424,16 @@ function run() {
         running = false;
         button.disabled = false;
         cancelButton.hidden = true;
-        if (notice.dataset.kind === "progress") notice.hidden = true;
         summary = data.summary;
+        if (notice.hidden || notice.dataset.kind !== "error") {
+          const warning = dialogueNotice(summary);
+          notice.hidden = !warning;
+          if (warning) {
+            notice.dataset.kind = "coverage";
+            noticeMessage.textContent = warning;
+            progress.hidden = true;
+          }
+        }
         lastViewportKey = "";
         chart.describe(summary);
         stats.textContent = `${number(summary.words)} words · ${number(summary.total_findings)} observations`;

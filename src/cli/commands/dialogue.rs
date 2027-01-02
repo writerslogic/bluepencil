@@ -1,4 +1,5 @@
 use anyhow::Result;
+use bluepencil::EvidenceStatus;
 use bluepencil::analysis::dialogue::{DialogueRatio, by_section, ratio};
 use schemars::JsonSchema;
 use serde::Serialize;
@@ -19,8 +20,11 @@ pub struct DialogueSection {
 #[derive(Serialize, JsonSchema)]
 pub struct DialogueOutput {
     pub file: String,
-    pub dialogue: DialogueRatio,
+    pub dialogue: Option<DialogueRatio>,
     pub sections: Vec<DialogueSection>,
+    /// Present when speech could not be assessed across this file.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub evidence: Option<EvidenceStatus>,
 }
 
 pub fn run(ctx: &Context, input: &Input) -> Result<()> {
@@ -29,11 +33,19 @@ pub fn run(ctx: &Context, input: &Input) -> Result<()> {
         let out: Vec<_> = docs
             .iter()
             .map(|d| {
+                if !d.complete_speech() {
+                    return DialogueOutput {
+                        file: d.name.clone(),
+                        dialogue: None,
+                        sections: Vec::new(),
+                        evidence: Some(d.evidence_status().clone()),
+                    };
+                }
                 let sections: Vec<_> = by_section(d)
                     .into_iter()
                     .map(|(section, dialogue)| DialogueSection { section, dialogue })
                     .collect();
-                DialogueOutput { file: d.name.clone(), dialogue: ratio(d), sections }
+                DialogueOutput { file: d.name.clone(), dialogue: Some(ratio(d)), sections, evidence: None }
             })
             .collect();
         return json::print(&out);
@@ -56,6 +68,16 @@ pub fn run(ctx: &Context, input: &Input) -> Result<()> {
     };
     let mut total = DialogueRatio::default();
     for d in &docs {
+        if !d.complete_speech() {
+            t.row(vec![
+                d.name.clone(),
+                "n/a".into(),
+                "n/a".into(),
+                "n/a".into(),
+                "Speech coverage unavailable or incomplete".into(),
+            ]);
+            continue;
+        }
         let r = ratio(d);
         total = total.merge(r);
         t.row(cells(d.name.clone(), &r));
@@ -66,7 +88,7 @@ pub fn run(ctx: &Context, input: &Input) -> Result<()> {
             }
         }
     }
-    if docs.len() > 1 {
+    if docs.len() > 1 && docs.iter().all(|doc| doc.complete_speech()) {
         t.row(cells("total".into(), &total));
     }
     t.print();

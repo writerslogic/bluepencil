@@ -135,12 +135,14 @@ fn main() {
         ..Default::default()
     };
     let mut full = Vec::new();
+    let mut initial_queue = 0;
     let mut first = Vec::new();
     let mut retained = None;
     let initial_allocated = ALLOCATED.load(Relaxed);
     for pass in 0..passes {
         let start = Instant::now();
         let mut engine = session(source.clone(), config.clone());
+        initial_queue = initial_queue.max(engine.pending());
         first.extend(drain(&mut engine, start));
         std::hint::black_box(engine.measurements(true));
         full.push(ms(start.elapsed()));
@@ -151,6 +153,7 @@ fn main() {
     let full_allocations = ALLOCATED.load(Relaxed) - initial_allocated;
     let before = retained.as_ref().map(|engine| engine.counters().clone());
     let mut submission = Vec::new();
+    let mut edit_queue = 0;
     let mut useful = Vec::new();
     let mut complete = Vec::new();
     let mut unchanged = Vec::new();
@@ -170,6 +173,7 @@ fn main() {
             &mut fresh
         };
         submission.push(ms(start.elapsed()));
+        edit_queue = edit_queue.max(engine.pending());
         useful.extend(drain(engine, start));
         let measurements = std::hint::black_box(engine.measurements(true));
         complete.push(ms(start.elapsed()));
@@ -198,6 +202,7 @@ fn main() {
             "submission":percentiles(submission),"localized_useful":percentiles(useful),"incremental_complete":percentiles(complete),
             "unchanged":percentiles(unchanged),"cancellation":percentiles(cancel),"words_per_second":throughput,
             "retained_bytes_estimate":retained_bytes,"peak_rss_kib":peak_rss_kib,
+            "peak_pending_after_submission":{"initial":initial_queue,"edit":edit_queue},
             "allocation_volume_bytes":{"full_trials":full_allocations,"edit_trials":edit_allocations},
             "work_before_edits":before,"work_after_edits":after,
         })

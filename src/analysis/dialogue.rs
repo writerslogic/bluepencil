@@ -31,7 +31,7 @@ pub fn by_section(doc: &Document) -> Vec<(String, DialogueRatio)> {
 }
 
 pub(crate) fn of(doc: &Document, paragraphs: &[Paragraph]) -> DialogueRatio {
-    let words = || paragraphs.iter().flat_map(|p| &p.sentences).flat_map(|s| &s.words);
-    let spoken = words().filter(|w| doc.in_dialogue(w.span)).count();
-    DialogueRatio::new(spoken, words().count() - spoken)
+    let words: usize = paragraphs.iter().map(Paragraph::word_count).sum();
+    let spoken = paragraphs.iter().flat_map(|p| doc.words_in(p)).filter(|w| doc.in_dialogue(w.span)).count();
+    DialogueRatio::new(spoken, words - spoken)
 }

@@ -1,25 +1,132 @@
+use std::collections::{BTreeMap, btree_map::Entry};
+use std::io::{BufRead, BufReader};
 use std::ops::RangeInclusive;
-use std::path::Path;
-use std::process::Command;
+#[cfg(unix)]
+use std::os::unix::ffi::OsStrExt;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
 
-use anyhow::{Context as _, Result, bail};
+use anyhow::{Context as _, Result, bail, ensure};
 use bluepencil::{Document, Format};
 
-/// Line ranges (1-based, inclusive) added or modified in `name` since `since`, read from
-/// `git diff --unified=0`'s hunk headers. A hunk with zero added lines (a pure deletion)
-/// contributes nothing, since there's nothing left in the current file to check.
-pub fn changed_lines(since: &str, name: &str) -> Result<Vec<RangeInclusive<usize>>> {
+type FileSlots = BTreeMap<PathBuf, Vec<usize>>;
+
+/// One set of current-side, one-based inclusive ranges per input, in input order.
+pub fn changed_lines(since: &str, paths: &[PathBuf]) -> Result<Vec<Vec<RangeInclusive<usize>>>> {
     reject_option(since)?;
-    let git_path = repo_relative_path(name)?;
-    // `:/` anchors the pathspec at the repo root; git resolves pathspecs from the working directory.
-    let output = Command::new("git")
-        .args(["diff", "--unified=0", "--no-color", since, "--", &format!(":/{git_path}")])
-        .output()?;
-    if !output.status.success() {
-        bail!("git diff failed: {}", String::from_utf8_lossy(&output.stderr));
+    if paths.is_empty() {
+        return Ok(Vec::new());
     }
-    let text = String::from_utf8_lossy(&output.stdout);
-    Ok(text.lines().filter_map(parse_hunk_header).collect())
+    let root = git_output(&["rev-parse", "--show-toplevel"])?;
+    let root = Path::new(root.trim_end_matches(['\r', '\n'])).canonicalize()?;
+    let mut directories = BTreeMap::new();
+    let mut files = FileSlots::new();
+    for (slot, path) in paths.iter().enumerate() {
+        let parent = path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
+        if let Entry::Vacant(entry) = directories.entry(parent) {
+            let absolute = parent.canonicalize().with_context(|| format!("resolving {}", parent.display()))?;
+            let relative = absolute
+                .strip_prefix(&root)
+                .with_context(|| format!("{} is outside the git repository", path.display()))?;
+            entry.insert(relative.to_owned());
+        }
+        let name = path.file_name().with_context(|| format!("{} has no file name", path.display()))?;
+        let relative = directories[parent].join(name);
+        #[cfg(windows)]
+        let relative = PathBuf::from(relative.to_string_lossy().replace('\\', "/"));
+        files.entry(relative).or_default().push(slot);
+    }
+
+    let mut child = Command::new("git")
+        .current_dir(&root)
+        .args(["--literal-pathspecs", "diff", "--patch-with-raw", "-z", "--unified=0", "--inter-hunk-context=0"])
+        .args(["--no-relative", "--no-renames", "--no-color", "--no-ext-diff", "--no-textconv", "--submodule=short"])
+        .args([since, "--"])
+        .args(pathspecs(&files))
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .spawn()
+        .context("running git diff")?;
+    let mut ranges = vec![Vec::new(); paths.len()];
+    let output = child.stdout.take().expect("git diff stdout is piped");
+    let parsed = read_patch(BufReader::new(output), &files, &mut ranges);
+    let status = child.wait().context("waiting for git diff")?;
+    parsed?;
+    ensure!(status.success(), "git diff failed: {status}");
+    Ok(ranges)
+}
+
+/// Keep the command line below the Windows limit. Widen to parent directories only
+/// as needed. The raw path lookup still restricts results to the requested files.
+fn pathspecs(files: &FileSlots) -> Vec<&Path> {
+    let mut paths: Vec<_> = files.keys().map(PathBuf::as_path).collect();
+    while paths.iter().map(|path| path.as_os_str().len() + 3).sum::<usize>() > 24 * 1024 {
+        let mut widened = false;
+        for path in &mut paths {
+            if let Some(parent) = (*path).parent().filter(|p| !p.as_os_str().is_empty()) {
+                *path = parent;
+                widened = true;
+            }
+        }
+        if !widened {
+            return vec![Path::new(".")];
+        }
+        paths.sort_unstable();
+        paths.dedup();
+    }
+    paths
+}
+
+fn read_patch(mut input: impl BufRead, files: &FileSlots, ranges: &mut [Vec<RangeInclusive<usize>>]) -> Result<()> {
+    // --patch-with-raw -z emits an ordered list of unquoted names before the patch.
+    // With renames disabled every record has one name, even when it contains a newline.
+    let mut patches = Vec::new();
+    let mut buf = Vec::new();
+    loop {
+        buf.clear();
+        if input.read_until(0, &mut buf)? == 0 && patches.is_empty() {
+            return Ok(());
+        }
+        ensure!(buf.pop() == Some(0), "incomplete git diff metadata");
+        if buf.is_empty() {
+            break;
+        }
+        ensure!(buf.starts_with(b":"), "invalid git diff metadata");
+        let type_changed = buf.ends_with(b" T");
+        buf.clear();
+        input.read_until(0, &mut buf)?;
+        ensure!(buf.pop() == Some(0) && !buf.is_empty(), "missing git diff path");
+        #[cfg(unix)]
+        let name = Path::new(std::ffi::OsStr::from_bytes(&buf));
+        #[cfg(not(unix))]
+        let name = Path::new(std::str::from_utf8(&buf)?);
+        let slots = files.get(name);
+        if type_changed {
+            patches.push(None); // Git prints a deletion before the new file.
+        }
+        patches.push(slots);
+    }
+
+    let mut patches = patches.into_iter();
+    let mut current = None;
+    loop {
+        buf.clear();
+        if input.read_until(b'\n', &mut buf)? == 0 {
+            break;
+        }
+        if buf.starts_with(b"diff --git ") {
+            current = patches.next().context("unexpected git diff patch")?;
+        } else if let Some(slots) = current
+            && buf.starts_with(b"@@ ")
+            && let Some(range) = parse_hunk_header(&String::from_utf8_lossy(&buf))
+        {
+            for &slot in slots {
+                ranges[slot].push(range.clone());
+            }
+        }
+    }
+    ensure!(patches.len() == 0, "missing git diff patch");
+    Ok(())
 }
 
 /// Turns a document name (relative to the current directory, or absolute when
@@ -28,8 +135,7 @@ pub fn changed_lines(since: &str, name: &str) -> Result<Vec<RangeInclusive<usize
 ///
 /// Git itself resolves the name's parent directory: `std::env::current_dir` and `strip_prefix`
 /// can disagree with `git rev-parse` on Windows (verbatim prefixes, short names) and do not
-/// normalize `..`. The result suits `git show`; `git diff` pathspecs are relative to the
-/// working directory, so callers must anchor it with `:/` (see `changed_lines`).
+/// normalize `..`. The result suits `git show`.
 pub fn repo_relative_path(name: &str) -> Result<String> {
     if name == "<stdin>" {
         bail!("comparing against git history needs a real file, not stdin");
@@ -165,10 +271,15 @@ pub fn word_count_at(rev: &str, later_rev: &str, current_path: &str) -> Result<u
 /// `current_path` parsed as of `rev`, following a rename the same way `word_count_at` does.
 /// `None` when the file doesn't exist at `rev` under any traceable name, so a caller sampling
 /// across several commits can skip that file at that point rather than treating it as empty.
-pub fn document_at(rev: &str, later_rev: &str, current_path: &str) -> Result<Option<Document>> {
+pub fn document_at(
+    rev: &str,
+    later_rev: &str,
+    current_path: &str,
+    parse: impl FnOnce(String, String, Format) -> Document,
+) -> Result<Option<Document>> {
     Ok(resolve_at(rev, later_rev, current_path)?.map(|(path, text)| {
         let format = Format::from_path(Path::new(&path));
-        Document::parse(current_path.to_string(), text, format)
+        parse(current_path.to_string(), text, format)
     }))
 }
 
@@ -191,7 +302,42 @@ fn parse_hunk_header(line: &str) -> Option<RangeInclusive<usize>> {
 
 #[cfg(test)]
 mod tests {
-    use super::{looks_like_date, parse_hunk_header, reject_option};
+    use super::{FileSlots, looks_like_date, parse_hunk_header, pathspecs, read_patch, reject_option};
+    use std::path::{Path, PathBuf};
+
+    #[test]
+    fn raw_names_keep_patches_aligned_across_binary_mode_and_type_changes() {
+        let diff = concat!(
+            ":100644 100644 abc def M\0a.bin\0",
+            ":100644 100755 abc abc M\0b.md\0",
+            ":120000 100644 abc def T\0c.md\0",
+            ":100644 100644 abc def M\0other.md\0",
+            ":100644 100644 abc def M\0海 [one].md\0\0",
+            "diff --git a/a.bin b/a.bin\nBinary files a/a.bin and b/a.bin differ\n",
+            "diff --git a/b.md b/b.md\nold mode 100644\nnew mode 100755\n",
+            "diff --git a/c.md b/c.md\ndeleted file mode 120000\n@@ -1 +0,0 @@\n-old\n",
+            "diff --git a/c.md b/c.md\nnew file mode 100644\n@@ -0,0 +1 @@\n+new\n",
+            "diff --git a/other.md b/other.md\n@@ -8 +9 @@\n-old\n+new\n",
+            "diff --git \"a/\\346\\265\\267 [one].md\" \"b/\\346\\265\\267 [one].md\"\n",
+            "@@ -1 +1,2 @@\n-old\n+diff --git a/fake b/fake\n+@@ -9 +9 @@\n@@ -5 +6 @@\n-old\n+new\n",
+        );
+        let files = FileSlots::from([
+            (PathBuf::from("海 [one].md"), vec![0, 4]),
+            (PathBuf::from("b.md"), vec![1]),
+            (PathBuf::from("c.md"), vec![2]),
+            (PathBuf::from("a.bin"), vec![3]),
+        ]);
+        let mut ranges = vec![Vec::new(); 5];
+        read_patch(diff.as_bytes(), &files, &mut ranges).unwrap();
+        let added = std::iter::once(1..=1).collect::<Vec<_>>();
+        assert_eq!(ranges, [vec![1..=2, 6..=6], vec![], added, vec![], vec![1..=2, 6..=6]]);
+    }
+
+    #[test]
+    fn many_chapters_share_a_directory_pathspec() {
+        let files = (0..2000).map(|n| (PathBuf::from(format!("chapters/part {n}.md")), vec![n])).collect();
+        assert_eq!(pathspecs(&files), [Path::new("chapters")]);
+    }
 
     #[test]
     fn hunk_headers() {

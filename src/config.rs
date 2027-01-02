@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::dismiss::{Dismissal, Dismissals};
 use crate::lexicon::{ClicheList, FilterKind, HedgeKind, Lexicons, TagRegister, user};
-use crate::{AnalysisConfig, Cast, Diagnostic};
+use crate::{AnalysisConfig, Cast};
 
 pub const FILE_NAME: &str = "bluepencil.toml";
 pub const TEMPLATE: &str = include_str!("templates/config.toml");
@@ -70,6 +70,8 @@ pub struct Echoes {
     pub window: usize,
     pub min_length: usize,
     pub include_names: bool,
+    pub include_dialogue: bool,
+    pub character_echoes: bool,
     pub ignore: Vec<String>,
 }
 
@@ -80,6 +82,8 @@ impl Default for Echoes {
             window: engine.echo_window,
             min_length: engine.echo_min_length,
             include_names: engine.include_names,
+            include_dialogue: engine.echo_dialogue,
+            character_echoes: engine.character_echoes,
             ignore: engine.echo_ignore,
         }
     }
@@ -356,10 +360,11 @@ impl Config {
     /// The engine settings every interface runs with.
     pub fn analysis(&self) -> AnalysisConfig {
         AnalysisConfig {
-            diagnostics: Diagnostic::ALL.to_vec(),
             echo_window: self.echoes.window,
             echo_min_length: self.echoes.min_length,
             include_names: self.echoes.include_names,
+            echo_dialogue: self.echoes.include_dialogue,
+            character_echoes: self.echoes.character_echoes,
             echo_ignore: self.echoes.ignore.clone(),
             repeat_min: self.repeats.min,
             repeat_max: self.repeats.max,

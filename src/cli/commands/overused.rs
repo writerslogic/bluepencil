@@ -4,7 +4,7 @@ use schemars::JsonSchema;
 use serde::Serialize;
 
 use crate::cli::{Input, OverusedArgs};
-use crate::context::Context;
+use crate::context::{Context, RequiredEvidence};
 use crate::output::json;
 use crate::output::table::{Align, Table};
 
@@ -15,13 +15,14 @@ pub struct OverusedOutput {
 
 pub fn run(ctx: &Context, args: &OverusedArgs) -> Result<()> {
     let docs = ctx.chaptered_documents(&args.input)?;
+    if args.author_reference.iter().any(|path| path == "-") {
+        anyhow::bail!("author references must be files");
+    }
+    RequiredEvidence::Names.require(&docs)?;
     let rows = if args.author_reference.is_empty() {
         overused(&docs, &ctx.lexicons, args.min_ratio, args.min_count)
     } else {
-        if args.author_reference.iter().any(|path| path == "-") {
-            anyhow::bail!("author references must be files");
-        }
-        let references = ctx.chaptered_documents(&Input { files: args.author_reference.clone() })?;
+        let references = ctx.mechanical_documents(&Input { files: args.author_reference.clone() })?;
         let profile = AuthorBaseline::fit(&references, &ctx.lexicons).map_err(anyhow::Error::msg)?;
         profile.overused(&docs, &ctx.lexicons, args.min_ratio, args.min_count)
     };

@@ -1,9 +1,8 @@
 //! Edits a writer can accept for a finding. Only a change that leaves a whole sentence behind is
 //! offered; anything that calls for rewriting has none.
 use crate::analysis::agreement::{is_participle, is_quality};
-use crate::document::{Sentence, Word};
 use crate::engine::FindingRef;
-use crate::{Document, Span};
+use crate::{Document, SentenceRef, Span, WordRef, Words};
 
 /// Hedges that can be dropped without changing what happened. "Almost" and "allegedly" are not here.
 const REMOVABLE_HEDGES: [&str; 36] = [
@@ -101,7 +100,8 @@ fn removal(doc: &Document, span: Span) -> Option<(Span, String)> {
         return None;
     }
     let lead = capitalized(doc.text(span));
-    let opened = |next: &Word| if lead { capitalize(doc.text(next.span)) } else { doc.text(next.span).to_owned() };
+    let opened =
+        |next: WordRef<'_>| if lead { capitalize(doc.text(next.span)) } else { doc.text(next.span).to_owned() };
 
     match (previous, next) {
         // "He knew, of course, that" keeps neither comma.
@@ -112,7 +112,7 @@ fn removal(doc: &Document, span: Span) -> Option<(Span, String)> {
             matches!(left.trim(), "" | ",").then(|| (Span::new(previous.span.end, span.end), String::new()))
         }
         (Some(article), Some(next)) if !parted(left) && matches!(article.lower.as_str(), "a" | "an") => {
-            let fitting = if vowel_sound(&next.lower) { "an" } else { "a" };
+            let fitting = if vowel_sound(next.lower) { "an" } else { "a" };
             let fitting = if capitalized(doc.text(article.span)) { capitalize(fitting) } else { fitting.to_owned() };
             Some((Span::new(article.span.start, next.span.start), format!("{fitting} ")))
         }
@@ -124,12 +124,15 @@ fn removal(doc: &Document, span: Span) -> Option<(Span, String)> {
 }
 
 /// The sentence holding the words at `span`, and the words on either side of them.
-pub(crate) fn around(doc: &Document, span: Span) -> Option<(&Sentence, &[Word], &[Word])> {
-    let paragraph = doc.paragraphs.get(doc.paragraphs.partition_point(|p| p.span.end <= span.start))?;
-    let sentence = paragraph.sentences.iter().find(|s| s.span.start <= span.start && span.end <= s.span.end)?;
-    let first = sentence.words.iter().position(|w| w.span.start == span.start)?;
-    let last = sentence.words.iter().rposition(|w| w.span.end == span.end)?;
-    Some((sentence, &sentence.words[..first], &sentence.words[last + 1..]))
+pub(crate) fn around(doc: &Document, span: Span) -> Option<(SentenceRef<'_>, Words<'_>, Words<'_>)> {
+    let sentence = doc.sentence_at(span.start).filter(|s| s.span.contains(span))?;
+    let words = sentence.words;
+    let first = words.partition_point(|w| w.span.start < span.start);
+    let last = words.partition_point(|w| w.span.end < span.end);
+    if words.get(first)?.span.start != span.start || words.get(last)?.span.end != span.end {
+        return None;
+    }
+    Some((sentence, words.slice(..first), words.slice(last + 1..)))
 }
 
 /// Whether a word denies what follows it.
@@ -142,8 +145,8 @@ pub(crate) fn denies(word: &str) -> bool {
 /// quietly", "a kind of bird", "quickly enough".
 fn depended_on(
     removed: &str,
-    previous: Option<&Word>,
-    next: Option<&Word>,
+    previous: Option<WordRef<'_>>,
+    next: Option<WordRef<'_>>,
     parted_left: bool,
     parted_right: bool,
 ) -> bool {
@@ -174,8 +177,8 @@ fn depended_on(
 fn leaned_on(
     doc: &Document,
     removed: &str,
-    before: &[Word],
-    after: &[Word],
+    before: Words<'_>,
+    after: Words<'_>,
     parted_left: bool,
     parted_right: bool,
 ) -> bool {
@@ -208,13 +211,14 @@ fn leaned_on(
     let adverb = removed.ends_with("ly");
     let next = after.first().map_or("", |word| word.lower.as_str());
     // The three words before, up to a comma or other mark.
-    let start = before
+    let close = before.slice(before.len().saturating_sub(3)..);
+    let start = close
         .windows(2)
-        .rposition(|pair| !doc.prose[pair[0].span.end..pair[1].span.start].trim().is_empty())
+        .rposition(|pair| !doc.prose[pair.at(0).span.end..pair.at(1).span.start].trim().is_empty())
         .map_or(0, |at| at + 1);
-    let nearby = || before[start..].iter().rev().take(3).map(|word| word.lower.as_str());
+    let nearby = || close.slice(start..).rev().map(|word| word.lower.as_str());
     // "Really, really angry"; "suddenly rose, and as suddenly fell".
-    if before.iter().chain(after).any(|word| word.lower.as_str() == removed) {
+    if before.chain(after).any(|word| word.lower.as_str() == removed) {
         return true;
     }
     // "Nothing quite made sense", "she hadn't dressed warmly": what is denied is the word itself.
@@ -296,6 +300,20 @@ mod tests {
         let mut text = source.to_owned();
         text.replace_range(fix.span.start..fix.span.end, &fix.text);
         Some(text)
+    }
+
+    #[test]
+    fn around_requires_complete_words_in_one_sentence() {
+        let doc =
+            Document::mechanical("t", "It rained. She knew, of course, that it stopped. He waited.", Format::Plain);
+        let start = doc.source.find("of course").unwrap();
+        let end = start + "of course".len();
+        let (_, before, after) = around(&doc, Span::new(start, end)).unwrap();
+        assert_eq!(before.last().unwrap().lower, "knew");
+        assert_eq!(after.first().unwrap().lower, "that");
+        assert!(around(&doc, Span::new(start + 1, end)).is_none());
+        assert!(around(&doc, Span::new(start, end - 1)).is_none());
+        assert!(around(&doc, Span::new(start, doc.source.len() - 1)).is_none());
     }
 
     #[test]

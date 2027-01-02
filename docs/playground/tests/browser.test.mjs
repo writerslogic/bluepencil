@@ -39,6 +39,191 @@ beforeEach(async () => {
 });
 afterEach(async () => { await context.close(); assert.deepEqual(errors, []); });
 
+test("the WebAssembly session guards supplied Graph reads and measures UTF-8 excerpts without extracting", async () => {
+  const source = "😀\uFFFD Zoë said softly, “Go now.”";
+  const bytes = Buffer.from(source);
+  const span = (text) => {
+    const start = bytes.indexOf(text);
+    assert.ok(start >= 0);
+    return [start, start + Buffer.byteLength(text)];
+  };
+  const range = { start: bytes.indexOf("Zoë"), end: bytes.length };
+  const graph = {
+    analysis: { candidates: [], aggregates: [], conflicts: [] },
+    characters: [], timeline: [], events: [], knowledge: [],
+    mentions: [{ id: "Zoë", kind: "name", span: span("Zoë") }],
+    dialogue: {
+      unattributed: 0,
+      lines: [{
+        speaker: "Zoë", supplied: true, confidence: 1, span: span("“Go now.”"),
+        spoken_spans: [span("Go now.")], tag_span: span("Zoë said softly"),
+      }],
+    },
+  };
+  const result = await page.evaluate(async ({ source, graph, range }) => {
+    const { default: init, AnalysisSession } = await import(new URL("./pkg/bluepencil_web.js", location.href).href);
+    await init();
+    const key = {
+      producer: "narrative-graph@0.12.2", schema: 1, format: "plain", language: "en",
+      projection: "scene-1", options: "default", context: "initial", segmentation: "plain", scope: "full",
+    };
+    const full = { kind: "full", document: graph };
+    const lean = { kind: "names_and_dialogue", document: { mentions: graph.mentions, dialogue: graph.dialogue } };
+    const rejects = (expected, call) => {
+      try { call(); } catch (error) {
+        if (expected.test(String(error))) return;
+        throw new Error(`Expected ${expected}, received ${error}`);
+      }
+      throw new Error(`Expected rejection matching ${expected}`);
+    };
+    const invalidSurrogates = ["\uD800", "\uDFFF"];
+    for (const unit of invalidSurrogates) {
+      const malformed = source.replace("\uFFFD", unit);
+      rejects(/UTF-16/, () => new AnalysisSession(malformed, "plain", {}));
+      rejects(/UTF-16/, () => AnalysisSession.with_blocks(malformed, [], {}));
+    }
+    const prefix = "😀\uFFFD";
+    const prefixEnd = new TextEncoder().encode(prefix).length;
+    function editorBlocks() {
+      const middle = "Zoë moved slowly.";
+      const text = `${source}\n${middle}\nShe nodded quietly.`;
+      const first = range.end + 1;
+      const second = first + new TextEncoder().encode(middle).length + 1;
+      const visible = { start: first, end: second - 1 };
+      const config = { diagnostics: ["adverbs"], extract_evidence: false, visible };
+      const open = (starts) => AnalysisSession.with_blocks(text, starts, config);
+      for (const starts of [
+        null, [0], [first - 1], [first + 1], [first, first], [second, first], [first + 0.5],
+        [-1], [NaN], [Infinity], [2 ** 32 + first], [String(first)], [BigInt(first)],
+      ]) {
+        rejects(/editor block start/, () => open(starts));
+      }
+      rejects(/viewport/, () => AnalysisSession.with_blocks(text, [], { visible: { start: 1, end: 4 } }));
+      const editor = open([second]);
+      const measure = (book) => book.selected_measurements({ paragraphs: true, editor: true });
+      const findings = (book) => book.current_findings(visible.start, visible.end).findings.map(item => item.finding);
+      try {
+        editor.replace_blocks(0, 0, prefixEnd, prefix, []);
+        const original = measure(editor);
+        const blockKey = { ...key, projection: "editor-blocks" };
+        const guard = editor.expect_graph(editor.graph_stamp(), blockKey).graph_stamp;
+        editor.cancel();
+        const replaceBreak = (starts) => editor.replace_blocks(guard.revision, first - 1, first, "\n", starts);
+        rejects(/editor block start/, () => replaceBreak([first]));
+        rejects(/editor block start/, () => replaceBreak([1, 1]));
+        rejects(/editor block start/, () => replaceBreak([1.5]));
+        rejects(/UTF-8/, () => editor.replace_blocks(guard.revision, 1, 4, "", []));
+        for (const unit of invalidSurrogates) {
+          rejects(/UTF-16/, () => editor.replace_blocks(guard.revision, 4, prefixEnd, unit, []));
+        }
+        const unchanged = editor.graph_stamp();
+        const cancelled = editor.advance(1).cancelled;
+        const change = replaceBreak([1]);
+        rejects(/obsolete/, () => replaceBreak([]));
+        rejects(/obsolete/, () => editor.supply_graph(guard, blockKey, text, full));
+        const resumed = editor.advance(32);
+        const fresh = open([first, second]);
+        try {
+          fresh.advance(32);
+          return {
+            original, guard, unchanged, cancelled, change, resumed, updated: measure(editor),
+            expected: measure(fresh), visible: findings(editor), expectedVisible: findings(fresh),
+          };
+        } finally {
+          fresh.free();
+        }
+      } finally {
+        editor.free();
+      }
+    }
+    const session = new AnalysisSession(source, "plain", {
+      diagnostics: ["adverbs", "dialogue-tags", "unclear-speaker"], extract_evidence: false,
+    });
+    try {
+      session.replace(0, 0, prefixEnd, prefix);
+      const initial = session.graph_stamp();
+      const local = session.advance(32);
+      const waiting = session.selected_measurements({ findings: true, speech: true });
+      const request = session.expect_graph(initial, key);
+      rejects(/obsolete/, () => session.supply_graph(initial, key, source, full));
+      rejects(/full Graph/, () => session.supply_graph(request.graph_stamp, key, source, lean));
+      const installed = session.supply_graph(request.graph_stamp, key, source, full);
+      const stamp = installed.graph_stamp;
+      const view = session.selected_measurements({ range, words: true, readability: "lens", speech: true, findings: true });
+      const before = session.current_findings();
+      rejects(/obsolete/, () => session.clear_graph(request.graph_stamp));
+      rejects(/obsolete/, () => session.clear_graph({ ...stamp, revision: Number.MAX_SAFE_INTEGER }));
+      for (const field of ["revision", "generation"]) {
+        for (const value of [-1, 0.5, Number.MAX_SAFE_INTEGER + 1]) {
+          rejects(/invalid Graph stamp|safe integer/, () => session.clear_graph({ ...stamp, [field]: value }));
+        }
+        rejects(/safe integer/, () => session.clear_graph({ ...stamp, [field]: 9007199254740992n }));
+      }
+      rejects(/invalid Graph stamp/, () => session.clear_graph({ ...stamp, extra: true }));
+      rejects(/invalid Graph key/, () => session.expect_graph(stamp, { ...key, extra: true }));
+      rejects(/invalid Graph transfer/, () => session.supply_graph(stamp, key, source, { ...full, extra: true }));
+      rejects(/invalid measurement request/, () => session.selected_measurements({ extra: true }));
+      rejects(/UTF-8/, () => session.current_findings(1, 4));
+      rejects(/range/, () => session.selected_measurements({ range: { start: 1, end: 4 } }));
+      rejects(/source/, () => session.supply_graph(stamp, key, source.replace("Go", "No"), full));
+      for (const unit of invalidSurrogates) {
+        rejects(/UTF-16/, () => session.replace(stamp.revision, 4, prefixEnd, unit));
+        rejects(/UTF-16/, () => session.supply_graph(stamp, key, source.replace("\uFFFD", unit), full));
+      }
+      const broken = { ...graph, mentions: [{ ...graph.mentions[0], span: [1, 4] }] };
+      rejects(/mention/, () => session.supply_graph(stamp, key, source, { kind: "full", document: broken }));
+      const after = session.current_findings();
+      const partial = session.supply_graph(stamp, key, source, {
+        kind: "partial", document: graph, gaps: [{ span: [0, 4], reason: "split_token" }],
+      });
+      const incomplete = session.selected_measurements({ speech: true });
+      const cleared = session.clear_graph(partial.graph_stamp);
+      rejects(/obsolete/, () => session.supply_graph(partial.graph_stamp, key, source, full));
+      const leanKey = { ...key, scope: "names_and_dialogue" };
+      const next = session.expect_graph(cleared.graph_stamp, leanKey);
+      const names = session.supply_graph(next.graph_stamp, leanKey, source, lean);
+      return { local, waiting, stamp, view, before, after, incomplete, cleared, names, blocks: editorBlocks() };
+    } finally {
+      session.free();
+    }
+  }, { source, graph, range });
+  const { local, waiting, stamp, view, before, after, incomplete, cleared, names } = result;
+  assert.equal(local.work.evidence_extractions, 0);
+  assert.equal(waiting.evidence.speech, "pending");
+  assert.equal(waiting.speech, undefined);
+  const adverb = waiting.findings.find((item) => item.finding.message === "softly");
+  assert.ok(adverb && view.findings.some((item) => item.id === adverb.id));
+  assert.deepEqual(view.graph_stamp, stamp);
+  assert.deepEqual(view.range, range);
+  const slice = ({ start, end }) => bytes.subarray(start, end).toString();
+  assert.deepEqual(view.words.map(slice), ["Zoë", "said", "softly", "Go", "now"]);
+  assert.equal(view.readability.method, "lens");
+  assert.equal(view.evidence.speakers, "complete");
+  assert.equal(view.speech.dialogue_words, 2);
+  assert.equal(view.attributions[0].speaker, "Zoë");
+  assert.equal(slice(view.attributions[0].dialogue), "Go now.");
+  assert.deepEqual(after, before);
+  assert.equal(incomplete.evidence.speech, "partial");
+  assert.deepEqual(incomplete.evidence.gaps, [{ span: { start: 0, end: 4 }, reason: "split_token" }]);
+  assert.equal(incomplete.speech, undefined);
+  assert.equal(cleared.evidence.names, "pending");
+  assert.equal(names.evidence.speech, "complete");
+  assert.equal(names.evidence.speakers, "pending");
+  assert.equal(names.work.evidence_extractions, 0);
+  const { blocks } = result;
+  assert.equal(blocks.original.editor.paragraphs, 2);
+  assert.deepEqual(blocks.unchanged, blocks.guard);
+  assert.equal(blocks.cancelled, true);
+  assert.equal(blocks.change.revision, blocks.guard.revision + 1);
+  assert.ok(blocks.change.graph_stamp.generation > blocks.guard.generation);
+  assert.equal(blocks.resumed.cancelled, false);
+  assert.equal(blocks.updated.editor.paragraphs, 3);
+  assert.deepEqual(blocks.updated.editor, blocks.expected.editor);
+  assert.deepEqual(blocks.updated.paragraphs, blocks.expected.paragraphs);
+  assert.deepEqual(blocks.visible, blocks.expectedVisible);
+  assert.deepEqual(blocks.visible.map(finding => finding.message), ["slowly"]);
+});
+
 test("inline colors open details, preserve editing, and support keyboard inspection", async () => {
   assert.equal(await page.locator("#findings").count(), 0);
   assert.equal(await page.locator(".finding-group").count(), 6);
@@ -321,6 +506,14 @@ test("versioned assets avoid mixed builds and the legacy entry preserves an exis
   assert.equal(await legacy.locator("#source").inputValue(), "UNSAVED MANUSCRIPT");
   assert.equal(new URL(legacy.url()).pathname, "/legacy.html");
   await legacy.close();
+});
+
+test("legacy command links land on the matching guide section", async () => {
+  for (const [route, section] of [["commands/readability", "readability"], ["docs/commands/voice", "retired-commands"]]) {
+    await page.goto(`${server.url}/${route}.html`);
+    await page.waitForURL(`${server.url}/docs/commands.html#${section}`);
+    await page.locator(`#${section}`).waitFor();
+  }
 });
 
 test("the style layout places passages among the reference stories", async () => {

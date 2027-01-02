@@ -1,7 +1,7 @@
 use schemars::JsonSchema;
 use serde::Serialize;
 
-use crate::document::Document;
+use crate::document::{Document, Paragraph};
 use crate::stats::Summary;
 use crate::stats::histogram::{Bucket, buckets};
 
@@ -16,11 +16,11 @@ pub fn sentence_lengths(doc: &Document) -> Vec<usize> {
 }
 
 pub fn paragraph_lengths(doc: &Document) -> Vec<usize> {
-    doc.paragraphs.iter().map(|p| p.word_count()).collect()
+    doc.paragraphs.iter().map(Paragraph::word_count).collect()
 }
 
 pub fn paragraph_sentence_counts(doc: &Document) -> Vec<usize> {
-    doc.paragraphs.iter().map(|p| p.sentences.len()).collect()
+    doc.paragraphs.iter().map(Paragraph::sentence_count).collect()
 }
 
 pub fn distribution(values: &[usize], width: usize, cap: usize) -> Distribution {

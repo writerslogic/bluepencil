@@ -18,20 +18,30 @@ pub struct Rhythm {
 /// Flags runs of `min_run`+ consecutive sentences whose lengths stay within `tolerance` words,
 /// and sentences longer than `long`.
 pub fn rhythm(doc: &Document, min_run: usize, tolerance: usize, long: usize) -> Rhythm {
-    let lengths: Vec<_> = doc.sentences().map(|s| s.words.len()).collect();
+    let mut lengths = Vec::new();
+    let mut findings = scan(doc, RhythmStream::new(min_run, tolerance, long), |words| lengths.push(words));
+    findings.sort_by_key(|f| f.span);
+
     let summary = Summary::of(&lengths);
+    let variation = if summary.mean > 0.0 { summary.stdev / summary.mean } else { 0.0 };
+    Rhythm { lengths, summary, variation, findings }
+}
+
+/// Runs of at least `min_run` similarly sized sentences, in document order.
+pub fn monotonous_runs(doc: &Document, min_run: usize, tolerance: usize) -> Vec<Finding> {
+    scan(doc, RhythmStream::new(min_run, tolerance, usize::MAX), |_| {})
+}
+
+fn scan(doc: &Document, mut stream: RhythmStream, mut length: impl FnMut(usize)) -> Vec<Finding> {
     let mut findings = Vec::new();
-    let mut stream = RhythmStream::new(min_run, tolerance, long);
     for paragraph in &doc.paragraphs {
-        for sentence in 0..paragraph.sentences.len() {
-            while !stream.observe(&doc.prose, paragraph, sentence, &mut findings) {}
+        for (index, sentence) in doc.sentences_in(paragraph).enumerate() {
+            length(sentence.words.len());
+            while !stream.observe(doc, paragraph, index, &mut findings) {}
         }
     }
     stream.finish(&mut findings);
-    findings.sort_by_key(|f| f.span);
-
-    let variation = if summary.mean > 0.0 { summary.stdev / summary.mean } else { 0.0 };
-    Rhythm { lengths, summary, variation, findings }
+    findings
 }
 
 use std::collections::{BTreeMap, VecDeque};
@@ -66,10 +76,16 @@ impl RhythmStream {
         }
     }
 
-    pub(crate) fn observe(&mut self, prose: &str, p: &crate::Paragraph, index: usize, out: &mut Vec<Finding>) -> bool {
-        let sentence = &p.sentences[index];
+    pub(crate) fn observe(
+        &mut self,
+        doc: &Document,
+        p: &crate::Paragraph,
+        index: usize,
+        out: &mut Vec<Finding>,
+    ) -> bool {
+        let sentence = doc.sentence(p, index);
         let words = sentence.words.len();
-        let apart = super::echoes::breaks_run(prose, p, index);
+        let apart = super::echoes::breaks_run(doc, p, index);
         if p.section != self.section || apart {
             self.finish(out);
             self.section = p.section;
@@ -140,6 +156,24 @@ impl RhythmStream {
 mod tests {
     use super::*;
     use crate::Format;
+
+    #[test]
+    fn a_length_change_that_restarts_a_run_counts_the_sentence_once() {
+        let text = "Birds fly. Cats run. Tiny black birds fly over the barn. Snow falls. Bees hum.";
+        let doc = Document::mechanical("test", text, Format::Plain);
+        let result = rhythm(&doc, 2, 0, 6);
+        assert_eq!(result.lengths, [2, 2, 7, 2, 2]);
+        assert_eq!(result.summary.count, 5);
+        assert_eq!(result.findings.iter().filter(|f| f.rule == "long-sentence").count(), 1);
+        let runs = monotonous_runs(&doc, 2, 0);
+        assert_eq!(
+            runs.iter().map(|f| f.span.slice(text)).collect::<Vec<_>>(),
+            ["Birds fly. Cats run.", "Snow falls. Bees hum."]
+        );
+        let details = |f: Finding| (f.rule, f.span, f.message);
+        let reported = result.findings.into_iter().filter(|f| f.rule == "monotony").map(details);
+        assert!(runs.into_iter().map(details).eq(reported));
+    }
 
     #[test]
     fn rhythm_runs_stop_at_headings_without_losing_runs_inside_sections() {

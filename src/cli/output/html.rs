@@ -57,11 +57,14 @@ fn trend_chart(points: &[TrendPoint]) -> String {
         "<svg viewBox=\"0 0 {W} {H}\" preserveAspectRatio=\"none\" role=\"img\" aria-label=\"Word count over time\"><polyline points=\"{words_line}\" fill=\"none\" style=\"stroke:var(--accent)\" stroke-width=\"2\"/></svg>"
     );
 
-    let series = [
-        ("Echoes", "var(--accent)", points.iter().map(|p| p.echoes_per_1k).collect::<Vec<_>>()),
-        ("Adverbs", "#c2652b", points.iter().map(|p| p.adverbs_per_1k).collect::<Vec<_>>()),
-        ("Cliches", "#8a5fc9", points.iter().map(|p| p.cliches_per_1k).collect::<Vec<_>>()),
-    ];
+    let series: Vec<_> = [
+        ("Echoes", "var(--accent)", points.iter().map(|p| p.echoes_per_1k).collect::<Option<Vec<_>>>()),
+        ("Adverbs", "#c2652b", points.iter().map(|p| p.adverbs_per_1k).collect()),
+        ("Cliches", "#8a5fc9", points.iter().map(|p| p.cliches_per_1k).collect()),
+    ]
+    .into_iter()
+    .filter_map(|(label, color, values)| values.map(|values| (label, color, values)))
+    .collect();
     let flag_lines: String = series
         .iter()
         .map(|(_, color, values)| {
@@ -76,13 +79,20 @@ fn trend_chart(points: &[TrendPoint]) -> String {
         .iter()
         .map(|(label, color, _)| format!("<li><span class=\"swatch\" style=\"background:{color}\"></span>{label}</li>"))
         .collect();
+    let style = if series.is_empty() {
+        String::new()
+    } else {
+        format!(
+            "<div class=\"trend\"><p class=\"muted\">Style flags per 1,000 words</p>{flags_svg}<ul class=\"legend\">{legend}</ul></div>"
+        )
+    };
 
     let first = esc(&points[0].label);
     let last = esc(&points[points.len() - 1].label);
     format!(
         "<section><h2>Trend</h2>\
         <div class=\"trend\"><p class=\"muted\">Word count, {first} to {last}</p>{words_svg}</div>\
-        <div class=\"trend\"><p class=\"muted\">Style flags per 1,000 words</p>{flags_svg}<ul class=\"legend\">{legend}</ul></div>\
+        {style}\
         </section>"
     )
 }
@@ -90,15 +100,18 @@ fn trend_chart(points: &[TrendPoint]) -> String {
 pub fn report(m: &Metrics, files: &[Metrics], revisions: &[RevisionItem], trend: &[TrendPoint]) -> String {
     let c = &m.counts;
     let r = &m.readability;
+    let score = |metrics: &Metrics, value: f64| {
+        metrics.readability_note().map_or_else(|| format!("{value:.1}"), str::to_string)
+    };
     let overview = [
         stat("words", c.words.to_string()),
         stat("sentences", c.sentences.to_string()),
         stat("paragraphs", c.paragraphs.to_string()),
         stat("minutes to read", format!("{:.0}", c.reading_minutes)),
-        stat("reading ease", format!("{:.1}", r.flesch_reading_ease)),
-        stat("grade level", format!("{:.1}", r.flesch_kincaid_grade)),
-        stat("MATTR", format!("{:.3}", m.diversity.mattr)),
-        stat("dialogue", format!("{:.0}%", m.dialogue.ratio * 100.0)),
+        stat("reading ease", score(m, r.flesch_reading_ease)),
+        stat("grade level", score(m, r.flesch_kincaid_grade)),
+        stat("MATTR", m.cell("diversity", format!("{:.3}", m.diversity.mattr))),
+        stat("dialogue", m.cell("dialogue", format!("{:.0}%", m.dialogue.ratio * 100.0))),
     ]
     .join("");
     let review = if revisions.is_empty() {
@@ -123,21 +136,25 @@ pub fn report(m: &Metrics, files: &[Metrics], revisions: &[RevisionItem], trend:
         )
     };
 
+    let count = |metric: &str, n| (!m.unassessed.contains(&metric)).then_some(n);
     let flags = [
-        ("Echoes", m.echoes, "echo"),
-        ("Adverbs", m.adverbs, "adverb"),
-        ("Filter words", m.filter, "filter"),
-        ("Hedges", m.hedges, "hedge filler intensifier pacing"),
-        ("Cliches", m.cliches, "cliche cliche-idiom cliche-fiction cliche-essay redundancy ai-prose"),
-        ("Tics", m.tics, "tic"),
-        ("Repeated openers", m.repeated_starter_runs, "repeated-starter"),
-        ("Monotonous runs", m.monotonous_runs, "monotony"),
-        ("Long sentences", m.long_sentences, "long-sentence"),
+        ("Echoes", count("echoes", m.echoes), "echo"),
+        ("Adverbs", count("adverbs", m.adverbs), "adverb"),
+        ("Filter words", count("filter", m.filter), "filter"),
+        ("Hedges", count("hedges", m.hedges), "hedge filler intensifier pacing"),
+        ("Cliches", count("cliches", m.cliches), "cliche cliche-idiom cliche-fiction cliche-essay redundancy ai-prose"),
+        ("Tics", count("tics", m.tics), "tic"),
+        ("Repeated openers", count("repeated_starter_runs", m.repeated_starter_runs), "repeated-starter"),
+        ("Monotonous runs", count("monotonous_runs", m.monotonous_runs), "monotony"),
+        ("Long sentences", count("long_sentences", m.long_sentences), "long-sentence"),
     ];
-    let max = flags.iter().map(|(_, n, _)| m.per_1k(*n)).fold(0.0, f64::max).max(1.0);
+    let max = flags.iter().filter_map(|(_, n, _)| *n).map(|n| m.per_1k(n)).fold(0.0, f64::max).max(1.0);
     let flag_rows: String = flags
         .iter()
         .map(|(label, n, rules)| {
+            let Some(n) = n else {
+                return format!("<tr><td>{label}</td><td class=\"num\">n/a</td><td class=\"num\">n/a</td><td></td></tr>");
+            };
             let rate = m.per_1k(*n);
             format!(
                 "<tr data-rules=\"{rules}\"><td>{label}</td><td class=\"num\">{n}</td><td class=\"num\">{rate:.1}</td><td><div class=\"bar\" style=\"width:{:.0}%\"></div></td></tr>",
@@ -150,14 +167,14 @@ pub fn report(m: &Metrics, files: &[Metrics], revisions: &[RevisionItem], trend:
         .iter()
         .map(|f| {
             format!(
-                "<tr><td>{}</td><td class=\"num\">{}</td><td class=\"num\">{:.1}</td><td class=\"num\">{:.3}</td><td class=\"num\">{:.0}%</td><td class=\"num\">{:.1}</td><td class=\"num\">{:.1}</td></tr>",
+                "<tr><td>{}</td><td class=\"num\">{}</td><td class=\"num\">{}</td><td class=\"num\">{}</td><td class=\"num\">{}</td><td class=\"num\">{}</td><td class=\"num\">{}</td></tr>",
                 esc(&f.name),
                 f.counts.words,
-                f.readability.flesch_kincaid_grade,
-                f.diversity.mattr,
-                f.dialogue.ratio * 100.0,
-                f.per_1k(f.echoes),
-                f.per_1k(f.adverbs)
+                score(f, f.readability.flesch_kincaid_grade),
+                f.cell("diversity", format!("{:.3}", f.diversity.mattr)),
+                f.cell("dialogue", format!("{:.0}%", f.dialogue.ratio * 100.0)),
+                f.cell("echoes", format!("{:.1}", f.per_1k(f.echoes))),
+                f.cell("adverbs", format!("{:.1}", f.per_1k(f.adverbs)))
             )
         })
         .collect();

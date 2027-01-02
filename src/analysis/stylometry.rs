@@ -5,7 +5,7 @@ use foldhash::{HashMap, HashMapExt, HashSet, HashSetExt};
 use schemars::JsonSchema;
 use serde::Serialize;
 
-use crate::document::{Document, Paragraph};
+use crate::document::{Document, Paragraph, SentenceRef};
 use crate::lexicon::Lexicons;
 use crate::stats::{Summary, per_thousand};
 use crate::text::normalize::PADS;
@@ -262,12 +262,12 @@ fn paragraphs<'a>(parts: &'a [Part<'a>]) -> impl Iterator<Item = (&'a Document, 
     parts.iter().flat_map(|part| part.paragraphs.iter().map(move |p| (part.doc, p)))
 }
 
-fn sentences<'a>(parts: &'a [Part<'a>]) -> impl Iterator<Item = &'a crate::document::Sentence> + 'a {
-    paragraphs(parts).flat_map(|(_, p)| &p.sentences)
+fn sentences<'a>(parts: &'a [Part<'a>]) -> impl Iterator<Item = SentenceRef<'a>> + 'a {
+    paragraphs(parts).flat_map(|(doc, p)| doc.sentences_in(p))
 }
 
 fn measure_parts(parts: &[Part], lex: &Lexicons) -> Stylometry {
-    let words: Vec<&str> = sentences(parts).flat_map(|s| &s.words).map(|w| w.lower.as_str()).collect();
+    let words: Vec<&str> = paragraphs(parts).flat_map(|(doc, p)| doc.words_in(p)).map(|w| w.lower.as_str()).collect();
     if words.is_empty() {
         return Stylometry::default();
     }
@@ -486,16 +486,16 @@ impl VoiceTally {
 fn voices(parts: &[Part]) -> ([VoiceTally; 2], usize) {
     let mut tallies = [VoiceTally::default(), VoiceTally::default()];
     let mut quoted = 0;
-    for (_, p) in paragraphs(parts) {
-        for sentence in p.sentences.iter().filter(|s| !s.words.is_empty()) {
-            let inside = sentence.words.iter().filter(|w| p.quoted_at(w.span.start)).count();
+    for (doc, p) in paragraphs(parts) {
+        for sentence in doc.sentences_in(p).filter(|s| !s.words.is_empty()) {
+            let inside = sentence.words.filter(|w| p.quoted_at(w.span.start)).count();
             quoted += inside;
             let tally = &mut tallies[usize::from(inside * 2 > sentence.words.len())];
             tally.sentences += 1;
-            for word in &sentence.words {
+            for word in sentence.words {
                 tally.words += 1;
-                tally.letters += letters(&word.lower);
-                tally.contractions += usize::from(contraction(&word.lower));
+                tally.letters += letters(word.lower);
+                tally.contractions += usize::from(contraction(word.lower));
             }
         }
     }
@@ -920,7 +920,7 @@ fn unit<'a>(
     let mut text = String::new();
     for p in paragraphs {
         let mut at = p.span.start;
-        for word in p.sentences.iter().flat_map(|s| &s.words) {
+        for word in doc.words_in(p) {
             unit.words += 1;
             let lower = word.lower.as_str();
             let named = names.contains(lower);

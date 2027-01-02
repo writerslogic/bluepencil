@@ -1,6 +1,7 @@
 //! `textDocument/codeAction` quick fixes: the library's edit for a finding, and dismissing it.
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use bluepencil::engine::FindingRef;
 use bluepencil::{Document, dismiss, fixes};
@@ -20,6 +21,7 @@ pub struct DismissRequest {
     pub uri: Url,
     pub passage: String,
     pub rule: String,
+    pub publication: String,
 }
 
 struct Edit {
@@ -48,13 +50,25 @@ impl Choices {
     }
 }
 
-#[derive(Default)]
 pub struct Published {
-    pub version: i32,
-    pub choices: Vec<Choices>,
+    version: i32,
+    publication: String,
+    choices: Vec<Choices>,
 }
 
 impl Published {
+    pub fn new(version: i32, choices: Vec<Choices>) -> Self {
+        // Document versions can repeat after reopening. Coverage can also change at one version.
+        static NEXT: AtomicU64 = AtomicU64::new(1);
+        Self { version, publication: NEXT.fetch_add(1, Ordering::Relaxed).to_string(), choices }
+    }
+
+    pub fn offers(&self, request: &DismissRequest) -> bool {
+        self.publication == request.publication
+            && !request.passage.is_empty()
+            && self.choices.iter().any(|choice| choice.rule == request.rule && choice.passage == request.passage)
+    }
+
     /// The actions that touch `at`, or none when the client asks for another kind of action.
     pub fn actions(
         &self,
@@ -82,8 +96,12 @@ impl Published {
         let dismissals = touched.iter().filter(|choices| !choices.passage.is_empty()).map(|choices| {
             let label = bluepencil::rules::describe(choices.rule).map_or(choices.rule, |(label, _)| label);
             let title = format!("Dismiss “{label}” in this sentence");
-            let request =
-                DismissRequest { uri: uri.clone(), passage: choices.passage.clone(), rule: choices.rule.to_owned() };
+            let request = DismissRequest {
+                uri: uri.clone(),
+                passage: choices.passage.clone(),
+                rule: choices.rule.to_owned(),
+                publication: self.publication.clone(),
+            };
             let request = serde_json::to_value(request).expect("a request is plain data");
             let command = Command::new(title.clone(), DISMISS.to_owned(), Some(vec![request]));
             CodeAction { title, command: Some(command), ..action(choices) }
@@ -126,7 +144,7 @@ mod tests {
         let edit = TextEdit { range: place(4, 11), new_text: String::new() };
         let edit = Some(Edit { title: "Remove “really”".into(), edit, correction: false });
         let choices = Choices { diagnostic, edit, rule: "intensifier", passage: "It was really heavy.".into() };
-        let fixes = Published { version: 7, choices: vec![choices] };
+        let fixes = Published::new(7, vec![choices]);
         let uri = Url::parse("file:///t.md").unwrap();
         let any = CodeActionContext::default();
         assert_eq!(fixes.actions(&uri, place(6, 6), &any, true).len(), 2);

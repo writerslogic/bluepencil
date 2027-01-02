@@ -1,21 +1,22 @@
 use super::Finding;
-use crate::document::{Document, Word};
 use crate::engine::Diagnostic;
 use crate::lexicon::Lexicons;
+use crate::{Document, Words};
 
 pub fn find(doc: &Document, lex: &Lexicons) -> Vec<Finding> {
     super::style::find(doc, lex, &[Diagnostic::Cliches])
 }
 
-pub(crate) fn literal_food_phrase(words: &[Word], at: usize, phrase: &str) -> bool {
+pub(crate) fn literal_food_phrase(words: Words<'_>, at: usize, phrase: &str) -> bool {
     if phrase != "piece of cake" {
         return false;
     }
-    let before = &words[..at];
-    let before =
-        if before.last().is_some_and(|word| word.lower.as_str() == "a") { &before[..before.len() - 1] } else { before };
-    let Some(previous) = before.last() else { return false };
-    matches!(previous.lower.as_str(), "ate" | "baked" | "chewed" | "cut" | "devoured" | "offered" | "served" | "sliced")
+    let mut before = words.slice(..at).rev().map(|word| word.lower.as_str());
+    let verb = match before.next() {
+        Some("a") => before.next(),
+        other => other,
+    };
+    matches!(verb, Some("ate" | "baked" | "chewed" | "cut" | "devoured" | "offered" | "served" | "sliced"))
 }
 
 #[cfg(test)]

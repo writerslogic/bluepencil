@@ -32,6 +32,10 @@ impl Span {
         self.start..self.end
     }
 
+    pub(crate) fn shifted(self, delta: isize) -> Self {
+        Self::new(self.start.wrapping_add_signed(delta), self.end.wrapping_add_signed(delta))
+    }
+
     /// Returns `None` if the span is out of bounds or splits a UTF-8 character.
     pub fn get<'a>(&self, text: &'a str) -> Option<&'a str> {
         text.get(self.range())

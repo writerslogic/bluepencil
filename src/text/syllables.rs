@@ -34,6 +34,16 @@ pub fn count(word: &str) -> usize {
     overrides().get(lower).copied().or_else(|| dictionary(lower)).unwrap_or_else(|| estimate(lower))
 }
 
+/// Lens counts English syllables only in words with a Latin ASCII letter after lowercasing.
+pub fn lens_count(word: &str) -> usize {
+    if !word.bytes().any(|b| b.is_ascii_alphabetic())
+        && !word.chars().flat_map(char::to_lowercase).any(|c| c.is_ascii_alphabetic())
+    {
+        return 0;
+    }
+    if word.contains('’') { count(&word.replace('’', "'")) } else { count(word) }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -64,5 +74,14 @@ mod tests {
             assert_eq!(count(word), n, "{word}");
         }
         assert_eq!(dictionary("window"), None);
+    }
+
+    #[test]
+    fn lens_counts_match_dictionary_contractions_and_skip_unpronounced_tokens() {
+        assert_eq!(lens_count("wouldn’t"), count("wouldn't"));
+        assert_eq!(lens_count("beautiful"), 3);
+        for word in ["", "123", "漢字", "كتاب"] {
+            assert_eq!(lens_count(word), 0);
+        }
     }
 }

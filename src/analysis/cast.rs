@@ -32,13 +32,13 @@ pub fn mentions_by_section(doc: &Document, ignore: &std::collections::HashSet<St
     // "Li" and "Xi" are people; "LI" and "XI" are chapters unless the name is also written out.
     let written: std::collections::HashSet<&str> = doc
         .words()
-        .filter(|w| roman_numeral(base(&w.lower)) && doc.text(w.span).chars().nth(1).is_some_and(char::is_lowercase))
-        .map(|w| base(&w.lower))
+        .filter(|w| roman_numeral(base(w.lower)) && doc.text(w.span).chars().nth(1).is_some_and(char::is_lowercase))
+        .map(|w| base(w.lower))
         .collect();
     let numeral = |name: &str| roman_numeral(name) && !written.contains(name);
     doc.sections()
         .filter_map(|(section, paragraphs)| {
-            let words = paragraphs.iter().flat_map(|p| &p.sentences).flat_map(|s| &s.words);
+            let words = paragraphs.iter().flat_map(|p| doc.words_in(p));
             let mentions = words.map(|w| w.lower.as_str()).filter_map(|word| {
                 let name = base(word);
                 let named = names.contains(name) || names.contains(word);

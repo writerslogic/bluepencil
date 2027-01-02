@@ -7,11 +7,11 @@
 use std::sync::OnceLock;
 
 use super::Finding;
-use crate::document::{Document, Sentence, Word};
 use crate::lexicon::{PhraseSet, Start};
 use crate::span::Span;
+use crate::{Document, SentenceRef, WordRef};
 
-const PRONOUNS: &[&str] = &["he", "she", "they", "i", "we", "it"];
+pub(super) const PRONOUNS: &[&str] = &["he", "she", "they", "i", "we", "it"];
 /// Words before "then" that call for "than".
 const COMPARATIVES: &[&str] = &[
     "bigger", "better", "fewer", "greater", "larger", "less", "more", "older", "other", "rather", "smaller", "taller",
@@ -66,23 +66,54 @@ const MIXED_UP: &[(&str, &str)] = &[
     ("one in the same", "and"),
 ];
 
+fn phrases() -> &'static PhraseSet {
+    static LIST: OnceLock<PhraseSet> = OnceLock::new();
+    LIST.get_or_init(|| {
+        PhraseSet::from_list(MIXED_UP.iter().map(|(phrase, _)| *phrase)).expect("the phrases above parse")
+    })
+}
+
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Opening {
+    phrase: Option<crate::lexicon::Bucket>,
+    confused: bool,
+}
+
+impl Opening {
+    pub(crate) fn classify(lower: &str, key: &str) -> Self {
+        let phrase = phrases().bucket(key);
+        let confused = matches!(
+            lower,
+            "alot"
+                | "their"
+                | "there"
+                | "your"
+                | "its"
+                | "it's"
+                | "should"
+                | "could"
+                | "would"
+                | "must"
+                | "to"
+                | "loose"
+        ) || COMPARATIVES.contains(&lower);
+        Self { phrase, confused }
+    }
+}
+
 /// Whether only white space separates the two words.
-fn touching(doc: &Document, first: &Word, second: &Word) -> bool {
-    doc.text(Span::new(first.span.end, second.span.start)).chars().all(char::is_whitespace)
+fn touching(doc: &Document, first: WordRef<'_>, second: WordRef<'_>) -> bool {
+    doc.prose[first.span.end..second.span.start].chars().all(char::is_whitespace)
 }
 
 /// Whether nothing but punctuation follows `word` in its sentence.
-fn ends_clause(doc: &Document, sentence: &Sentence, word: &Word) -> bool {
-    doc.text(Span::new(word.span.end, sentence.span.end))
-        .trim_start()
-        .chars()
-        .next()
-        .is_none_or(|c| !c.is_alphanumeric())
+fn ends_clause(doc: &Document, sentence: SentenceRef<'_>, word: WordRef<'_>) -> bool {
+    doc.prose[word.span.end..sentence.span.end].trim_start().chars().next().is_none_or(|c| !c.is_alphanumeric())
 }
 
 /// Whether the word is a pronoun run together with its verb, which opens a clause of its own:
 /// "better then we're leaving".
-fn opens_clause(word: &Word) -> bool {
+fn opens_clause(word: WordRef<'_>) -> bool {
     word.lower.as_str().split_once(['\'', '\u{2019}']).is_some_and(|(pronoun, _)| PRONOUNS.contains(&pronoun))
 }
 
@@ -116,18 +147,22 @@ fn participle(word: &str) -> bool {
     ) || word.len() > 3 && (word.ends_with("ed") || word.ends_with("en"))
 }
 
-fn confused(doc: &Document, sentence: &Sentence, at: usize) -> Option<(usize, &'static str)> {
-    let words = &sentence.words;
-    let word = &words[at];
-    let next = words.get(at + 1).filter(|next| touching(doc, word, next));
+fn confused(
+    doc: &Document,
+    sentence: SentenceRef<'_>,
+    at: usize,
+    word: WordRef<'_>,
+) -> Option<(Span, &'static str, Option<Span>)> {
+    let words = sentence.words;
     let lower = word.lower.as_str();
     if lower == "alot" {
-        return Some((at, "a lot"));
+        return Some((word.span, "a lot", None));
     }
-    let next = next?;
+    let next = words.get(at + 1).filter(|&next| touching(doc, word, next))?;
+    let span = Span::new(word.span.start, next.span.end);
     let after = next.lower.as_str();
-    let second = words.get(at + 2).filter(|w| touching(doc, next, w));
-    let previous = at.checked_sub(1).map_or("", |i| words[i].lower.as_str());
+    let second = words.get(at + 2).filter(|&w| touching(doc, next, w));
+    let previous = at.checked_sub(1).map_or("", |i| words.at(i).lower.as_str());
     let meant = match (lower, after) {
         (first, "then")
             if COMPARATIVES.contains(&first)
@@ -145,7 +180,8 @@ fn confused(doc: &Document, sentence: &Sentence, at: usize) -> Option<(usize, &'
             if second.is_some_and(|w| w.lower.as_str() == "to")
                 && !matches!(previous, "about" | "by" | "for" | "of" | "on" | "with")
                 && words.get(at + 3).is_some_and(|w| {
-                    doc.text(w.span).starts_with(char::is_lowercase) && !matches!(w.lower.as_str(), "a" | "an" | "the")
+                    w.span.slice(&doc.prose).starts_with(char::is_lowercase)
+                        && !matches!(w.lower.as_str(), "a" | "an" | "the")
                 }) =>
         {
             "you're"
@@ -158,10 +194,8 @@ fn confused(doc: &Document, sentence: &Sentence, at: usize) -> Option<(usize, &'
         ("its", "going") if second.is_some_and(|w| w.lower.as_str() == "to") => "it's",
         ("it's", "own") => "its",
         // In speech it may be how the character talks; "might" is also a noun.
-        ("should" | "could" | "would" | "must", "of")
-            if !doc.in_dialogue(word.span) && second.is_some_and(|w| participle(w.lower.as_str())) =>
-        {
-            "have"
+        ("should" | "could" | "would" | "must", "of") if second.is_some_and(|w| participle(w.lower.as_str())) => {
+            return Some((span, "have", Some(word.span)));
         }
         ("to", "much" | "many")
             if matches!(previous, "is" | "was" | "be" | "far" | "way" | "all") && ends_clause(doc, sentence, next) =>
@@ -178,32 +212,52 @@ fn confused(doc: &Document, sentence: &Sentence, at: usize) -> Option<(usize, &'
         }
         _ => return None,
     };
-    Some((at + 1, meant))
+    Some((span, meant, None))
 }
 
-pub(crate) fn observe(doc: &Document, sentence: &Sentence, out: &mut Vec<Finding>) {
-    static LIST: OnceLock<PhraseSet> = OnceLock::new();
-    let list = LIST.get_or_init(|| {
-        PhraseSet::from_list(MIXED_UP.iter().map(|(phrase, _)| *phrase)).expect("the phrases above parse")
+pub(crate) fn observe(doc: &Document, sentence: SentenceRef<'_>, out: &mut Vec<Finding>) {
+    candidates(doc, sentence, |finding, trigger| {
+        if trigger.is_none_or(|span| !doc.overlaps_dialogue(span)) {
+            out.push(finding);
+        }
     });
-    let mut next = 0;
-    for (at, word) in sentence.words.iter().enumerate() {
-        let (span, meant) = if at >= next
-            && let Some(hit) = list.match_at(Start::new(&doc.prose, sentence, at))
+}
+
+/// Emit in reading order. Only a modal's own span determines whether speech suppresses the finding.
+pub(crate) fn candidates(doc: &Document, sentence: SentenceRef<'_>, emit: impl FnMut(Finding, Option<Span>)) {
+    candidates_in(doc, sentence, 0..sentence.words.len(), &mut 0, emit);
+}
+
+pub(crate) fn candidates_in(
+    doc: &Document,
+    sentence: SentenceRef<'_>,
+    words: std::ops::Range<usize>,
+    next: &mut usize,
+    mut emit: impl FnMut(Finding, Option<Span>),
+) {
+    let list = phrases();
+    for (i, sym) in sentence.words.slice(words.clone()).symbols().enumerate() {
+        let at = words.start + i;
+        let opening = doc.mixup_start(sym);
+        let (span, meant, trigger) = if at >= *next
+            && let Some(bucket) = opening.phrase
+            && let Some(hit) = list.match_at(Start::indexed(&doc.prose, sentence, at, bucket))
         {
-            next = hit.next;
+            *next = hit.next;
             let (_, meant) = MIXED_UP.iter().find(|(pattern, _)| *pattern == hit.entry).expect("a listed phrase");
-            (hit.span, *meant)
-        } else if let Some((last, meant)) = confused(doc, sentence, at) {
-            (Span::new(word.span.start, sentence.words[last].span.end), meant)
+            (hit.span, *meant, None)
+        } else if opening.confused
+            && let Some(candidate) = confused(doc, sentence, at, sentence.words.at(at))
+        {
+            candidate
         } else {
             continue;
         };
-        out.push(Finding {
-            rule: "homonym",
-            message: format!("\"{}\" may be a mistake involving \"{meant}\"", doc.text(span)),
-            span,
-        });
+        let message = format!(
+            "\"{}\" may be a mistake involving \"{meant}\"",
+            crate::text::normalize::visible(span.slice(&doc.prose))
+        );
+        emit(Finding { rule: "homonym", message, span }, trigger);
     }
 }
 
@@ -229,6 +283,7 @@ mod tests {
     #[test]
     fn marks_a_word_that_cannot_stand_where_it_does() {
         assert_eq!(found("Get your boots. Its for me."), ["Its for"]);
+        assert_eq!(found("Free choice, free reign. Its owner said its for me."), ["free reign", "its for"]);
         assert_eq!(found("It was more then he had hoped."), ["more then"]);
         assert_eq!(found("Your going to need a coat."), ["Your going"]);
         assert_eq!(
@@ -249,5 +304,37 @@ mod tests {
         ] {
             assert!(found(text).is_empty(), "{text}");
         }
+    }
+
+    #[test]
+    fn only_modal_slips_wait_for_speech_coverage() {
+        let text = "Élodie could of gone. Its for me. He would of left with free reign.";
+        let mut doc = Document::mechanical("t", text, Format::Plain);
+        let of = text.find("of").unwrap();
+        let spoken = text.find("would").unwrap();
+        doc.dialogue = vec![crate::Span::new(of, of + 2), crate::Span::new(spoken, text.len())];
+        let mut split = Vec::new();
+        let mut conditional = Vec::new();
+        let mut raw = Vec::new();
+        for sentence in doc.sentences() {
+            super::candidates(&doc, sentence, |finding, trigger| {
+                raw.push((doc.text(finding.span), trigger.map(|s| doc.text(s))));
+                if let Some(trigger) = trigger {
+                    conditional.push((finding, trigger));
+                } else {
+                    split.push(finding);
+                }
+            });
+        }
+        assert_eq!(
+            raw,
+            [("could of", Some("could")), ("Its for", None), ("would of", Some("would")), ("free reign", None)]
+        );
+        let quotes = |items: &[crate::Finding]| items.iter().map(|f| doc.text(f.span)).collect::<Vec<_>>();
+        assert_eq!(quotes(&split), ["Its for", "free reign"]);
+        split.extend(conditional.into_iter().filter(|(_, span)| !doc.overlaps_dialogue(*span)).map(|(f, _)| f));
+        split.sort_by_key(|finding| finding.span);
+        assert_eq!(quotes(&split), ["could of", "Its for", "free reign"]);
+        assert_eq!(quotes(&split), quotes(&find(&doc)));
     }
 }

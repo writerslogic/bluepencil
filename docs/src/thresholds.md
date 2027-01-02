@@ -1,6 +1,8 @@
 # Thresholds and CI
 
-`bluepencil check` compares each file with the limits under `[check]`, prints each violation, and exits `0` when all pass, `1` on a violation, and `2` on an error.
+`bluepencil check` compares each file with the limits under `[check]`, prints each violation, and exits `0` when no error-level limit fails, `1` when one fails, and `2` on a command error.
+
+Skipped limits do not fail a run. In `--json`, inspect `unassessed` for limits the language or sample could not support. For whole-file checks with `max_grade` set, a file with too little prose adds `grade` to `unassessed` and its name to `insufficient_grade_samples`. Both fields are omitted when empty.
 
 | Key | Limit |
 | --- | --- |

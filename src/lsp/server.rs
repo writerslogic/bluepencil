@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{
     Arc, Mutex, OnceLock,
-    atomic::{AtomicBool, AtomicI32, Ordering},
+    atomic::{AtomicBool, Ordering},
 };
 use std::time::SystemTime;
 use tokio::sync::{RwLock, mpsc};
@@ -15,18 +15,64 @@ use tower_lsp::jsonrpc::{Error, Result};
 use tower_lsp::lsp_types::*;
 use tower_lsp::{Client, LanguageServer};
 
+const MAILBOX_CAPACITY: usize = 32;
+
 enum Message {
     Edit { version: i32, changes: Vec<TextDocumentContentChangeEvent> },
+    Save { version: i32, text: String },
     Project(Arc<Project>),
 }
 
+#[derive(Clone)]
 struct OpenDocument {
-    sender: mpsc::Sender<Message>,
-    cancellation: Arc<Mutex<CancellationToken>>,
-    version: Arc<AtomicI32>,
-    closed: Arc<AtomicBool>,
-    published: Arc<Mutex<Published>>,
-    project: Mutex<Arc<Project>>,
+    sender: mpsc::Sender<(Message, CancellationToken)>,
+    state: Arc<Mutex<DocumentState>>,
+}
+
+struct DocumentState {
+    cancellation: CancellationToken,
+    version: i32,
+    closed: bool,
+    published: Option<Arc<Published>>,
+    project: Arc<Project>,
+}
+
+impl OpenDocument {
+    async fn submit(&self, message: Message) {
+        let Ok(slot) = self.sender.reserve().await else { return };
+        let mut state = self.state.lock().unwrap();
+        if state.closed {
+            return;
+        }
+        match &message {
+            Message::Edit { version, .. } => {
+                if *version <= state.version {
+                    return;
+                }
+                state.version = *version;
+            }
+            Message::Save { version, .. } if *version != state.version => return,
+            Message::Save { .. } => {}
+            Message::Project(next) => {
+                if Arc::ptr_eq(&state.project, next) {
+                    return;
+                }
+                state.project = next.clone();
+            }
+        }
+        // Invalidate positions and cancel work as one transition, including same-version reloads.
+        state.published = None;
+        state.cancellation.cancel();
+        state.cancellation = CancellationToken::default();
+        slot.send((message, state.cancellation.clone()));
+    }
+
+    fn close(&self) {
+        let mut state = self.state.lock().unwrap();
+        state.closed = true;
+        state.cancellation.cancel();
+        state.published = None;
+    }
 }
 
 /// Projects by configuration file, with the modification time each was read at, or `None` to read
@@ -67,16 +113,8 @@ impl Backend {
         }
     }
 
-    async fn submit(&self, uri: &Url, version: i32, changes: Vec<TextDocumentContentChangeEvent>) {
-        let documents = self.documents.read().await;
-        if let Some(doc) = documents.get(uri) {
-            if version < doc.version.load(Ordering::Acquire) {
-                return;
-            }
-            doc.version.store(version, Ordering::Release);
-            doc.cancellation.lock().unwrap().cancel();
-            let _ = doc.sender.send(Message::Edit { version, changes }).await;
-        }
+    async fn document(&self, uri: &Url) -> Option<OpenDocument> {
+        self.documents.read().await.get(uri).cloned()
     }
 
     /// The project for a document, read again when its configuration has changed on disk. A broken
@@ -87,16 +125,22 @@ impl Backend {
             return Ok(self.defaults.clone());
         };
         let modified = std::fs::metadata(&found).and_then(|file| file.modified()).ok();
-        let mut projects = self.projects.lock().unwrap();
-        let previous = projects.get(&found);
-        if let Some((read_at @ Some(_), project)) = previous
+        let previous = self.projects.lock().unwrap().get(&found).cloned();
+        if let Some((read_at @ Some(_), project)) = &previous
             && *read_at == modified
         {
             return Ok(project.clone());
         }
         let mut project = Project::load(Some(&found), Path::new("")).map_err(|err| err.to_string())?;
-        project.share_lexicons(previous.map_or(&self.defaults, |(_, previous)| previous));
+        project.config.analysis().validate().map_err(str::to_owned)?;
+        project.share_lexicons(previous.as_ref().map_or(&self.defaults, |(_, previous)| previous));
         let project = Arc::new(project);
+        let mut projects = self.projects.lock().unwrap();
+        if let Some((_, newer)) = projects.get(&found)
+            && previous.as_ref().is_none_or(|(_, old)| !Arc::ptr_eq(newer, old))
+        {
+            return Ok(newer.clone());
+        }
         projects.insert(found, (modified, project.clone()));
         Ok(project)
     }
@@ -107,14 +151,10 @@ impl Backend {
             self.projects.lock().unwrap().values_mut().for_each(|(read_at, _)| *read_at = None);
         }
         let mut failure = None;
-        for (uri, doc) in &*self.documents.read().await {
-            match self.project(uri) {
-                Ok(project) => {
-                    let current = std::mem::replace(&mut *doc.project.lock().unwrap(), project.clone());
-                    if !Arc::ptr_eq(&current, &project) {
-                        let _ = doc.sender.send(Message::Project(project)).await;
-                    }
-                }
+        let documents = self.documents.read().await.clone();
+        for (uri, doc) in documents {
+            match self.project(&uri) {
+                Ok(project) => doc.submit(Message::Project(project)).await,
                 Err(err) => failure = Some(err),
             }
         }
@@ -124,10 +164,10 @@ impl Backend {
     }
 
     /// Where a dismissal for `uri` belongs: its configuration, or a new one at the workspace root.
-    fn dismissal_file(&self, uri: &Url) -> Option<PathBuf> {
+    fn dismissal_file(&self, uri: &Url, project: &Project) -> Option<PathBuf> {
         let path = uri.to_file_path().ok()?;
         let dir = path.parent()?;
-        Project::locate(dir).or_else(|| {
+        project.path.clone().or_else(|| {
             let root = self.roots.get().into_iter().flatten().find(|root| dir.starts_with(root));
             Some(root.map_or(dir, PathBuf::as_path).join(FILE_NAME))
         })
@@ -196,11 +236,8 @@ impl LanguageServer for Backend {
         let text = params.text_document;
         let uri = text.uri;
         let format = Self::format_for(&uri, &text.language_id);
-        let (sender, receiver) = mpsc::channel(32);
-        let cancellation = Arc::new(Mutex::new(CancellationToken::default()));
-        let version = Arc::new(AtomicI32::new(text.version));
-        let closed = Arc::new(AtomicBool::new(false));
-        let published = Arc::new(Mutex::new(Published::default()));
+        let (sender, receiver) = mpsc::channel(MAILBOX_CAPACITY);
+        let cancellation = CancellationToken::default();
         let project = match self.project(&uri) {
             Ok(project) => project,
             Err(err) => {
@@ -208,17 +245,17 @@ impl LanguageServer for Backend {
                 self.defaults.clone()
             }
         };
-        let open = OpenDocument {
-            sender,
+        let state = Arc::new(Mutex::new(DocumentState {
             cancellation: cancellation.clone(),
-            version: version.clone(),
-            closed: closed.clone(),
-            published: published.clone(),
-            project: Mutex::new(project.clone()),
-        };
-        if let Some(old) = self.documents.write().await.insert(uri.clone(), open) {
-            old.closed.store(true, Ordering::Release);
-            old.cancellation.lock().unwrap().cancel();
+            version: text.version,
+            closed: false,
+            published: None,
+            project: project.clone(),
+        }));
+        let open = OpenDocument { sender, state: state.clone() };
+        let old = self.documents.write().await.insert(uri.clone(), open);
+        if let Some(old) = old {
+            old.close();
         }
         let worker = Worker {
             client: self.client.clone(),
@@ -226,24 +263,22 @@ impl LanguageServer for Backend {
             version: text.version,
             receiver,
             cancellation,
-            latest: version,
-            closed,
-            published,
+            state,
             runtime: tokio::runtime::Handle::current(),
         };
         tokio::task::spawn_blocking(move || worker.run(text.text, format, project));
     }
     async fn did_change(&self, params: DidChangeTextDocumentParams) {
-        self.submit(&params.text_document.uri, params.text_document.version, params.content_changes).await;
+        if let Some(doc) = self.document(&params.text_document.uri).await {
+            doc.submit(Message::Edit { version: params.text_document.version, changes: params.content_changes }).await;
+        }
     }
     async fn did_save(&self, params: DidSaveTextDocumentParams) {
-        if let Some(text) = params.text {
-            let version =
-                self.documents.read().await.get(&params.text_document.uri).map(|d| d.version.load(Ordering::Acquire));
-            if let Some(version) = version {
-                let change = TextDocumentContentChangeEvent { range: None, range_length: None, text };
-                self.submit(&params.text_document.uri, version, vec![change]).await;
-            }
+        if let Some(text) = params.text
+            && let Some(doc) = self.document(&params.text_document.uri).await
+        {
+            let version = doc.state.lock().unwrap().version;
+            doc.submit(Message::Save { version, text }).await;
         }
         // Clients without file watching still pick up an edited configuration here.
         self.refresh_projects(false).await;
@@ -255,34 +290,49 @@ impl LanguageServer for Backend {
         if params.command != DISMISS {
             return Err(Error::method_not_found());
         }
-        let request = params.arguments.into_iter().next().unwrap_or_default();
+        let [request]: [_; 1] =
+            params.arguments.try_into().map_err(|_| Error::invalid_params("expected one dismissal"))?;
         let request: DismissRequest =
-            serde_json::from_value(request).map_err(|err| Error::invalid_params(err.to_string()))?;
+            serde_json::from_value(request).map_err(|_| Error::invalid_params("invalid dismissal"))?;
+        let stale = || Error::invalid_params("the finding is no longer current");
+        let doc = self.document(&request.uri).await.ok_or_else(stale)?;
+        let project = self.project(&request.uri).map_err(|_| stale())?;
         let path = self
-            .dismissal_file(&request.uri)
+            .dismissal_file(&request.uri, &project)
             .ok_or_else(|| Error::invalid_params("only a file on disk can record a dismissal"))?;
+        let (previous, cancellation) = {
+            let mut state = doc.state.lock().unwrap();
+            if !Arc::ptr_eq(&project, &state.project) || !state.published.as_ref().is_some_and(|p| p.offers(&request)) {
+                return Err(stale());
+            }
+            (state.published.take(), state.cancellation.clone())
+        };
         match config::add_dismissal(&path, &request.passage, &request.rule) {
             Ok(()) => self.refresh_projects(true).await,
-            Err(err) => self.client.show_message(MessageType::ERROR, err).await,
+            Err(err) => {
+                {
+                    let mut state = doc.state.lock().unwrap();
+                    if !cancellation.is_cancelled() && state.published.is_none() {
+                        state.published = previous;
+                    }
+                }
+                self.client.show_message(MessageType::ERROR, err).await;
+                return Err(Error::internal_error());
+            }
         }
         Ok(None)
     }
     async fn code_action(&self, params: CodeActionParams) -> Result<Option<CodeActionResponse>> {
         let uri = params.text_document.uri;
-        let documents = self.documents.read().await;
-        let Some(doc) = documents.get(&uri) else { return Ok(None) };
-        let published = doc.published.lock().unwrap();
-        // Positions from before the last edit would change the wrong words.
-        if published.version != doc.version.load(Ordering::Acquire) {
-            return Ok(None);
-        }
+        let Some(doc) = self.document(&uri).await else { return Ok(None) };
+        let Some(published) = doc.state.lock().unwrap().published.clone() else { return Ok(None) };
         Ok(Some(published.actions(&uri, params.range, &params.context, self.versioned_edits.load(Ordering::Acquire))))
     }
     async fn did_close(&self, params: DidCloseTextDocumentParams) {
         let uri = params.text_document.uri;
-        if let Some(doc) = self.documents.write().await.remove(&uri) {
-            doc.closed.store(true, Ordering::Release);
-            doc.cancellation.lock().unwrap().cancel();
+        let removed = self.documents.write().await.remove(&uri);
+        if let Some(doc) = removed {
+            doc.close();
         }
         self.client.publish_diagnostics(uri, Vec::new(), None).await;
     }
@@ -292,13 +342,11 @@ impl LanguageServer for Backend {
 struct Worker {
     client: Client,
     uri: Url,
-    /// The version the engine has reached; `latest` is the newest one submitted.
+    /// The version the engine has reached.
     version: i32,
-    receiver: mpsc::Receiver<Message>,
-    cancellation: Arc<Mutex<CancellationToken>>,
-    latest: Arc<AtomicI32>,
-    closed: Arc<AtomicBool>,
-    published: Arc<Mutex<Published>>,
+    receiver: mpsc::Receiver<(Message, CancellationToken)>,
+    cancellation: CancellationToken,
+    state: Arc<Mutex<DocumentState>>,
     runtime: tokio::runtime::Handle,
 }
 
@@ -308,7 +356,7 @@ impl Worker {
     }
 
     fn current(&self) -> bool {
-        self.version == self.latest.load(Ordering::Acquire) && !self.closed.load(Ordering::Acquire)
+        !self.cancellation.is_cancelled()
     }
 
     fn publish(&self, diagnostics: Vec<Diagnostic>) {
@@ -323,40 +371,32 @@ impl Worker {
             Err(error) => return self.log(MessageType::ERROR, error),
         };
         let mut dirty = true;
+        let mut graph = engine.graph_stamp();
+        let mut reported_speech = None;
         let mut published = None;
         let mut desynchronized = false;
         let mut waiting = None;
         loop {
-            if self.closed.load(Ordering::Acquire) {
+            if self.state.lock().unwrap().closed {
                 return;
             }
             let mut messages: Vec<_> = waiting.take().into_iter().collect();
-            while let Ok(message) = self.receiver.try_recv() {
+            while messages.len() < MAILBOX_CAPACITY
+                && let Ok(message) = self.receiver.try_recv()
+            {
                 messages.push(message);
             }
             if messages.is_empty() && engine.pending() == 0 && !dirty {
                 let Some(message) = self.receiver.blocking_recv() else { return };
                 messages.push(message);
             }
-            for message in messages {
-                match message {
-                    Message::Edit { version, changes } => {
-                        for change in changes {
-                            if desynchronized && change.range.is_some() {
-                                continue;
-                            }
-                            match apply(&mut engine, &change) {
-                                Ok(moved) => {
-                                    desynchronized = false;
-                                    dirty |= moved;
-                                }
-                                Err(error) => {
-                                    self.log(MessageType::ERROR, error);
-                                    desynchronized = true;
-                                }
-                            }
-                        }
-                        self.version = version;
+            for (message, cancellation) in messages {
+                self.cancellation = cancellation;
+                let (version, changes) = match message {
+                    Message::Edit { version, changes } => (version, changes),
+                    Message::Save { version, text } => {
+                        dirty = true;
+                        (version, vec![TextDocumentContentChangeEvent { range: None, range_length: None, text }])
                     }
                     Message::Project(next) => {
                         if let Err(error) = engine.configure(next.config.analysis()) {
@@ -366,8 +406,25 @@ impl Worker {
                         engine.set_lexicons(next.lexicons.clone());
                         project = next;
                         dirty = true;
+                        continue;
+                    }
+                };
+                for change in changes {
+                    if desynchronized && change.range.is_some() {
+                        continue;
+                    }
+                    match apply(&mut engine, &change) {
+                        Ok(moved) => {
+                            desynchronized = false;
+                            dirty |= moved;
+                        }
+                        Err(error) => {
+                            self.log(MessageType::ERROR, error);
+                            desynchronized = true;
+                        }
                     }
                 }
+                self.version = version;
             }
             if desynchronized {
                 if self.current() {
@@ -379,13 +436,26 @@ impl Worker {
                 }
                 continue;
             }
-            let token = CancellationToken::default();
-            *self.cancellation.lock().unwrap() = token.clone();
-            let delta = engine.advance_for(8, 8, &token);
-            dirty |= !delta.added.is_empty() || !delta.removed.is_empty();
+            let delta = engine.advance_for(8, 8, &self.cancellation);
+            dirty |= !delta.added.is_empty() || !delta.removed.is_empty() || delta.graph_stamp != graph;
+            graph = delta.graph_stamp;
             let complete = delta.pending == 0 || delta.resource_limited;
             let first = published.is_none_or(|(previous, _)| previous != self.version);
             if (first && dirty || complete && (dirty || published != Some((self.version, true)))) && self.current() {
+                if complete && reported_speech != Some(delta.evidence.speech) {
+                    use bluepencil::Coverage;
+                    reported_speech = Some(delta.evidence.speech);
+                    match delta.evidence.speech {
+                        Coverage::Partial | Coverage::Failed => self.log(
+                            MessageType::WARNING,
+                            "Speech coverage is incomplete. Some dialogue checks are unavailable.",
+                        ),
+                        Coverage::Unsupported => {
+                            self.log(MessageType::INFO, "Dialogue checks are unavailable for this language.")
+                        }
+                        Coverage::Pending | Coverage::Complete => {}
+                    }
+                }
                 let doc = engine.document();
                 let dismissed = project.dismissals.within(doc);
                 let mut diagnostics = Vec::new();
@@ -395,7 +465,13 @@ impl Worker {
                     choices.push(Choices::new(doc, &finding, &diagnostic));
                     diagnostics.push(diagnostic);
                 }
-                *self.published.lock().unwrap() = Published { version: self.version, choices };
+                {
+                    let mut state = self.state.lock().unwrap();
+                    if !self.current() {
+                        continue;
+                    }
+                    state.published = Some(Arc::new(Published::new(self.version, choices)));
+                }
                 if self.current() {
                     self.publish(diagnostics);
                     published = Some((self.version, complete));
@@ -430,5 +506,5 @@ fn apply(
         None => Span::new(0, doc.source.len()),
     };
     let delta = engine.replace(engine.revision(), span, &change.text)?;
-    Ok(!delta.removed.is_empty() || !delta.relocated.is_empty())
+    Ok(!delta.removed.is_empty() || delta.suffix_shift.is_some() || !delta.relocated.is_empty())
 }

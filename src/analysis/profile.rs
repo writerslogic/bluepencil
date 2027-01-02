@@ -7,7 +7,7 @@ use foldhash::HashMap;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::document::{Document, Sentence};
+use crate::document::{Document, SentenceRef};
 use crate::span::Span;
 use crate::stats::mattr::Window;
 use crate::stats::readability::{Readability, ReadabilityTotals};
@@ -243,7 +243,7 @@ fn pauses(text: &str) -> usize {
     count + usize::from(hyphens >= 2)
 }
 
-fn sentence_totals(doc: &Document, s: &Sentence, lex: &crate::Lexicons) -> ProfileTotals {
+fn sentence_totals(doc: &Document, s: SentenceRef<'_>, lex: &crate::Lexicons) -> ProfileTotals {
     let readability = ReadabilityTotals::of(std::iter::once(s), &doc.prose, |word| doc.syllables(word));
     let mut totals = ProfileTotals {
         words: readability.words,
@@ -255,8 +255,8 @@ fn sentence_totals(doc: &Document, s: &Sentence, lex: &crate::Lexicons) -> Profi
         valence_sum: super::valence::sentence(s.span.slice(&doc.prose)),
         ..ProfileTotals::default()
     };
-    for word in &s.words {
-        match modifier(&word.lower, &lex.not_adverbs) {
+    for word in s.words {
+        match modifier(word.lower, &lex.not_adverbs) {
             Modifier::Adjective => totals.adjectives += 1,
             Modifier::Adverb => totals.adverbs += 1,
             Modifier::Other => {}
@@ -270,10 +270,10 @@ pub fn profile(doc: &Document, grain: Grain, lex: &crate::Lexicons) -> Vec<Profi
     let mut points: Vec<ProfilePoint> = Vec::new();
     let mut window = Window::new(DIVERSITY_WINDOW);
     for (index, p) in doc.paragraphs.iter().enumerate() {
-        for (number, s) in p.sentences.iter().enumerate() {
+        for (number, s) in doc.sentences_in(p).enumerate() {
             let mut totals = sentence_totals(doc, s, lex);
-            for word in &s.words {
-                if let Some(different) = window.push(&word.lower) {
+            for sym in s.words.symbols() {
+                if let Some(different) = window.push(sym as usize) {
                     totals.diversity_sum += different as f64 / DIVERSITY_WINDOW as f64;
                     totals.diversity_windows += 1;
                 }

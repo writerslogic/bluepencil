@@ -26,8 +26,8 @@ env:
     node --test ../crates/bluepencil-node/tests/browser.test.mjs
     node --input-type=module -e 'import("bluepencil-node").then(m => { if (!m.report("A cold river.")) process.exit(1); })'
     node --input-type=module -e 'import("bluepencil-node/browser").then(m => { if (typeof m.AnalysisSession !== "function") process.exit(1); })'
-    cp ../crates/bluepencil-node/tests/types.test.mts .
-    node ../crates/bluepencil-node/node_modules/typescript/bin/tsc --noEmit --strict --target es2022 --module nodenext --moduleResolution nodenext --typeRoots ../crates/bluepencil-node/node_modules/@types --types node types.test.mts
+    cp ../crates/bluepencil-node/tests/types.test.mts ../crates/bluepencil-node/tests/browser-types.test.mts .
+    node ../crates/bluepencil-node/node_modules/typescript/bin/tsc --noEmit --strict --target es2022 --module nodenext --moduleResolution nodenext --typeRoots ../crates/bluepencil-node/node_modules/@types --types node types.test.mts browser-types.test.mts
 
 jobs:
   build:

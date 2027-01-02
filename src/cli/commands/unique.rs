@@ -1,5 +1,5 @@
 use anyhow::Result;
-use bluepencil::analysis::diversity::{Diversity, diversity};
+use bluepencil::analysis::diversity::{Diversity, documents};
 use schemars::JsonSchema;
 use serde::Serialize;
 
@@ -23,17 +23,19 @@ pub struct UniqueOutput {
 
 pub fn run(ctx: &Context, args: &UniqueArgs) -> Result<()> {
     let docs = ctx.mechanical_documents(&args.input)?;
-    let mut rows = Vec::new();
-    let mut all: Vec<&str> = Vec::new();
-    for d in &docs {
-        let words: Vec<&str> = d.words().map(|w| w.lower.as_str()).collect();
-        rows.push((d.name.clone(), diversity(&words, args.window)));
-        all.extend(words);
-    }
-    let total = diversity(&all, args.window);
+    let files: Vec<_> = docs
+        .iter()
+        .map(|doc| FileDiversity {
+            file: doc.name.clone(),
+            diversity: documents(std::slice::from_ref(doc), args.window),
+        })
+        .collect();
+    let total = match files.as_slice() {
+        [file] => file.diversity,
+        _ => documents(&docs, args.window),
+    };
 
     if ctx.json {
-        let files: Vec<_> = rows.iter().map(|(n, d)| FileDiversity { file: n.clone(), diversity: *d }).collect();
         return json::print(&UniqueOutput { files, total });
     }
     let mut t = Table::new(&[
@@ -43,13 +45,13 @@ pub fn run(ctx: &Context, args: &UniqueArgs) -> Result<()> {
         ("ttr", Align::Right),
         ("mattr", Align::Right),
     ]);
-    let cells = |n: &str, d: &bluepencil::analysis::diversity::Diversity| {
+    let cells = |n: &str, d: &Diversity| {
         vec![n.to_string(), thousands(d.words), thousands(d.unique), format!("{:.3}", d.ttr), format!("{:.3}", d.mattr)]
     };
-    for (n, d) in &rows {
-        t.row(cells(n, d));
+    for row in &files {
+        t.row(cells(&row.file, &row.diversity));
     }
-    if rows.len() > 1 {
+    if files.len() > 1 {
         t.row(cells("total", &total));
     }
     t.print();

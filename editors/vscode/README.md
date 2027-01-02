@@ -15,6 +15,8 @@ Press **Cmd+.** or **Ctrl+.** on a finding to:
 - correct subject–verb agreement, or remove a flagged adverb, filler, intensifier, or hedge where the sentence still stands without it;
 - dismiss the finding. This adds the sentence to `bluepencil.toml`, so the CLI skips it too. The finding returns if you rewrite the sentence.
 
+If the document or project settings change while the quick-fix menu is open, reopen it at the current finding before dismissing. A coverage warning in the status bar explains when the bundled engine cannot finish dialogue checks.
+
 ## Optional integrations
 
 | Setting | Default | Use |
@@ -33,4 +35,4 @@ Install [bluepencil from the VS Code Marketplace](https://marketplace.visualstud
 
 Install Rust, the `wasm32-unknown-unknown` target, wasm-pack, and Node.js. Then run `npm ci` and `npx @vscode/vsce package` from this directory. The prepublish step builds the WebAssembly engine and compiles the extension. The resulting VSIX includes the engine for macOS, Linux, and Windows.
 
-Licensed under AGPL-3.0-only, or a commercial license from WritersLogic, Inc. ([details](https://github.com/writerslogic/bluepencil/blob/main/COMMERCIAL-LICENSE.md), licensing@writerslogic.com).
+Licensed under AGPL-3.0-only, or a commercial license from WritersLogic, Inc. ([details](https://github.com/writerslogic/bluepencil/blob/main/COMMERCIAL-LICENSE.md), licensing@writerslogic.com). The extension includes the bundled data notices in `engine/THIRD-PARTY.txt`.

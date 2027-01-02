@@ -85,7 +85,7 @@ impl ChartData {
         let mut number = 0;
         for (paragraph, block) in doc.paragraphs.iter().enumerate() {
             let paragraph_words = block.word_count();
-            for sentence in &block.sentences {
+            for sentence in doc.sentences_in(block) {
                 number += 1;
                 let words = sentence.words.len();
                 let heading = headings.partition_point(|(_, span)| span.end < sentence.span.end);
@@ -100,7 +100,7 @@ impl ChartData {
                         number,
                         paragraph,
                         paragraph_words,
-                        dialogue_words: sentence.words.iter().filter(|word| doc.in_dialogue(word.span)).count(),
+                        dialogue_words: sentence.words.filter(|word| doc.in_dialogue(word.span)).count(),
                         findings: last - first,
                         variation: 0.0,
                         section: None,
