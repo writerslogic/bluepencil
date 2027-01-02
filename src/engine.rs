@@ -1180,7 +1180,10 @@ impl AnalysisEngine {
                 }
             }
             self.invalidate_speech_usage(&mut removed);
-            self.invalidate_wider(keep, &mut removed);
+            self.invalidate_wider(!keep, &mut removed);
+            if !keep_repeats {
+                self.retire_repeats(&mut removed);
+            }
             self.requeue_range(if had_pending { None } else { requeue });
         }
         let mut delta = self.delta(Vec::new(), removed, change.relocated, false, false);
@@ -2298,6 +2301,7 @@ impl AnalysisEngine {
         self.config.depth == Depth::Global && self.config.habit_mask() != 0
     }
 
+    // Append repetition IDs last so a smaller withdrawal cannot force a copy of the entire batch.
     fn withdraw_repeats(&mut self, removed: &mut Vec<u64>) {
         self.repeat_scan = None;
         self.repeat_checking = false;
@@ -2315,6 +2319,15 @@ impl AnalysisEngine {
         self.repeat_bytes = 0;
     }
 
+    fn retire_repeats(&mut self, removed: &mut Vec<u64>) {
+        self.withdraw_repeats(removed);
+        if !self.repeats.is_empty() {
+            self.retired_repeat_bytes += std::mem::take(&mut self.repeat_bytes);
+            debug_assert!(self.retired_repeats.is_empty());
+            self.retired_repeats = std::mem::take(&mut self.repeats);
+        }
+    }
+
     fn release_repeats(&mut self) {
         for _ in 0..64 {
             let Some(batch) = self.retired_repeats.pop() else { break };
@@ -2325,18 +2338,10 @@ impl AnalysisEngine {
         }
     }
 
-    fn invalidate_wider(&mut self, keep: u32, removed: &mut Vec<u64>) {
-        if keep & Diagnostic::Repetition.bit() == 0 {
-            self.withdraw_repeats(removed);
-            if !self.repeats.is_empty() {
-                self.retired_repeat_bytes += std::mem::take(&mut self.repeat_bytes);
-                debug_assert!(self.retired_repeats.is_empty());
-                self.retired_repeats = std::mem::take(&mut self.repeats);
-            }
-        }
-        self.contextual.retain(|d, _| keep & d.bit() != 0);
+    fn invalidate_wider(&mut self, mask: u32, removed: &mut Vec<u64>) {
+        self.contextual.retain(|d, _| mask & d.bit() == 0);
         self.wider.retain(|d, findings| {
-            if keep & d.bit() != 0 {
+            if mask & d.bit() == 0 {
                 return true;
             }
             self.finding_count -= findings.len();
@@ -2345,9 +2350,9 @@ impl AnalysisEngine {
             false
         });
     }
+
     fn invalidate_mask(&mut self, mask: u32) -> Vec<u64> {
         let mut removed = Vec::new();
-        self.contextual.retain(|d, _| mask & d.bit() == 0);
         if mask & Diagnostic::Usage.bit() != 0 {
             self.usage.clear(&mut removed, &mut self.messages);
         }
@@ -2381,16 +2386,8 @@ impl AnalysisEngine {
                 &mut removed,
             );
         }
-        self.wider.retain(|d, findings| {
-            if mask & d.bit() != 0 {
-                removed.extend(findings.iter().map(|f| f.id));
-                self.finding_bytes -= findings.iter().map(finding_bytes).sum::<usize>();
-                false
-            } else {
-                true
-            }
-        });
         self.finding_count -= removed.len();
+        self.invalidate_wider(mask, &mut removed);
         if mask & Diagnostic::Repetition.bit() != 0 {
             self.discard_repeats(&mut removed);
         }

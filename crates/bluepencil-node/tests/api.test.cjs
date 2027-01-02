@@ -402,7 +402,8 @@ test('agreement exposes a replacement and its subject in the current revision', 
 });
 
 test('worker binds Graph reads to the source and generation without losing local findings', { timeout: 10000 }, async (t) => {
-  const source = '😀 Zoë said softly, “Go now.” \uFFFD';
+  const passage = '😀 Zoë said softly, “Go now.” ';
+  const source = passage + '\uFFFD';
   const bytes = Buffer.from(source);
   const span = text => {
     const start = bytes.indexOf(text);
@@ -467,7 +468,10 @@ test('worker binds Graph reads to the source and generation without losing local
   await assert.rejects(session.expectGraph(stamp, Object.values(key)), /request object/);
   await assert.rejects(session.expectGraph(stamp, { ...key, producer: 'narrative-graph@0.12.1' }), /incompatible/);
   await assert.rejects(session.clearGraph(request.graph_stamp), /obsolete/);
-  await assert.rejects(session.supplyGraph(stamp, key, source.replace('\uFFFD', '\uD800'), full), /UTF-16/);
+  const unpaired = passage + '\uD800';
+  assert.notStrictEqual(unpaired, source);
+  assert.deepStrictEqual(Buffer.from(unpaired), bytes);
+  await assert.rejects(session.supplyGraph(stamp, key, unpaired, full), /UTF-16/);
   await assert.rejects(session.supplyGraph(stamp, key, source.replace('Go', 'No'), full), /source/);
   await assert.rejects(session.supplyGraph(stamp, { ...key, context: 'changed' }, source, full), /inputs/);
   const broken = { ...document, mentions: [{ ...mentions[0], span: [1, 4] }] };
