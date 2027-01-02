@@ -9,7 +9,7 @@ use crate::analysis::{
     repetition::{self, LensEcho, Repeat, RepetitionIndex},
     rhythm,
 };
-use crate::text::{paragraph, tokenize};
+use crate::text::paragraph;
 use crate::{Format, Span};
 use serde::{Deserialize, Serialize};
 
@@ -101,6 +101,13 @@ impl AnalysisEngine {
         let absolute = |s: Span| Span::new(range.start + s.start, range.start + s.end);
         let english = Diagnostic::Agreement.supports(&config.language);
         let lens = request.readability == Some(ReadabilityMethod::Lens);
+        let words = request.words.then(|| {
+            if lens {
+                doc.alphabetic_words().map(absolute).collect()
+            } else {
+                doc.words().map(|word| absolute(word.span)).collect()
+            }
+        });
         let readability = request.readability.map(|method| {
             let mut report = readability::measure(doc, method, english);
             for sentence in &mut report.smog.sampled_sentences {
@@ -182,13 +189,7 @@ impl AnalysisEngine {
                     doc.sentences().map(|s| absolute(s.span)).collect()
                 }
             }),
-            words: request.words.then(|| {
-                if lens {
-                    tokenize::alphabetic_words(&doc.prose).map(absolute).collect()
-                } else {
-                    doc.words().map(|word| absolute(word.span)).collect()
-                }
-            }),
+            words,
             paragraphs: request.paragraphs.then(|| doc.paragraphs.iter().map(|p| absolute(p.span)).collect()),
             editor: request.editor.then(|| paragraph::editor_counts(doc)),
             rhythm,

@@ -87,6 +87,52 @@ pub fn alphabetic_words(text: &str) -> impl Iterator<Item = Span> + '_ {
     })
 }
 
+#[derive(Debug, Clone)]
+pub(crate) struct AlphabeticRanges {
+    // Each pair stores the byte gap and word length. A zero length consumes the next absolute span.
+    packed: Box<[[u8; 2]]>,
+    wide: Vec<Span>,
+}
+
+impl AlphabeticRanges {
+    pub(crate) fn new(text: &str, estimate: usize) -> Self {
+        let mut packed = Vec::with_capacity(estimate);
+        let mut wide = Vec::new();
+        let mut end = 0;
+        for span in alphabetic_words(text) {
+            let entry = match (u8::try_from(span.start - end), u8::try_from(span.len())) {
+                (Ok(gap), Ok(len)) => [gap, len],
+                _ => {
+                    wide.push(span);
+                    [0, 0]
+                }
+            };
+            packed.push(entry);
+            end = span.end;
+        }
+        Self { packed: packed.into_boxed_slice(), wide }
+    }
+
+    pub(crate) fn iter(&self) -> impl ExactSizeIterator<Item = Span> + '_ {
+        let mut wide = self.wide.iter();
+        let mut end = 0;
+        self.packed.iter().map(move |&[gap, len]| {
+            let span = if len == 0 {
+                *wide.next().expect("missing wide alphabetic span")
+            } else {
+                let start = end + usize::from(gap);
+                Span::new(start, start + usize::from(len))
+            };
+            end = span.end;
+            span
+        })
+    }
+
+    pub(crate) fn retained_bytes(&self) -> usize {
+        size_of_val(&*self.packed) + self.wide.capacity() * size_of::<Span>()
+    }
+}
+
 /// Words within `span`, joining hyphenated compounds the way word processors count them.
 pub fn words(text: &str, span: Span) -> Vec<Word> {
     let mut spans = Vec::new();
@@ -237,6 +283,19 @@ mod tests {
         assert_eq!(alphabetic_words(text).map(surface).collect::<Vec<_>>(), ["Don’t", "re", "read", "猫かな", "𠀀"]);
         let marked = "‘cafe\u{301}’ प्रस्तावना می\u{200C}روم";
         assert_eq!(alphabetic_words(marked).count(), 3);
+
+        let mut boundaries = String::new();
+        for bytes in 254..=256 {
+            boundaries.push_str(&" ".repeat(bytes));
+            boundaries.push_str("猫 ");
+            boundaries.push_str(&"a".repeat(bytes));
+        }
+        boundaries.push_str(" fin");
+        for (input, wide) in [("", 0), (text, 0), (marked, 0), (boundaries.as_str(), 2)] {
+            let ranges = AlphabeticRanges::new(input, 0);
+            assert_eq!(ranges.wide.len(), wide);
+            assert_eq!(ranges.iter().collect::<Vec<_>>(), alphabetic_words(input).collect::<Vec<_>>());
+        }
     }
 
     #[test]

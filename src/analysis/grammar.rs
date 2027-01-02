@@ -8,7 +8,6 @@ use serde::{Deserialize, Serialize};
 
 use super::spelling::{MAX_QUERY_CHARS, contains, filtered_spelling_suggestions, zipf_frequency};
 use crate::lexicon::bundled;
-use crate::text::tokenize::alphabetic_words;
 use crate::{CancellationToken, Document, Format, Lexicons, Span};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
@@ -185,7 +184,10 @@ pub(crate) fn check_tokens<T: AsRef<str>>(
         if selection.whitespace { extra_spaces(doc, limit, cancel)? } else { Vec::new() }.into_iter().peekable();
     // Spelling needs document-wide vocabulary and dialect context. Repetition only needs
     // the pair and its immediate neighbours, so it can stop as soon as the limit clips.
-    let mut tokens = alphabetic_words(if selection.repetition || selection.spelling { text } else { "" })
+    let mut tokens = (selection.repetition || selection.spelling)
+        .then(|| doc.stream_alphabetic_words())
+        .into_iter()
+        .flatten()
         .map(|span| Word { text: span.slice(text), span });
     let mut words = Vec::new();
     let mut unknown = Vec::new();

@@ -118,7 +118,7 @@ test('WASM Graph requests and selected measurements track the same editor revisi
   const session = AnalysisSession.with_blocks(text, [5], { extract_evidence: false });
   try {
     const key = {
-      producer: 'narrative-graph@0.12.3', schema: 1, format: 'plain', language: 'en',
+      producer: 'narrative-graph@0.12.4', schema: 1, format: 'plain', language: 'en',
       projection: 'blocks-1', options: 'default', context: 'initial', segmentation: 'plain', scope: 'names_and_dialogue',
     };
     const input = { kind: key.scope, document: { mentions: [], dialogue: { lines: [], unattributed: 0 } } };
@@ -128,7 +128,7 @@ test('WASM Graph requests and selected measurements track the same editor revisi
     const request = session.expect_graph(stamp, key);
     const installed = session.supply_graph(request.graph_stamp, key, text, input);
     assert.throws(() => session.clear_graph(Object.values(installed.graph_stamp)), /Graph stamp/);
-    const previous = { ...key, producer: 'narrative-graph@0.12.2' };
+    const previous = { ...key, producer: 'narrative-graph@0.12.3' };
     assert.throws(() => session.expect_graph(installed.graph_stamp, previous), /incompatible/);
     const before = session.selected_measurements({ editor: true, words: true, speech: true });
     assert.deepEqual(before.graph_stamp, installed.graph_stamp);

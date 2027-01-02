@@ -4,7 +4,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::Span;
-use crate::document::{Document, Paragraph};
+use crate::document::Document;
 use crate::stats::readability::{DifficultWords, Readability, ReadabilityTotals};
 use crate::text::sentence;
 
@@ -167,13 +167,17 @@ pub(crate) struct LensParagraph {
 }
 
 impl LensParagraph {
-    fn cached<'a>(doc: &Document, paragraph: &'a Paragraph) -> &'a Self {
-        paragraph.lens.get_or_init(|| {
-            let text = paragraph.span.slice(&doc.prose);
-            let (totals, difficult, polysyllables) =
-                ReadabilityTotals::lens(text, sentence::lens_spans(text).count(), true);
-            Box::new(Self { totals, difficult, polysyllables })
-        })
+    fn measure(text: &str, span: Span, words: Option<&mut std::iter::Peekable<impl Iterator<Item = Span>>>) -> Self {
+        let sentences = sentence::lens_spans(text).count();
+        let (totals, difficult, polysyllables) = if let Some(words) = words {
+            while words.next_if(|s| s.start < span.start).is_some() {}
+            let local =
+                std::iter::from_fn(|| words.next_if(|s| s.start < span.end)).map(|s| s.shifted(-(span.start as isize)));
+            ReadabilityTotals::lens_from_words(text, sentences, true, local)
+        } else {
+            ReadabilityTotals::lens(text, sentences, true)
+        };
+        Self { totals, difficult, polysyllables }
     }
 
     pub(crate) fn retained_bytes(&self) -> usize {
@@ -185,7 +189,7 @@ fn lens_polysyllables(doc: &Document, span: Span) -> usize {
     let first = doc.paragraphs.partition_point(|p| p.span.end <= span.start);
     let mut count = 0;
     for p in doc.paragraphs[first..].iter().take_while(|p| p.span.start < span.end) {
-        let offsets = &LensParagraph::cached(doc, p).polysyllables;
+        let offsets = &p.lens.get().expect("all paragraphs measured before sampling").polysyllables;
         let before = |end| offsets.partition_point(|&offset| p.span.start + offset < end);
         count += before(span.end) - before(span.start);
     }
@@ -222,8 +226,13 @@ impl LensAnalysis {
         let mut bytes = 0;
         let mut from = 0;
         let mut sentence_start = true;
+        // Only plain prose guarantees that every paragraph cut falls between words.
+        let mut words =
+            doc.alphabetic.get().filter(|_| doc.format == crate::Format::Plain).map(|r| r.iter().peekable());
         for p in &doc.paragraphs {
-            let paragraph = LensParagraph::cached(doc, p);
+            let paragraph = p
+                .lens
+                .get_or_init(|| Box::new(LensParagraph::measure(p.span.slice(&doc.prose), p.span, words.as_mut())));
             bytes += paragraph.retained_bytes();
             totals = totals.merge(paragraph.totals);
             if paragraph.totals.words != 0 {
@@ -304,7 +313,15 @@ pub fn measure(doc: &Document, method: ReadabilityMethod, english: bool) -> Read
     if !english {
         let totals = match method {
             ReadabilityMethod::BluePencil => ReadabilityTotals::of(doc.sentences(), &doc.prose, |_| 0),
-            ReadabilityMethod::Lens => ReadabilityTotals::lens(&doc.prose, lens_sentences(doc).len(), false).0,
+            ReadabilityMethod::Lens => {
+                ReadabilityTotals::lens_from_words(
+                    &doc.prose,
+                    lens_sentences(doc).len(),
+                    false,
+                    doc.stream_alphabetic_words(),
+                )
+                .0
+            }
         };
         let smog = SmogAnalysis::unavailable(Availability::UnsupportedLanguage, totals.sentences);
         return report(method, totals, Vec::new(), None, smog);

@@ -272,6 +272,7 @@ pub struct Document {
     pub paragraphs: Vec<Paragraph>,
     pub dialogue: Vec<Span>,
     lens_paragraph_bytes: usize,
+    pub(crate) alphabetic: OnceLock<Box<text::tokenize::AlphabeticRanges>>,
     pub(crate) lens_analysis: OnceLock<Box<crate::analysis::readability::LensAnalysis>>,
     pub(crate) blue_analysis: OnceLock<Box<crate::analysis::readability::ReadabilityAnalysis>>,
     pub(crate) editor_counts: OnceLock<text::paragraph::EditorCounts>,
@@ -459,6 +460,7 @@ impl Document {
         let mut doc = Self {
             name,
             block_starts,
+            alphabetic: OnceLock::new(),
             lens_analysis: OnceLock::new(),
             blue_analysis: OnceLock::new(),
             editor_counts: OnceLock::new(),
@@ -760,6 +762,7 @@ impl Document {
         let mut spellings: HashMap<&str, u32> = HashMap::new();
         let mut spans = Vec::new();
         let editor = self.block_starts.is_some();
+        self.alphabetic.take();
         self.blue_analysis.take();
         self.editor_counts.take();
         if let Some(bytes) = self.lens_analysis.take().and_then(|a| a.paragraph_bytes()) {
@@ -996,6 +999,19 @@ impl Document {
         })
     }
 
+    /// Cache and iterate the alphabetic word ranges used by Lens readability and grammar.
+    pub fn alphabetic_words(&self) -> impl ExactSizeIterator<Item = Span> + '_ {
+        self.alphabetic
+            .get_or_init(|| Box::new(text::tokenize::AlphabeticRanges::new(&self.prose, self.word_count())))
+            .iter()
+    }
+
+    pub(crate) fn stream_alphabetic_words(&self) -> impl Iterator<Item = Span> + '_ {
+        let cached = self.alphabetic.get();
+        let source = if cached.is_some() { "" } else { &self.prose };
+        cached.into_iter().flat_map(|spans| spans.iter()).chain(text::tokenize::alphabetic_words(source))
+    }
+
     pub fn section_metrics(&self) -> Vec<(Option<usize>, ParagraphMetrics)> {
         self.sections()
             .map(|(section, paragraphs)| {
@@ -1012,6 +1028,7 @@ impl Document {
 
     pub fn clear_caches(&mut self) {
         self.metrics.take();
+        self.alphabetic.take();
         self.blue_analysis.take();
         self.editor_counts.take();
         self.lens_analysis.take();
@@ -1097,6 +1114,7 @@ impl Document {
                     0
                 }
             }
+            + self.alphabetic.get().map_or(0, |a| size_of_val(a.as_ref()) + a.retained_bytes())
             + self.blue_analysis.get().map_or(0, |a| size_of_val(a.as_ref()) + a.retained_bytes())
             + self.lens_analysis.get().map_or(self.lens_paragraph_bytes, |a| {
                 a.retained_bytes() + if a.paragraph_bytes().is_some() { 0 } else { self.lens_paragraph_bytes }

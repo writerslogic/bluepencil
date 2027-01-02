@@ -422,7 +422,7 @@ test('worker binds Graph reads to the source and generation without losing local
     });
   });
   const key = {
-    producer: 'narrative-graph@0.12.3', schema: 1, format: 'plain', language: 'en',
+    producer: 'narrative-graph@0.12.4', schema: 1, format: 'plain', language: 'en',
     projection: 'scene-1', options: 'default', context: 'initial', segmentation: 'plain', scope: 'full',
   };
   const line = {
@@ -466,7 +466,7 @@ test('worker binds Graph reads to the source and generation without losing local
   const stamp = before.graph_stamp;
   await assert.rejects(session.clearGraph([stamp.revision, stamp.generation]), /request object/);
   await assert.rejects(session.expectGraph(stamp, Object.values(key)), /request object/);
-  await assert.rejects(session.expectGraph(stamp, { ...key, producer: 'narrative-graph@0.12.2' }), /incompatible/);
+  await assert.rejects(session.expectGraph(stamp, { ...key, producer: 'narrative-graph@0.12.3' }), /incompatible/);
   await assert.rejects(session.clearGraph(request.graph_stamp), /obsolete/);
   const unpaired = passage + '\uD800';
   assert.notStrictEqual(unpaired, source);

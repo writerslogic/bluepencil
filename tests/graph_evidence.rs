@@ -415,7 +415,7 @@ use bluepencil::{Coverage, Diagnostic, GraphInput, GraphKey, GraphScope, Measure
 
 fn key(engine: &AnalysisEngine) -> GraphKey {
     GraphKey {
-        producer: "narrative-graph@0.12.3".into(),
+        producer: "narrative-graph@0.12.4".into(),
         schema: 1,
         format: engine.document().format,
         language: engine.config().language.clone(),
@@ -451,7 +451,7 @@ fn guarded_install_is_atomic_and_rejects_same_length_and_obsolete_reads() {
         hosted(source, Format::Markdown, vec![Diagnostic::Adverbs, Diagnostic::DialogueTags, Diagnostic::Usage]);
     let prose = e.document().prose.clone();
     let key = key(&e);
-    let previous = GraphKey { producer: "narrative-graph@0.12.2".into(), ..key.clone() };
+    let previous = GraphKey { producer: "narrative-graph@0.12.3".into(), ..key.clone() };
     let reject_previous = |e: &mut AnalysisEngine| {
         let before = serde_json::to_value(e.snapshot(None)).unwrap();
         let pending = e.pending();

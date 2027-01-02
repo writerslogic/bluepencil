@@ -9,7 +9,7 @@ export interface Utf16Position { line: number; column: number }
 /** A revision can have several generations of evidence, including after a correction. */
 export interface GraphStamp { revision: number; generation: number }
 export interface GraphKey {
-  producer: 'narrative-graph@0.12.3';
+  producer: 'narrative-graph@0.12.4';
   schema: 1;
   format: SourceFormat;
   language: string;

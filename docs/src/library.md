@@ -1,10 +1,10 @@
 # Library and incremental sessions
 
-BluePencil 0.11.1 supports Rust 1.89 for the core and language server. Use Rust 1.96 or newer with the optional `harper` feature. For a library that accepts Narrative Graph evidence, add this dependency to `Cargo.toml`.
+BluePencil 0.11.2 supports Rust 1.89 for the core and language server. Use Rust 1.96 or newer with the optional `harper` feature. For a library that accepts Narrative Graph evidence, add this dependency to `Cargo.toml`.
 
 ```toml
 [dependencies]
-bluepencil = { version = "0.11.1", default-features = false, features = ["graph"] }
+bluepencil = { version = "0.11.2", default-features = false, features = ["graph"] }
 ```
 
 Omit `features` for mechanical analysis alone. The default `cli` feature includes `graph`, `imports` and `config`. Enable `graph-serde` for serialized Graph products (`GraphTransfer::into_input`) or `harper` for optional English writing checks. See the [feature table](https://github.com/writerslogic/bluepencil#library).
@@ -46,7 +46,7 @@ For standalone text, `bluepencil::text::tokenize::words` and `bluepencil::text::
 
 ## Narrative Graph evidence
 
-The `graph` feature re-exports Narrative Graph 0.12.3. Discard older cached reads, even with the same schema number. Speaker and mention corrections now use absolute byte spans across sections. `Document::parse_by_chapter` and automatic chapter reads in `AnalysisEngine` reuse BluePencil's word boundaries to request `NamesAndSpeech`. BluePencil translates each chapter's name and speech ranges to document bytes. An interrupted quotation keeps its spoken pieces separate. Oversized chapters use Graph's long reader and retain any coverage gaps.
+The `graph` feature re-exports Narrative Graph 0.12.4. Discard older cached reads, even with the same schema number. Use `GraphKey::PRODUCER` (`narrative-graph@0.12.4`) for a read from the matching version. Speaker and mention corrections use absolute byte spans across sections. `Document::parse_by_chapter` and automatic chapter reads in `AnalysisEngine` reuse BluePencil's word boundaries to request `NamesAndSpeech`. BluePencil translates each chapter's name and speech ranges to document bytes. An interrupted quotation keeps its spoken pieces separate. Oversized chapters use Graph's long reader and retain any coverage gaps.
 
 For speaker attribution, use `Document::parse` or supply a full Graph read. The optional `UnclearSpeaker` diagnostic requests a full read when automatic extraction is enabled. English agreement and adverb checks reuse sentence word boundaries with `tag_without_features`, which returns part-of-speech tags without grammatical feature strings.
 
@@ -65,7 +65,7 @@ fn main() -> Result<(), &'static str> {
         "scene.md", "# One\n\nMara said, “Hello.”", Format::Markdown, config, Lexicons::shared(),
     )?;
     let key = GraphKey {
-        producer: "narrative-graph@0.12.3".into(),
+        producer: GraphKey::PRODUCER.into(),
         schema: 1,
         format: engine.document().format,
         language: engine.config().language.clone(),
@@ -164,6 +164,8 @@ fn measure(engine: &AnalysisEngine, range: Span) -> Result<SelectedMeasurements,
 ```
 
 `counts` always uses BluePencil's lexical policy. `editor` adds block and CJK counts. Word and sentence ranges follow the requested readability method. Keep the method with the scores. `BluePencil` joins compounds and counts alphanumeric characters. `Lens` uses alphabetic runs and characters, counts all polysyllables for Fog and rounds scores to two decimals. Combine raw totals only within a method.
+
+Requesting whole-document Lens word ranges also makes them available to grammar checks on that revision. Rust callers can iterate the same ranges with `Document::alphabetic_words`.
 
 Check the requested readability report's `availability` for `Complete`, `InsufficientSample` or `UnsupportedLanguage`. SMOG has its own availability and needs 30 eligible sentences. For nearby phrases set `repetition: true` and a positive `nearby_window` in words, then inspect `repetition_status`. In Chinese, enable `character_echoes` for nearby phrases. Whole-document repetition remains unavailable in Chinese. With `speech: true`, speech and attributions appear when `Document::complete_speech()` is true, including explicit Fountain dialogue.
 

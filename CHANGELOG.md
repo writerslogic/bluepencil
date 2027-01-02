@@ -4,6 +4,16 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.11.2] - 2027-01-02
+
+### Fixed
+
+- The optional Graph integration now requires Narrative Graph 0.12.4. Refresh older cached reads to preserve location claims after a leading emoji.
+
+### Changed
+
+- Grammar and readability reuse requested Lens word ranges until the prose changes or the cache is cleared.
+
 ## [0.11.1] - 2027-01-02
 
 ### Fixed
@@ -266,7 +276,8 @@ All notable changes to this project are documented here. The format follows [Kee
 - Commands: `nominal`, `tags`, `speakers`, `cast`, `tense`, `pov`, `arc`, `progress`, `config`, `schema`.
 - Model-backed commands `facts` (continuity ledger), `voice` (character voice consistency), and `scenes` (scene audit), and an `--explain` flag on the word-list commands and `echoes`. Each sends the text to the Claude API, is off unless asked for, and pins every cited quote back to a real `file:line:column`. Configured under `[model]`.
 
-[Unreleased]: https://github.com/writerslogic/bluepencil/compare/v0.11.1...HEAD
+[Unreleased]: https://github.com/writerslogic/bluepencil/compare/v0.11.2...HEAD
+[0.11.2]: https://github.com/writerslogic/bluepencil/releases/tag/v0.11.2
 [0.11.1]: https://github.com/writerslogic/bluepencil/releases/tag/v0.11.1
 [0.11.0]: https://github.com/writerslogic/bluepencil/releases/tag/v0.11.0
 [0.10.0]: https://github.com/writerslogic/bluepencil/releases/tag/v0.10.0
