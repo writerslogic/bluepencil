@@ -32,8 +32,11 @@ pub struct GraphKey {
 }
 
 impl GraphKey {
+    /// Producer identity required for evidence supplied to this build.
+    pub const PRODUCER: &'static str = "narrative-graph@0.12.4";
+
     pub(crate) fn validate(&self) -> Result<(), &'static str> {
-        if self.producer != "narrative-graph@0.12.3" || self.schema != 1 {
+        if self.producer != Self::PRODUCER || self.schema != 1 {
             return Err("incompatible Narrative Graph product");
         }
         for field in [&self.projection, &self.options, &self.context, &self.segmentation] {

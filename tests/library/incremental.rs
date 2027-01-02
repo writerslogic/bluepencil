@@ -1729,8 +1729,12 @@ fn repeated_editor_splits_and_joins_match_fresh_blocks_and_cached_totals() {
                 readability: Some(method),
                 ..Default::default()
             };
-            let actual = engine.selected_measurements(&request).unwrap();
             let expected = direct.selected_measurements(&request).unwrap();
+            let actual = engine.selected_measurements(&MeasurementRequest { words: true, ..request }).unwrap();
+            if method == ReadabilityMethod::Lens {
+                let spans = bluepencil::text::tokenize::alphabetic_words(&direct.document().prose);
+                assert!(spans.eq(actual.words.unwrap()));
+            }
             assert_eq!(actual.paragraphs, expected.paragraphs);
             assert_eq!(actual.sentences, expected.sentences);
             assert_eq!(actual.editor, expected.editor);
@@ -1787,6 +1791,8 @@ fn local_spelling_needs_no_reader_and_respects_dictionary_language_and_cancellat
     assert!(clipped);
     assert_eq!(typos[0].span.slice(text), "recieved");
     assert_eq!(typos[0].replacements[0], "received");
+    assert_eq!(e.document().alphabetic_words().len(), 8);
+    assert_eq!(e.grammar(1, &selection, None, &token).unwrap(), (typos, clipped));
     let muted = Selection { dictionary: std::sync::Arc::new(["recieved".to_owned()].into()), ..selection.clone() };
     let (doubles, clipped) = e.grammar(2, &muted, None, &token).unwrap();
     assert!(!clipped);

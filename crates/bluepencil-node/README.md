@@ -87,7 +87,7 @@ import { AnalysisSession } from 'bluepencil-node';
 const prose = '“Stay,” Zoë said.';
 const session = new AnalysisSession(prose, 'plain', { extract_evidence: false });
 const key = {
-  producer: 'narrative-graph@0.12.3', schema: 1, format: 'plain', language: 'en',
+  producer: 'narrative-graph@0.12.4', schema: 1, format: 'plain', language: 'en',
   projection: 'scene-7/blocks-1', options: 'cast-3/default', context: 'corrections-2',
   segmentation: 'whole-scene', scope: 'full',
 };

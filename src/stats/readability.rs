@@ -5,7 +5,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::text::{normalize, syllables, tokenize};
-use crate::{SentenceRef, WordRef};
+use crate::{SentenceRef, Span, WordRef};
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct Readability {
@@ -62,11 +62,20 @@ impl ReadabilityTotals {
     }
 
     pub(crate) fn lens(text: &str, sentences: usize, english: bool) -> (Self, DifficultWords, Vec<usize>) {
+        Self::lens_from_words(text, sentences, english, tokenize::alphabetic_words(text))
+    }
+
+    pub(crate) fn lens_from_words(
+        text: &str,
+        sentences: usize,
+        english: bool,
+        words: impl Iterator<Item = Span>,
+    ) -> (Self, DifficultWords, Vec<usize>) {
         let mut totals = Self { sentences, ..Self::default() };
         let mut difficult = DifficultWords::default();
         let mut polysyllables = Vec::new();
         let mut previous = 0;
-        for span in tokenize::alphabetic_words(text) {
+        for span in words {
             let word = span.slice(text);
             totals.words += 1;
             totals.letters += word.chars().filter(|c| c.is_alphabetic()).count();
