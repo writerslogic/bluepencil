@@ -214,41 +214,59 @@ impl Pattern {
         }
     }
 
-    /// Passes each word that can begin a match to `add`, with the [`bits`](bit) of those that can come
-    /// next: all of them when the second word is open or the pattern may end after the first.
-    pub fn openings(&self, mut add: impl FnMut(&str, u64)) {
-        let after = match self.nodes.get(1) {
-            Some(Node::Word(next)) => bit(next),
-            Some(Node::Words(next)) if next.iter().all(|words| !words.is_empty()) => {
-                next.iter().fold(0, |bits, words| bits | bit(&words[0]))
-            }
-            _ => u64::MAX,
-        };
+    pub fn openings(&self, mut add: impl FnMut(&str)) {
         match self.nodes.first() {
-            Some(Node::Word(word)) => add(word, after),
+            Some(Node::Word(word)) => add(word),
             Some(Node::Words(alternatives)) => {
                 for words in alternatives {
-                    add(&words[0], words.get(1).map_or(after, |word| bit(word)));
+                    add(&words[0]);
                 }
             }
             _ => unreachable!("patterns start with a word"),
         }
     }
 
-    /// Whether a match that begins with `first` can go on with `next`.
-    pub fn continues(&self, first: &str, next: &str) -> bool {
-        let after = || match self.nodes.get(1) {
-            Some(Node::Word(word)) => word == next,
-            Some(Node::Words(words)) => words.iter().any(|words| words.first().is_none_or(|word| word == next)),
-            _ => true,
+    /// An optional or unconstrained second word accepts any continuation, including the end of the sentence.
+    fn any_second<'a>(&'a self, first: &str, mut accept: impl FnMut(&'a str) -> bool) -> bool {
+        let mut follows = |inside: Option<&'a String>| {
+            if let Some(word) = inside {
+                return accept(word);
+            }
+            match self.nodes.get(1) {
+                Some(Node::Word(word)) => accept(word),
+                Some(Node::Words(words)) => words.iter().any(|words| words.first().is_none_or(|word| accept(word))),
+                _ => true,
+            }
         };
         match self.nodes.first() {
             Some(Node::Words(alternatives)) => {
-                let mut begun = alternatives.iter().filter(|words| words[0] == first);
-                begun.any(|words| words.get(1).map_or_else(after, |word| word == next))
+                alternatives.iter().any(|words| words[0] == first && follows(words.get(1)))
             }
-            _ => after(),
+            _ => follows(None),
         }
+    }
+
+    pub fn continues(&self, first: &str, next: &str) -> bool {
+        self.any_second(first, |word| word == next)
+    }
+
+    /// After a one-word filler, the literal can also match the second word itself.
+    pub fn required_third(&self, second: &str) -> Option<&str> {
+        match self.nodes.as_slice() {
+            [Node::Word(_), Node::Word(_), Node::Word(word), ..] => Some(word),
+            [Node::Word(_), Node::Filler(1), Node::Word(word), ..] if word != second => Some(word),
+            _ => None,
+        }
+    }
+
+    /// The complete set of required continuations, or none when the first word alone must be indexed.
+    pub fn second_words(&self, first: &str) -> Option<Vec<&str>> {
+        let mut words = Vec::new();
+        let open = self.any_second(first, |word| {
+            words.push(word);
+            false
+        });
+        (!open).then_some(words)
     }
 
     /// End of the longest match starting exactly at `start`, within `limit`.
@@ -523,6 +541,18 @@ fn folds_to(text: &str, word: &str) -> bool {
     text.chars().filter(|c| !PADS.contains(c)).flat_map(fold_char).eq(word.chars())
 }
 
+/// Document tokens omit standalone digits and can split a pattern word, for example at a Han character.
+pub(crate) fn next_word_end(prose: &str, from: usize, limit: usize, next: Span, key: &str) -> Option<usize> {
+    if &prose[from..next.start] == " "
+        && next.slice(prose).is_ascii()
+        && (next.end == limit || matches!(prose.as_bytes()[next.end], b' ' | b'.' | b',' | b'!' | b'?' | b'\n'))
+    {
+        return Some(next.start + key.len());
+    }
+    let word = Text { prose, limit }.next(from)?;
+    (word.end <= next.end && folds_to(word.text, key)).then_some(word.end)
+}
+
 /// Length of the word at the start of `text`: letters, digits, and apostrophes between them.
 fn word_end(text: &str) -> usize {
     let plain = |text: &str| text.bytes().take_while(u8::is_ascii_alphanumeric).count();
@@ -560,15 +590,11 @@ fn is_hyphen(c: char) -> bool {
     matches!(c, '-' | '\u{2010}' | '\u{2011}' | '\u{2012}' | '\u{2212}')
 }
 
-/// One of 64 bits that stands for a word, to rule most others out at a glance.
-pub(crate) fn bit(word: &str) -> u64 {
-    1 << (word.bytes().fold(0u8, |sum, byte| sum.wrapping_mul(31).wrapping_add(byte)) % 64)
-}
-
 /// The index key of a document word: its first hyphenated part without markers or quotes.
-pub(crate) fn key(lower: &str) -> &str {
+pub(crate) fn key_range(lower: &str) -> std::ops::Range<usize> {
     let word = lower.trim_start_matches(|c: char| !c.is_alphanumeric());
-    &word[..word_end(word)]
+    let start = lower.len() - word.len();
+    start..start + word_end(word)
 }
 
 pub(crate) fn matched_text(prose: &str, span: Span) -> String {

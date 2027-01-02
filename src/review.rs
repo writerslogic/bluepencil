@@ -161,7 +161,7 @@ fn measured(doc: &Document, finding: &FindingRef<'_>) -> u8 {
 /// "not very tired" or "very little".
 fn stresses(doc: &Document, span: Span) -> bool {
     let Some((_, before, after)) = around(doc, span) else { return false };
-    let denied = before.iter().rev().take(3).any(|word| denies(&word.lower));
+    let denied = before.rev().take(3).any(|word| denies(word.lower));
     let measured = after.first().is_none_or(|word| {
         matches!(
             word.lower.as_str(),

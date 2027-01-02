@@ -506,5 +506,5 @@ fn apply(
         None => Span::new(0, doc.source.len()),
     };
     let delta = engine.replace(engine.revision(), span, &change.text)?;
-    Ok(!delta.removed.is_empty() || !delta.relocated.is_empty())
+    Ok(!delta.removed.is_empty() || delta.suffix_shift.is_some() || !delta.relocated.is_empty())
 }

@@ -17,3 +17,12 @@ impl From<Status> for ExitCode {
         }
     }
 }
+
+/// Skip document teardown only after the one-shot command joined its workers and flushed output.
+pub(crate) fn finish(output: anyhow::Result<()>) -> anyhow::Result<()> {
+    #[cfg(not(test))]
+    if output.is_ok() && option_env!("CARGO_BIN_NAME") == Some("bluepencil") {
+        std::process::exit(0);
+    }
+    output
+}

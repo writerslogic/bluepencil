@@ -80,6 +80,30 @@ pub fn overused(docs: &[Document], lex: &Lexicons, min_ratio: f64, min_count: us
     rank(docs, lex, total, min_ratio, min_count, 0.0, |word| lex.english_frequency.per_million(word))
 }
 
+/// Count overused words for a standalone check. Read names only if a candidate could be a name.
+#[cfg(feature = "graph")]
+pub fn count_excluding_names(doc: &mut Document, lex: &Lexicons, config: &crate::AnalysisConfig) -> Option<usize> {
+    use crate::Coverage;
+    let candidates = overused(std::slice::from_ref(doc), lex, 3.0, 3);
+    if doc.evidence_status().names == Coverage::Complete {
+        return Some(candidates.len());
+    }
+    if !candidates.iter().any(|c| doc.possible_name(&c.word) || super::cast::base(&c.word) != c.word) {
+        return Some(candidates.len());
+    }
+    if doc.evidence_status().names == Coverage::Pending && config.extract_evidence {
+        doc.set_cast(config.cast.clone().into());
+        doc.set_language(&config.language);
+        doc.read_by_chapter();
+    }
+    (doc.evidence_status().names == Coverage::Complete).then(|| {
+        candidates
+            .iter()
+            .filter(|c| !doc.names.contains(&c.word) && !doc.names.contains(super::cast::base(&c.word)))
+            .count()
+    })
+}
+
 /// Located overuse against the rest of a manuscript. Supply the content word total and
 /// folded-word counts for the same reference sample, excluding the current passage.
 /// Installed names are excluded from the results. Speech is counted like narration.

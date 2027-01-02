@@ -26,15 +26,19 @@ pub struct SectionArc {
 /// adverb-heavy stretch between two brisk, dialogue-driven ones is invisible in an
 /// aggregate but obvious chapter by chapter.
 pub fn arc(doc: &Document, lex: &Lexicons) -> Vec<SectionArc> {
+    let mask = 1 << Diagnostic::Adverbs as u8 | 1 << Diagnostic::Passive as u8;
+    let mut facts = style::WordFacts::default();
     doc.sections()
         .map(|(section, paragraphs)| {
             let words = paragraphs.iter().map(Paragraph::word_count).sum();
-            let sentences: usize = paragraphs.iter().map(|p| p.sentences.len()).sum();
-            let mask = 1 << Diagnostic::Adverbs as u8 | 1 << Diagnostic::Passive as u8;
-            let findings: Vec<_> =
-                paragraphs.iter().flat_map(|p| style::find_paragraph(&doc.prose, p, lex, mask)).collect();
-            let adverbs = findings.iter().filter(|finding| finding.rule == "adverb").count();
-            let passive = findings.len() - adverbs;
+            let sentences: usize = paragraphs.iter().map(Paragraph::sentence_count).sum();
+            let (mut adverbs, mut passive) = (0, 0);
+            for p in paragraphs {
+                let findings = style::find_paragraph(doc, p, lex, mask, &mut facts);
+                let count = findings.iter().filter(|finding| finding.rule == "adverb").count();
+                adverbs += count;
+                passive += findings.len() - count;
+            }
             SectionArc {
                 section: doc.section_title(section).to_string(),
                 words,

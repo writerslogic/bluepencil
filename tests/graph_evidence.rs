@@ -45,6 +45,37 @@ fn chapters_read_the_same_names_and_dialogue_as_a_supplied_graph() {
 }
 
 #[test]
+fn chapter_evidence_preserves_masked_speech_pieces_without_claiming_speakers() {
+    let source = "# 🦊\n\nNora was engaged to Dev.\n\n<!-- “No,” said Celia. -->\n\n\
+                  “Dev, hurry,” said Nora, “or the café will close.”";
+    let doc = Document::parse_by_chapter("scene.md", source, Format::Markdown);
+    let attributed = narrative_graph::analyze_names_and_dialogue(&doc.prose, &Default::default()).unwrap();
+    let names: Vec<_> = attributed
+        .mentions
+        .iter()
+        .filter(|m| m.kind == narrative_graph::MentionKind::Name)
+        .map(|m| doc.prose[m.span[0]..m.span[1]].to_lowercase())
+        .collect();
+    let observed = analysis::echoes::proper_nouns(&doc);
+    assert_eq!(observed, names.iter().map(String::as_str).collect());
+    assert!(observed.contains("nora") && observed.contains("dev") && !observed.contains("celia"));
+    let turns = &attributed.dialogue;
+    assert_eq!(turns.lines.len(), 1);
+    assert!(turns.lines[0].speaker.is_some());
+    let pieces: Vec<_> = turns.spoken_passages().map(|([a, b], _)| Span::new(a, b)).collect();
+    assert_eq!(doc.dialogue, pieces);
+    assert_eq!(pieces.iter().map(|&s| doc.text(s)).collect::<Vec<_>>(), ["“Dev, hurry,”", "“or the café will close.”"]);
+    assert_eq!(analysis::dialogue::ratio(&doc).dialogue_words, 7);
+    let status = doc.evidence_status();
+    assert_eq!(status.names, Coverage::Complete);
+    assert_eq!(status.speech, Coverage::Complete);
+    assert_eq!(status.speakers, Coverage::Pending);
+    let tags = analysis::dialogue_tags::attributions(&doc, &Lexicons::shared());
+    assert_eq!(tags.len(), pieces.len());
+    assert!(tags.iter().all(|a| a.speaker.is_none() && a.speaker_confidence.is_none()));
+}
+
+#[test]
 fn smog_requires_thirty_complete_sentences() {
     assert!(analysis::readability::smog(&Document::parse("short", "A sentence.", Format::Plain)).is_none());
     let text = "Communication improves understanding. ".repeat(30);
@@ -341,7 +372,7 @@ use bluepencil::{Coverage, Diagnostic, GraphInput, GraphKey, GraphScope, Measure
 
 fn key(engine: &AnalysisEngine) -> GraphKey {
     GraphKey {
-        producer: "narrative-graph@0.12.1".into(),
+        producer: "narrative-graph@0.12.2".into(),
         schema: 1,
         format: engine.document().format,
         language: engine.config().language.clone(),
@@ -377,15 +408,25 @@ fn guarded_install_is_atomic_and_rejects_same_length_and_obsolete_reads() {
         hosted(source, Format::Markdown, vec![Diagnostic::Adverbs, Diagnostic::DialogueTags, Diagnostic::Usage]);
     let prose = e.document().prose.clone();
     let key = key(&e);
+    let previous = GraphKey { producer: "narrative-graph@0.12.1".into(), ..key.clone() };
+    let reject_previous = |e: &mut AnalysisEngine| {
+        let before = serde_json::to_value(e.snapshot(None)).unwrap();
+        let pending = e.pending();
+        let error = e.expect_graph(e.graph_stamp(), previous.clone()).unwrap_err();
+        assert_eq!(error, "incompatible Narrative Graph product");
+        assert_eq!(serde_json::to_value(e.snapshot(None)).unwrap(), before);
+        assert_eq!(e.pending(), pending);
+    };
     let first = e.graph_stamp();
     let request = e.expect_graph(first, key.clone()).unwrap().graph_stamp;
+    reject_previous(&mut e);
     let document = read(&prose);
     let full = || GraphInput::Full(document.clone());
     assert!(e.supply_graph(first, &key, &prose, full()).is_err());
     assert!(e.supply_graph(request, &key, source, full()).is_err());
     assert!(e.supply_graph(request, &key, &prose.replace("Mara", "Nora"), full()).is_err());
     for changed in [
-        GraphKey { producer: "narrative-graph@0.11.0".into(), ..key.clone() },
+        previous.clone(),
         GraphKey { schema: 2, ..key.clone() },
         GraphKey { options: "other".into(), ..key.clone() },
         GraphKey { context: "correction".into(), ..key.clone() },
@@ -402,6 +443,7 @@ fn guarded_install_is_atomic_and_rejects_same_length_and_obsolete_reads() {
     let attached = e.supply_graph(request, &key, &prose, full()).unwrap();
     assert_eq!(attached.evidence.speakers, Coverage::Complete);
     assert!(attached.pending > 0);
+    reject_previous(&mut e);
     let before = serde_json::to_value(e.snapshot(None)).unwrap();
     let cut = prose.find('😀').unwrap() + 1;
     let mutations: [fn(&mut narrative_graph::DialogueLine, usize); 9] = [
@@ -447,6 +489,66 @@ fn guarded_install_is_atomic_and_rejects_same_length_and_obsolete_reads() {
     finish(&mut e);
     assert_eq!(e.counters().evidence_extractions, 0);
     assert_eq!(assessed(&e, Diagnostic::DialogueTags), Assessment::Unassessed);
+}
+
+#[test]
+fn supplied_name_corrections_reclassify_echoes_without_text_edits() {
+    for (language, text, name, other, distance, unit) in [
+        ("en", "I saw Mara by the lantern. Rain hid Mara near another lantern.", "Mara", "lantern", 6, "words"),
+        ("zh-Hant", "風送李明過山谷。雨伴李明入山谷。", "李明", "山谷", 7, "characters"),
+    ] {
+        let config = AnalysisConfig {
+            diagnostics: vec![Diagnostic::Echoes],
+            extract_evidence: false,
+            language: language.into(),
+            character_echoes: language == "zh-Hant",
+            ..Default::default()
+        };
+        let mut e = AnalysisEngine::new("hosted", text, Format::Plain, config, Lexicons::shared()).unwrap();
+        let key = GraphKey { scope: GraphScope::NamesAndDialogue, ..key(&e) };
+        let options = narrative_graph::Options {
+            language: narrative_graph::Language::from_tag(language).unwrap(),
+            aliases: [(name.to_owned(), "person".to_owned())].into(),
+            ..Default::default()
+        };
+        let mut named = narrative_graph::analyze_names_and_dialogue(text, &options).unwrap();
+        named.mentions.retain(|m| m.kind == narrative_graph::MentionKind::Name && &text[m.span[0]..m.span[1]] == name);
+        assert!(!named.mentions.is_empty());
+        let mut unnamed = named.clone();
+        unnamed.mentions.clear();
+        let named = GraphInput::NamesAndDialogue(Arc::new(named));
+        let unnamed = GraphInput::NamesAndDialogue(Arc::new(unnamed));
+        let echo = |word: &str| {
+            let first = text.find(word).unwrap();
+            let second = text.rfind(word).unwrap();
+            (
+                format!("echo: \"{}\" repeated within {distance} {unit}", word.to_lowercase()),
+                Some(Span::new(first, first + word.len())),
+                Span::new(second, second + word.len()),
+            )
+        };
+        let expected = [echo(name), echo(other)];
+        let supply = |e: &mut AnalysisEngine, read: &GraphInput, expected: &[_]| {
+            e.supply_graph(e.graph_stamp(), &key, text, read.clone()).unwrap();
+            finish(e);
+            assert_eq!(assessed(e, Diagnostic::Echoes), Assessment::Finalized);
+            let actual: Vec<_> =
+                e.findings(None).into_iter().map(|f| (f.finding.message, f.related, f.finding.span)).collect();
+            assert_eq!(actual.as_slice(), expected);
+        };
+        e.expect_graph(e.graph_stamp(), key.clone()).unwrap();
+        supply(&mut e, &unnamed, &expected);
+        supply(&mut e, &named, &expected[1..]);
+        supply(&mut e, &unnamed, &expected);
+        e.clear_graph(e.graph_stamp()).unwrap();
+        finish(&mut e);
+        assert_eq!(assessed(&e, Diagnostic::Echoes), Assessment::Unassessed);
+        assert!(e.findings(None).is_empty());
+        e.expect_graph(e.graph_stamp(), key.clone()).unwrap();
+        supply(&mut e, &named, &expected[1..]);
+        assert_eq!(e.revision(), 0);
+        assert_eq!(e.counters().evidence_extractions, 0);
+    }
 }
 
 #[test]

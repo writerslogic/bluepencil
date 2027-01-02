@@ -1,6 +1,6 @@
 use super::Finding;
-use crate::document::Document;
 use crate::lexicon::Lexicons;
+use crate::{Document, SentenceRef, WordRef};
 
 /// Hedges, filler, intensifiers, and pacing crutches, each under its own rule name.
 pub fn find(doc: &Document, lex: &Lexicons) -> Vec<Finding> {
@@ -13,7 +13,7 @@ pub fn is_hedge(rule: &str) -> bool {
 }
 
 /// Whether the words at `from..next` have another sense here than the list means.
-pub(crate) fn other_use(prose: &str, sentence: &crate::Sentence, from: usize, hit: &str, next: usize) -> bool {
+pub(crate) fn other_use(prose: &str, sentence: SentenceRef<'_>, from: usize, hit: &str, next: usize) -> bool {
     let word = |at: usize| sentence.words.get(at).map_or("", |word| word.lower.as_str());
     let before = from.checked_sub(1).map_or("", word);
     let noun = |at| super::agreement::is_only_noun(word(at));
@@ -70,7 +70,7 @@ pub(crate) fn other_use(prose: &str, sentence: &crate::Sentence, from: usize, hi
             sentence.words.get(from).is_some_and(|word| prose[word.span.end..next.span.start].starts_with(','))
         }),
         "rather" => {
-            let than = sentence.words.iter().skip(next).take(10).position(|w| w.lower.as_str() == "than");
+            let than = sentence.words.skip(next).take(10).position(|w| w.lower.as_str() == "than");
             let compared = |word: &str| matches!(word, "more" | "less" | "worse" | "other") || word.ends_with("er");
             let preferred = matches!(before, "would" | "had") || before.ends_with("'d") || before.ends_with("’d");
             preferred && !matches!(word(next), "a" | "an")
@@ -97,18 +97,20 @@ pub(crate) fn other_use(prose: &str, sentence: &crate::Sentence, from: usize, hi
 
 /// Whether the word at `at` belongs to a name or a title inside the sentence: "Ernest Lilly",
 /// "the Very Young Man".
-pub(crate) fn in_name(prose: &str, sentence: &crate::Sentence, at: usize) -> bool {
-    let words = &sentence.words;
-    let titled = |word: &crate::document::Word| {
+pub(crate) fn in_name(prose: &str, sentence: SentenceRef<'_>, at: usize) -> bool {
+    if at == 0 {
+        return false;
+    }
+    let word = sentence.words.at(at);
+    let previous = sentence.words.at(at - 1);
+    let titled = |word: WordRef<'_>| {
         let mut chars = prose[word.span.start..word.span.end].chars();
         chars.next().is_some_and(char::is_uppercase) && chars.next().is_some_and(char::is_lowercase)
     };
-    let beside =
-        |left: usize| words.get(left + 1).is_some_and(|right| prose[words[left].span.end..right.span.start] == *" ");
-    at > 0
-        && titled(&words[at])
-        && beside(at - 1)
-        && (titled(&words[at - 1]) || beside(at) && words.get(at + 1).is_some_and(titled))
+    let beside = |left: WordRef<'_>, right: WordRef<'_>| prose[left.span.end..right.span.start] == *" ";
+    titled(word)
+        && beside(previous, word)
+        && (titled(previous) || sentence.words.get(at + 1).is_some_and(|next| beside(word, next) && titled(next)))
 }
 
 #[cfg(test)]

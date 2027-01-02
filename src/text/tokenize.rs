@@ -89,17 +89,12 @@ pub fn alphabetic_words(text: &str) -> impl Iterator<Item = Span> + '_ {
 
 /// Words within `span`, joining hyphenated compounds the way word processors count them.
 pub fn words(text: &str, span: Span) -> Vec<Word> {
-    words_with(text, span, &mut Vec::new(), &mut |span, _| Arc::new(fold(span.slice(text))))
+    let mut spans = Vec::new();
+    word_spans(text, span, &mut spans);
+    spans.into_iter().map(|span| Word { span, lower: Arc::new(fold(span.slice(text))) }).collect()
 }
 
-/// `words`, with the folded text of each from `fold`, which gets the word's span and its index.
-/// `spans` is only there to be reused.
-pub(crate) fn words_with(
-    text: &str,
-    span: Span,
-    spans: &mut Vec<Span>,
-    fold: &mut impl FnMut(Span, usize) -> Arc<String>,
-) -> Vec<Word> {
+pub(crate) fn word_spans(text: &str, span: Span, spans: &mut Vec<Span>) {
     spans.clear();
     let slice = span.slice(text);
     let add = |spans: &mut Vec<Span>, start: usize, end: usize| {
@@ -124,7 +119,6 @@ pub(crate) fn words_with(
             add(spans, at, at + word.len());
         }
     }
-    spans.iter().enumerate().map(|(index, &span)| Word { span, lower: fold(span, index) }).collect()
 }
 
 /// What a character does in the word rules of Unicode Standard Annex 29.

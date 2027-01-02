@@ -64,7 +64,7 @@ test("the WebAssembly session guards supplied Graph reads and measures UTF-8 exc
     const { default: init, AnalysisSession } = await import(new URL("./pkg/bluepencil_web.js", location.href).href);
     await init();
     const key = {
-      producer: "narrative-graph@0.12.1", schema: 1, format: "plain", language: "en",
+      producer: "narrative-graph@0.12.2", schema: 1, format: "plain", language: "en",
       projection: "scene-1", options: "default", context: "initial", segmentation: "plain", scope: "full",
     };
     const full = { kind: "full", document: graph };

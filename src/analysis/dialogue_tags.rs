@@ -1,9 +1,8 @@
 use schemars::JsonSchema;
 use serde::Serialize;
 
-use crate::document::{Document, Paragraph, Word};
 use crate::lexicon::{Lexicons, Start, TagRegister};
-use crate::span::Span;
+use crate::{Document, Paragraph, Span, WordRef, Words};
 
 /// How many words on either side of a line of dialogue count as "attached" to it.
 const WINDOW: usize = 4;
@@ -184,15 +183,15 @@ fn quote_mark(c: char) -> bool {
     matches!(c, '"' | '\'' | '“' | '”' | '‘' | '’' | '«' | '»')
 }
 
-fn adverb(word: &Word, lex: &Lexicons) -> bool {
-    word.lower.ends_with("ly") && !lex.not_adverbs.contains(&word.lower)
+fn adverb(word: WordRef<'_>, lex: &Lexicons) -> bool {
+    word.lower.ends_with("ly") && !lex.not_adverbs.contains(word.lower)
 }
 
 /// Whether the first word from `end` on is an adverb about the tag that ended there. After a comma
 /// it may open a phrase instead: "he said, gently shaking her".
-fn qualified(doc: &Document, words: &[Word], end: usize, lex: &Lexicons) -> bool {
+fn qualified(doc: &Document, words: Words<'_>, end: usize, lex: &Lexicons) -> bool {
     let at = words.partition_point(|w| w.span.start < end);
-    let Some(word) = words.get(at).filter(|word| adverb(word, lex)) else { return false };
+    let Some(word) = words.get(at).filter(|&word| adverb(word, lex)) else { return false };
     match doc.prose[end..word.span.start].trim() {
         "" => true,
         "," => words.get(at + 1).is_none_or(|next| !doc.prose[word.span.end..next.span.start].trim().is_empty()),
@@ -201,7 +200,7 @@ fn qualified(doc: &Document, words: &[Word], end: usize, lex: &Lexicons) -> bool
 }
 
 /// `the`, `her`, and other words that make the next one a noun or begin a verb's object.
-fn determiner(word: &Word) -> bool {
+fn determiner(word: WordRef<'_>) -> bool {
     matches!(
         word.lower.as_str(),
         "a" | "an"
@@ -220,12 +219,12 @@ fn determiner(word: &Word) -> bool {
     ) || word.lower.ends_with("'s")
 }
 
-fn subject_pronoun(word: &Word) -> bool {
+fn subject_pronoun(word: WordRef<'_>) -> bool {
     matches!(word.lower.as_str(), "he" | "she" | "it" | "we" | "they" | "you")
 }
 
 /// "“…,” and he frowned" and "“…,” with a grin" start something other than a tag.
-fn joins(word: &Word) -> bool {
+fn joins(word: WordRef<'_>) -> bool {
     matches!(
         word.lower.as_str(),
         "and"
@@ -257,20 +256,20 @@ fn joins(word: &Word) -> bool {
 /// `said` and `asked` a tag must sit directly beside the quotation: at most a short subject apart,
 /// in the same sentence, and without an object of its own.
 fn tag_after(doc: &Document, p: &Paragraph, dialogue: Span, lex: &Lexicons) -> Option<Tag> {
-    let first = p.sentences.partition_point(|s| s.span.end <= dialogue.end);
-    let mut words = p.sentences[first..].iter().flat_map(|s| {
+    let first = p.sentence_partition_point(|s| s.end <= dialogue.end);
+    let mut words = doc.sentences_in(p).skip(first).flat_map(|s| {
         let start = s.words.partition_point(|w| w.span.start < dialogue.end);
         (start..s.words.len()).map(move |i| (s, i))
     });
     let spoken = doc.prose[..dialogue.end].trim_end_matches(quote_mark);
     let comma = spoken.ends_with(',');
     let stopped = spoken.ends_with('.') && !spoken.ends_with("...");
-    let mut previous: Option<&Word> = None;
+    let mut previous = None;
     let mut adjacent = !stopped;
     let mut at = dialogue.end;
     for used in 0..WINDOW {
         let (sentence, i) = words.next()?;
-        let word = &sentence.words[i];
+        let word = sentence.words.at(i);
         let gap = doc.prose[at..word.span.start].trim_start_matches(quote_mark);
         adjacent &= gap.chars().all(char::is_whitespace);
         // "“Why?” He snapped the lid." starts a sentence of its own.
@@ -280,14 +279,13 @@ fn tag_after(doc: &Document, p: &Paragraph, dialogue: Span, lex: &Lexicons) -> O
         let nominal = previous.is_some_and(determiner);
         let takes_object = |end: usize| {
             used > 0
-                && sentence.words[i..].iter().find(|w| w.span.start >= end).is_some_and(|object| {
+                && sentence.words.slice(i..).find(|w| w.span.start >= end).is_some_and(|object| {
                     (determiner(object) || matches!(object.lower.as_str(), "it" | "him" | "them" | "me" | "us"))
                         && doc.prose[end..object.span.start].chars().all(char::is_whitespace)
                 })
         };
-        let found = |span: Span, kind: TagKind| {
-            Some(Tag { span, kind, adverb: qualified(doc, &sentence.words, span.end, lex) })
-        };
+        let found =
+            |span: Span, kind: TagKind| Some(Tag { span, kind, adverb: qualified(doc, sentence.words, span.end, lex) });
         let start = Start::new(&doc.prose, sentence, i);
         if adjacent && !nominal {
             if comma && let Some(hit) = lex.tags.beats.match_at(start) {
@@ -318,8 +316,8 @@ fn tag_after(doc: &Document, p: &Paragraph, dialogue: Span, lex: &Lexicons) -> O
 }
 
 fn tag_before(doc: &Document, p: &Paragraph, dialogue: Span, lex: &Lexicons) -> Option<Tag> {
-    let last = p.sentences.partition_point(|s| s.span.start < dialogue.start);
-    let words = p.sentences[..last].iter().rev().flat_map(|s| {
+    let last = p.sentence_partition_point(|s| s.start < dialogue.start);
+    let words = doc.sentences_in(p).take(last).rev().flat_map(|s| {
         let end = s.words.partition_point(|w| w.span.end <= dialogue.start);
         (0..end).rev().map(move |i| (s, i))
     });
@@ -329,7 +327,7 @@ fn tag_before(doc: &Document, p: &Paragraph, dialogue: Span, lex: &Lexicons) -> 
                 doc.prose.get(end..dialogue.start)?.trim_end_matches(|c: char| quote_mark(c) || c.is_whitespace());
             let between = gap.strip_suffix([',', ':'])?.trim();
             let qualified =
-                sentence.words[i..].iter().find(|w| w.span.start >= end).filter(|w| w.span.end <= dialogue.start);
+                sentence.words.slice(i..).find(|w| w.span.start >= end).filter(|w| w.span.end <= dialogue.start);
             (between.is_empty() || qualified.is_some_and(|w| adverb(w, lex) && doc.text(w.span) == between))
                 .then_some(!between.is_empty())
         };
@@ -342,7 +340,7 @@ fn tag_before(doc: &Document, p: &Paragraph, dialogue: Span, lex: &Lexicons) -> 
         if let Some((hit, register)) = lex.tags.speech_at(start) {
             let adjacent = lead_in(hit.span.end);
             if adjacent.is_some() || register == TagRegister::Core {
-                let qualified = || qualified(doc, &sentence.words, hit.span.end, lex);
+                let qualified = || qualified(doc, sentence.words, hit.span.end, lex);
                 let kind = if lex.tags.is_flagged(register) { TagKind::Showy } else { TagKind::Plain };
                 return Some(Tag { span: hit.span, kind, adverb: adjacent.unwrap_or_else(qualified) });
             }
@@ -360,16 +358,17 @@ fn tag_before(doc: &Document, p: &Paragraph, dialogue: Span, lex: &Lexicons) -> 
 pub fn unquoted_thoughts(doc: &Document, lex: &Lexicons) -> Vec<Span> {
     let mut out = Vec::new();
     for p in &doc.paragraphs {
-        for (index, sentence) in p.sentences.iter().enumerate() {
-            let words = &sentence.words;
+        for (index, sentence) in doc.sentences_in(p).enumerate() {
+            let words = sentence.words;
             for i in 1..words.len() {
                 let Some(hit) = lex.tags.thought.match_at(Start::new(&doc.prose, sentence, i)) else { continue };
-                let subject = &words[i - 1];
+                let subject = words.at(i - 1);
+                let verb = words.at(i).lower;
                 let named = doc.text(subject.span).starts_with(char::is_uppercase);
                 let tail = doc.prose[hit.span.end..sentence.span.end].trim_start();
                 // "They had their orders, I suppose, and left" hedges; it attributes nothing.
                 let aside = matches!(subject.lower.as_str(), "i" | "you" | "we" | "they")
-                    && !(words[i].lower.ends_with("ed") || lex.irregular_participles.contains(&words[i].lower));
+                    && !(verb.ends_with("ed") || lex.irregular_participles.contains(verb));
                 if aside
                     || !(subject_pronoun(subject) || subject.lower.as_str() == "i" || named)
                     || !(tail.is_empty() || tail.starts_with(['.', ',', ';', '!', '?', '—']))
@@ -380,9 +379,9 @@ pub fn unquoted_thoughts(doc: &Document, lex: &Lexicons) -> Vec<Span> {
                 // "Why would he lie? she wondered." splits before its lowercase subject.
                 let continued = i == 1 && index > 0 && !doc.text(subject.span).starts_with(char::is_uppercase);
                 let clause = i > 1
-                    && match doc.prose[words[i - 2].span.end..subject.span.start].trim() {
+                    && match doc.prose[words.at(i - 2).span.end..subject.span.start].trim() {
                         "?" | "!" => true,
-                        "," => independent(&words[..i - 1]),
+                        "," => independent(words.slice(..i - 1)),
                         _ => false,
                     };
                 if continued || clause {
@@ -395,8 +394,8 @@ pub fn unquoted_thoughts(doc: &Document, lex: &Lexicons) -> Vec<Span> {
 }
 
 /// Whether the words before ", she thought" can stand as a thought of their own.
-fn independent(words: &[Word]) -> bool {
-    let opener = words[0].lower.as_str();
+fn independent(mut words: Words<'_>) -> bool {
+    let opener = words.at(0).lower.as_str();
     if matches!(opener, "what" | "why" | "how" | "who" | "where") {
         return true;
     }
@@ -426,8 +425,8 @@ fn independent(words: &[Word]) -> bool {
             | "but"
     );
     !dependent
-        && words.iter().any(|w| {
-            super::tense::signal(&w.lower).is_some()
+        && words.any(|w| {
+            super::tense::signal(w.lower).is_some()
                 || matches!(w.lower.as_str(), "will" | "would" | "can" | "could" | "should" | "must" | "might" | "may")
         })
 }

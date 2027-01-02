@@ -1,4 +1,5 @@
 use std::io::{IsTerminal, Read};
+use std::ops::RangeInclusive;
 use std::sync::Arc;
 
 use anyhow::{Context as _, Result, bail};
@@ -10,7 +11,8 @@ use bluepencil::{AnalysisConfig, Coverage, Document, Format};
 use clap::ValueEnum as _;
 
 use crate::cli::{Global, Input, InputFormat};
-use crate::glob;
+use crate::native::Source;
+use crate::{gitdiff, glob};
 
 pub struct Context {
     pub config: Config,
@@ -127,6 +129,15 @@ impl Context {
         input: &Input,
         parse: impl Fn(String, String, Format) -> Document + Sync,
     ) -> Result<Vec<Document>> {
+        self.map_inputs(input, None, |(name, text, format), _| parse(name, text, format))
+    }
+
+    pub fn map_inputs<T: Send>(
+        &self,
+        input: &Input,
+        since: Option<&str>,
+        analyze: impl Fn(Source, &[RangeInclusive<usize>]) -> T + Sync,
+    ) -> Result<Vec<T>> {
         let cwd = std::env::current_dir()?;
         let (patterns, base) = if !input.files.is_empty() {
             (input.files.clone(), cwd)
@@ -141,6 +152,9 @@ impl Context {
         let mut inputs = Vec::new();
         let (stdin, paths): (Vec<_>, Vec<_>) = patterns.into_iter().partition(|p| p == "-");
         if !stdin.is_empty() {
+            if since.is_some() {
+                bail!("comparing against git history needs a real file, not stdin");
+            }
             if let Some(kind) = self.format.filter(|kind| to_format(*kind).is_none()) {
                 let name = kind.to_possible_value().expect("every format has a name");
                 bail!("`--as {}` is not supported on stdin; pass a file path instead", name.get_name());
@@ -148,28 +162,35 @@ impl Context {
             let mut text = String::new();
             std::io::stdin().read_to_string(&mut text).context("reading stdin")?;
             let format = self.format.and_then(to_format).unwrap_or(Format::Markdown);
-            inputs.push(("<stdin>".into(), text, format));
+            inputs.push((("<stdin>".into(), text, format), Vec::new()));
         }
-        for path in glob::expand(&paths, &base)? {
+        let paths = glob::expand(&paths, &base)?;
+        let changes = match since {
+            Some(rev) => gitdiff::changed_lines(rev, &paths)?,
+            None => vec![Vec::new(); paths.len()],
+        };
+        for (path, lines) in paths.into_iter().zip(changes) {
+            if since.is_some() && lines.is_empty() {
+                continue;
+            }
             if self.format.is_none()
                 && let Some(native_docs) = crate::native::load(&path)?
             {
-                inputs.extend(native_docs);
+                inputs.extend(native_docs.into_iter().map(|source| (source, lines.clone())));
                 continue;
             }
             let kind = self.format.or_else(|| crate::native::converted_format(&path));
             if let Some(kind) = kind.filter(|kind| to_format(*kind).is_none()) {
                 let (text, format) = crate::native::convert(&path, kind)?;
-                inputs.push((glob::display(&path), text, format));
+                inputs.push(((glob::display(&path), text, format), lines));
                 continue;
             }
             let bytes = std::fs::read(&path).with_context(|| format!("reading {}", path.display()))?;
             let text = String::from_utf8(bytes).with_context(|| format!("{} is not UTF-8 text", path.display()))?;
             let format = self.format.and_then(to_format).unwrap_or_else(|| Format::from_path(&path));
-            inputs.push((glob::display(&path), text, format));
+            inputs.push(((glob::display(&path), text, format), lines));
         }
-        // Entity extraction dominates the time of most commands.
-        Ok(parallel(inputs, |(name, text, format)| parse(name, text, format)))
+        Ok(parallel(inputs, |(source, lines)| analyze(source, &lines)))
     }
 
     pub fn config_path(&self) -> Option<&std::path::Path> {

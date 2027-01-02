@@ -116,7 +116,11 @@ impl EditorCounts {
         if block.trim().is_empty() {
             return Self::default();
         }
-        let mut counts = Self { paragraphs: 1, sentences: sentence::editor_spans(block).count(), ..Self::default() };
+        Self::with_sentences(block, sentence::editor_spans(block).count())
+    }
+
+    fn with_sentences(block: &str, sentences: usize) -> Self {
+        let mut counts = Self { paragraphs: 1, sentences, ..Self::default() };
         let mut dialogue = editor_dialogue_spans(block).filter(|span| !span.is_empty()).peekable();
         for word in tokenize::editor_words(block) {
             counts.words += 1;
@@ -150,7 +154,7 @@ fn count_editor_blocks(doc: &Document) -> EditorCounts {
             let content = block_content(&doc.prose, span);
             while paragraphs.next_if(|p| p.span.end <= content.start).is_some() {}
             if let Some(p) = paragraphs.next_if(|p| p.span == content) {
-                *p.editor.get_or_init(|| EditorCounts::of(block))
+                *p.editor.get_or_init(|| EditorCounts::with_sentences(block, p.editor_sentences))
             } else {
                 EditorCounts::of(block)
             }

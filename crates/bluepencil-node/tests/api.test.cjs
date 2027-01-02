@@ -187,14 +187,17 @@ test('retained worker preserves revision, Unicode, cancellation, and local findi
   await session.ready;
   await initial;
   const before = await session.currentFindings();
-  const retained = before.findings.find(f => f.finding.message === 'quietly').id;
+  const second = before.findings.find(f => f.finding.message === 'quietly');
+  const retained = second.id;
   assert.deepStrictEqual(await session.utf16Position(4), { line: 1, column: 3 });
   assert.strictEqual(await session.byteOffset(1, 3), 4);
   await assert.rejects(session.byteOffset(1, 2), /UTF-16/);
   await session.cancel();
   const at = Buffer.byteLength(source.slice(0, source.indexOf('slowly')));
-  const edit = await session.replace(at, at + 6, 'boldly');
+  const edit = await session.replace(at, at + 6, 'boldly now');
   assert.strictEqual(edit.revision, 1);
+  assert.deepStrictEqual(edit.suffix_shift, { from_byte: at + 6, shift: 4 });
+  assert.deepStrictEqual(edit.relocated, []);
   assert.ok(edit.removed.length > 0);
   const paused = await session.currentFindings();
   assert.ok(paused.status.some(s => s.assessment !== 'finalized'));
@@ -204,7 +207,9 @@ test('retained worker preserves revision, Unicode, cancellation, and local findi
   const after = await session.currentFindings();
   assert.strictEqual(after.revision, 1);
   assert.ok(after.findings.some(f => f.finding.message === 'boldly'));
-  assert.strictEqual(after.findings.find(f => f.finding.message === 'quietly').id, retained);
+  const shifted = after.findings.find(f => f.finding.message === 'quietly');
+  assert.strictEqual(shifted.id, retained);
+  assert.strictEqual(shifted.finding.span.start, second.finding.span.start + edit.suffix_shift.shift);
   await assert.rejects(session.replace(2 ** 32, 2 ** 32, 'x'), /32-bit/);
   await assert.rejects(session.replace(2, 1, 'x'), /invalid UTF-8 edit range/);
   const latest = finalized(13);
@@ -331,10 +336,13 @@ test('editor layout requires an explicit array on a plain session', async (t) =>
   t.after(() => ordinary.close());
   await ordinary.ready;
   await assert.rejects(ordinary.replaceBlocks(0, 1, 2, '\n', [1]), /editor blocks/);
-  const explicit = new addon.AnalysisSession('a\nb', 'plain', {}, []);
+  const explicit = new addon.AnalysisSession('Café.\nnext. 42.', 'plain', { extract_evidence: false }, []);
   t.after(() => explicit.close());
   await explicit.ready;
-  assert.strictEqual((await explicit.selectedMeasurements({ editor: true })).editor.paragraphs, 1);
+  const view = await explicit.selectedMeasurements({ editor: true, sentences: true });
+  assert.strictEqual(view.editor.paragraphs, 1);
+  assert.strictEqual(view.editor.sentences, 3);
+  assert.deepStrictEqual(view.sentences, [{ start: 0, end: 6 }, { start: 7, end: 12 }]);
 });
 
 test('worker stops at the retained memory budget and resumes after reconfiguration', async (t) => {
@@ -413,7 +421,7 @@ test('worker binds Graph reads to the source and generation without losing local
     });
   });
   const key = {
-    producer: 'narrative-graph@0.12.1', schema: 1, format: 'plain', language: 'en',
+    producer: 'narrative-graph@0.12.2', schema: 1, format: 'plain', language: 'en',
     projection: 'scene-1', options: 'default', context: 'initial', segmentation: 'plain', scope: 'full',
   };
   const line = {
@@ -457,6 +465,7 @@ test('worker binds Graph reads to the source and generation without losing local
   const stamp = before.graph_stamp;
   await assert.rejects(session.clearGraph([stamp.revision, stamp.generation]), /request object/);
   await assert.rejects(session.expectGraph(stamp, Object.values(key)), /request object/);
+  await assert.rejects(session.expectGraph(stamp, { ...key, producer: 'narrative-graph@0.12.1' }), /incompatible/);
   await assert.rejects(session.clearGraph(request.graph_stamp), /obsolete/);
   await assert.rejects(session.supplyGraph(stamp, key, source.replace('\uFFFD', '\uD800'), full), /UTF-16/);
   await assert.rejects(session.supplyGraph(stamp, key, source.replace('Go', 'No'), full), /source/);

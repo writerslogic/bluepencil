@@ -4,7 +4,7 @@ use super::{
     Path, Person, Site, Verb, auxiliary, determiner, left_boundary, lower, nominal, preposition, pronoun, relativizer,
     tags, verb_requires_base,
 };
-use crate::{Document, Paragraph, Span, Word};
+use crate::{Document, Paragraph, Span, WordRef};
 
 const WEIGHTS: &[u8; 32768] = include_bytes!("../../../../data/agreement_repair_weights.bin");
 const ATTACHMENT: &[u8; WEIGHTS.len()] = include_bytes!("../../../../data/agreement_attachment_weights.bin");
@@ -22,21 +22,21 @@ pub(super) fn expand<'a>(site: &Site<'a>, doc: &Document, paragraph: &Paragraph,
     {
         return;
     }
-    let words = &site.sentence.words;
+    let words = site.sentence.words;
     let Some(start) = left_boundary(&doc.prose, words, site.at) else { return };
     let stop = (lattice.len + EXTRA_READINGS).min(MAX_READINGS);
     for index in (start.max(site.at.saturating_sub(SUBJECT_WINDOW))..site.at).rev() {
         if lattice.len == stop {
             break;
         }
-        let word = &words[index];
+        let word = words.at(index);
         if paragraph.quoted_at(word.span.start) != site.quoted {
             break;
         }
-        let from = index.checked_sub(1).filter(|&i| i >= start && determiner(lower(&words[i])) != 0);
+        let from = index.checked_sub(1).filter(|&i| i >= start && determiner(lower(words.at(i))) != 0);
         let number = from
-            .and_then(|i| nominal(doc, &words[i..=index]))
-            .or_else(|| nominal(doc, &words[index..=index]))
+            .and_then(|i| nominal(doc, words.slice(i..=index)))
+            .or_else(|| nominal(doc, words.slice(index..=index)))
             .and_then(|head| head.person);
         let (person, number) = match (lower(word), number) {
             ("you", _) => (AgreementPerson::Second, AgreementNumber::Either),
@@ -139,7 +139,7 @@ impl<'a, 'b> Context<'a, 'b> {
             Verb::Lexical(base) if site.flags & THIRD_VERB != 0 => (5, base),
             Verb::Lexical(_) => (5, word),
         };
-        let words = &site.sentence.words;
+        let words = site.sentence.words;
         let at = site.at;
         let shape = shape(doc.text(site.target.span));
         let flags = site.flags & (SINGULAR | PLURAL | ADJECTIVE | ADVERB | PARTICIPLE | PAST | USUALLY_NOUN);
@@ -187,7 +187,7 @@ impl<'a, 'b> Context<'a, 'b> {
             let Some(index) = at.checked_add_signed(offset) else { continue };
             let Some(token) = words.get(index) else { continue };
             let left = if offset < 0 { index } else { index - 1 };
-            let separator = separator(doc, &words[left], &words[left + 1]);
+            let separator = separator(doc, words.at(left), words.at(left + 1));
             let class = class(token);
             let pattern = 16 + i as u32 * 5;
             features.add(pattern, &[class]);
@@ -225,28 +225,28 @@ impl<'a, 'b> Context<'a, 'b> {
     fn controller(&self, subject: AgreementController, support: i16) -> Features {
         let mut features = Features::new();
         let kind = self.kind;
-        let words = &self.site.sentence.words;
+        let words = self.site.sentence.words;
         let at = self.site.at;
         let head = words.partition_point(|w| w.span.start < subject.span.start);
-        let word = &words[head];
+        let word = words.at(head);
         let relation = subject.relation as u8;
         let distance = 12 + (head as isize - at as isize).clamp(-12, 12) as i8;
         let head_class = class(word);
-        let left = head.checked_sub(1).map(|i| &words[i]);
+        let left = head.checked_sub(1).map(|i| words.at(i));
         let right = words.get(head + 1).filter(|_| head + 1 != at);
         let start = head.min(at);
         let end = head.max(at);
         let mut between = 0;
         let mut words_between = 0;
         for i in start + 1..end.min(start + SUBJECT_WINDOW + 1) {
-            let token = lower(&words[i]);
+            let token = lower(words.at(i));
             between |= u8::from(preposition(token));
             between |= u8::from(relativizer(token)) << 1;
             between |= u8::from(determiner(token) != 0) << 2;
             between |= u8::from(auxiliary(token)) << 3;
             between |= u8::from(matches!(token, "and" | "or" | "but")) << 4;
             between |= u8::from(pronoun(token).is_some()) << 5;
-            between |= u8::from(separator(self.doc, &words[i - 1], &words[i]) > 1) << 6;
+            between |= u8::from(separator(self.doc, words.at(i - 1), words.at(i)) > 1) << 6;
             words_between += u8::from(tags(token) & FINITE != 0);
         }
         let head_gap = left.map_or_else(
@@ -280,7 +280,7 @@ impl<'a, 'b> Context<'a, 'b> {
     }
 }
 
-fn shape_of(doc: &Document, word: &Word) -> u8 {
+fn shape_of(doc: &Document, word: WordRef<'_>) -> u8 {
     shape(doc.text(word.span))
 }
 
@@ -295,7 +295,7 @@ fn shape(word: &str) -> u8 {
     }
 }
 
-fn separator(doc: &Document, left: &Word, right: &Word) -> u8 {
+fn separator(doc: &Document, left: WordRef<'_>, right: WordRef<'_>) -> u8 {
     separator_span(doc, Span::new(left.span.end, right.span.start))
 }
 
@@ -316,7 +316,7 @@ fn separator_span(doc: &Document, span: Span) -> u8 {
     }
 }
 
-fn class(word: &Word) -> u8 {
+fn class(word: WordRef<'_>) -> u8 {
     let word = lower(word);
     let flags = tags(word);
     match word {
@@ -383,8 +383,8 @@ mod training {
             let draft: Draft = serde_json::from_str(&line?)?;
             let doc = Document::mechanical("training", draft.text, Format::Plain);
             for p in &doc.paragraphs {
-                for s in &p.sentences {
-                    for (at, word) in s.words.iter().enumerate() {
+                for s in doc.sentences_in(p) {
+                    for (at, word) in s.words.enumerate() {
                         let reference =
                             draft.edits.iter().find(|e| e.start == word.span.start && e.end == word.span.end);
                         let attachment =

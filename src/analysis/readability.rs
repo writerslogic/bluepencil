@@ -154,7 +154,7 @@ fn blue_pencil_smog(doc: &Document) -> SmogAnalysis {
         &doc.prose,
         || doc.sentences(),
         |s| s.span,
-        |s| s.words.iter().filter(|w| doc.syllables(w) >= 3).count(),
+        |s| s.words.filter(|&w| doc.syllables(w) >= 3).count(),
         ReadabilityMethod::BluePencil,
     )
 }

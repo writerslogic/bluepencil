@@ -19,7 +19,7 @@ fn tape(initial: &str, rounds: usize, format: Format) -> Vec<Edit> {
     let sites: Vec<_> = doc
         .paragraphs
         .iter()
-        .flat_map(|p| p.sentences.iter().filter_map(|s| s.words.get(2).map(|w| (p.span, w.span))))
+        .flat_map(|p| doc.sentences_in(p).filter_map(move |s| s.words.get(2).map(|w| (p.span, w.span))))
         .collect();
     assert!(!sites.is_empty(), "replay requires prose");
     let mut tape = Vec::new();
@@ -56,14 +56,14 @@ fn tape(initial: &str, rounds: usize, format: Format) -> Vec<Edit> {
 
 fn cumulative_tape(initial: &str, rounds: usize, format: Format) -> Vec<Edit> {
     let doc = Document::mechanical("source", initial, format);
-    let anchors: Vec<_> = doc.paragraphs.iter().filter_map(|p| p.sentences.first()?.words.get(2)).collect();
+    let anchors: Vec<_> =
+        doc.paragraphs.iter().filter_map(|p| doc.sentences_in(p).next()?.words.get(2).map(|w| w.span)).collect();
     let rounds = rounds.min(anchors.len());
     assert!(rounds > 0, "replay requires prose");
     let mut edits = Vec::new();
     let mut shift = 0;
     for i in 0..rounds {
-        let word = anchors[i * anchors.len() / rounds];
-        let span = shifted(word.span, shift);
+        let span = shifted(anchors[i * anchors.len() / rounds], shift);
         let replacement = match i % 6 {
             0 => "a café",
             1 => "were",
@@ -103,11 +103,7 @@ fn update(state: &mut BTreeMap<u64, TrackedFinding>, delta: &AnalysisDelta) {
         assert!(state.remove(id).is_some(), "unknown removed finding {id}");
     }
     for finding in state.values_mut() {
-        if let Some(moved) = delta.relocated.iter().find(|item| item.owner == finding.owner) {
-            let distance = moved.to as isize - moved.from as isize;
-            finding.finding.span = shifted(finding.finding.span, distance);
-            finding.related = finding.related.map(|span| shifted(span, distance));
-        }
+        delta.relocate(finding);
     }
     for finding in &delta.added {
         assert!(state.insert(finding.id, finding.clone()).is_none(), "duplicate finding {}", finding.id);

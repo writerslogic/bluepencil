@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use crate::common::{Repo, git, json};
+use crate::common::{Repo, bluepencil, git, json};
 
 fn totals(dir: &Path, args: &[&str]) -> (u64, u64) {
     let (ok, json) = json(dir, &[&["progress"], args].concat());
@@ -69,4 +69,62 @@ fn check_since_scopes_to_changed_lines_from_any_directory() {
     let (_, from_root) = json(repo.path(), &["check", "--since", "HEAD~1"]);
     assert_eq!(from_root["passed"], false, "{from_root}");
     assert_eq!(from_root["violations"][0]["rule"], from_other["violations"][0]["rule"]);
+}
+
+#[test]
+fn check_since_keeps_current_hunks_per_file_in_input_order() {
+    let repo = Repo::new();
+    repo.write("bluepencil.toml", "[check]\nmax_cliches = 0\n");
+    repo.write("other/.gitkeep", "");
+    let phrase = "At the end of the day,";
+    let kept = format!("{phrase} we stayed.");
+    repo.write("chapters/海 wind.md", &format!("Rain fell.\n{kept}\nBells rang.\nSnow fell.\n"));
+    repo.write("chapters/dry wind.md", &format!("{kept}\nWe ate.\nStars rose.\nWe left.\nWe slept.\nWe woke.\n"));
+    repo.write("chapters/cut.md", &format!("{kept}\nWe slept.\n"));
+    repo.commit();
+
+    // The first hunk moves the next one down in one file and up in the other.
+    repo.write(
+        "chapters/海 wind.md",
+        &format!("{phrase} rain fell.\n{phrase} it froze.\n{kept}\nBells rang.\n{phrase} snow fell.\n"),
+    );
+    repo.write(
+        "chapters/dry wind.md",
+        &format!("{kept}\nStars rose.\n{phrase} we left.\nWe slept.\n{phrase} we woke.\n"),
+    );
+    repo.write("chapters/cut.md", &format!("{kept}\n"));
+    let (ok, report) = json(
+        &repo.path().join("other"),
+        &["check", "--since", "HEAD", "../chapters/海 wind.md", "../chapters/dry wind.md", "../chapters/cut.md"],
+    );
+    assert!(!ok && report["passed"] == false, "{report}");
+    let violations = report["violations"].as_array().unwrap();
+    assert_eq!(violations.len(), 2, "{report}");
+    for (row, (file, count)) in violations.iter().zip([("海 wind.md", 3.0), ("dry wind.md", 2.0)]) {
+        assert!(Path::new(row["file"].as_str().unwrap()).ends_with(file), "{report}");
+        assert_eq!(row["rule"], "cliches (changed lines)");
+        assert_eq!(row["actual"], count, "{report}");
+    }
+}
+
+#[test]
+fn check_since_only_decodes_changed_files() {
+    let repo = Repo::new();
+    repo.write("bluepencil.toml", "project.files = [\"*.md\"]\n[check]\nmax_cliches = 0\n");
+    let invalid = repo.path().join("invalid.md");
+    std::fs::write(&invalid, b"Old \xff.\n").unwrap();
+    repo.write("valid.md", "Rain fell.\n");
+    repo.commit();
+    repo.write("valid.md", "Snow settled.\n");
+
+    let args = ["check", "--since", "HEAD"];
+    let (ok, report) = json(repo.path(), &args);
+    assert!(ok, "{report}");
+    assert_eq!(report, serde_json::json!({ "passed": true, "violations": [] }));
+
+    std::fs::write(&invalid, b"New line \xff.\n").unwrap();
+    let output = bluepencil().current_dir(repo.path()).arg("--json").args(args).output().unwrap();
+    let error = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(2), "{error}");
+    assert!(error.contains("invalid.md") && error.contains("UTF-8"), "{error}");
 }

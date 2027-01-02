@@ -31,7 +31,7 @@ pub struct GraphKey {
 
 impl GraphKey {
     pub(crate) fn validate(&self) -> Result<(), &'static str> {
-        if self.producer != "narrative-graph@0.12.1" || self.schema != 1 {
+        if self.producer != "narrative-graph@0.12.2" || self.schema != 1 {
             return Err("incompatible Narrative Graph product");
         }
         for field in [&self.projection, &self.options, &self.context, &self.segmentation] {
@@ -116,8 +116,12 @@ pub(crate) struct EvidenceChange {
     pub speakers: bool,
 }
 
-fn valid(text: &str, source: &str, [a, b]: [usize; 2]) -> bool {
+pub(crate) fn valid(text: &str, source: &str, [a, b]: [usize; 2]) -> bool {
     a < b && text.get(a..b).is_some() && source.get(a..b).is_some()
+}
+
+pub(crate) fn name_mentions(mentions: &[CharacterMention]) -> impl Iterator<Item = Span> {
+    mentions.iter().filter(|m| m.kind == narrative_graph::MentionKind::Name).map(|m| Span::new(m.span[0], m.span[1]))
 }
 
 pub(crate) fn validate(

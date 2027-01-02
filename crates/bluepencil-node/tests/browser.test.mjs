@@ -51,8 +51,10 @@ test('installed WASM session returns structured incremental results and precise 
     assert.throws(() => session.configure([]), /request object/);
     assert.deepEqual(session.current_findings(), snapshot);
     const span = snapshot.findings[0].finding.span;
-    const edit = session.replace(snapshot.revision, span.start, span.end, 'boldly');
+    const edit = session.replace(snapshot.revision, span.start, span.end, 'boldly now');
     assert.equal(edit.revision, 1);
+    assert.deepEqual(edit.suffix_shift, { from_byte: span.end, shift: 4 });
+    assert.deepEqual(edit.relocated, []);
     session.cancel();
     assert.equal(session.advance(1).cancelled, true);
     session.resume();
@@ -77,7 +79,7 @@ test('WASM Graph requests and selected measurements track the same editor revisi
   const session = AnalysisSession.with_blocks(text, [5], { extract_evidence: false });
   try {
     const key = {
-      producer: 'narrative-graph@0.12.1', schema: 1, format: 'plain', language: 'en',
+      producer: 'narrative-graph@0.12.2', schema: 1, format: 'plain', language: 'en',
       projection: 'blocks-1', options: 'default', context: 'initial', segmentation: 'plain', scope: 'names_and_dialogue',
     };
     const input = { kind: key.scope, document: { mentions: [], dialogue: { lines: [], unattributed: 0 } } };
@@ -100,6 +102,16 @@ test('WASM Graph requests and selected measurements track the same editor revisi
     assert.deepEqual(after.graph_stamp, joined.graph_stamp);
     assert.equal(after.editor.paragraphs, 1);
     assert.equal(after.speech, undefined);
+
+    const end = Buffer.byteLength(text);
+    const suffix = '\n42.\n“Go!” Élodie said.';
+    session.replace_blocks(after.revision, end, end, suffix, [1, 5]);
+    const edited = session.selected_measurements({ editor: true, sentences: true });
+    assert.equal(edited.editor.paragraphs, 3);
+    assert.equal(edited.editor.sentences, 3);
+    assert.deepEqual(edited.sentences, [
+      { start: 0, end }, { start: end + 5, end: end + Buffer.byteLength(suffix) },
+    ]);
   } finally { session.free(); }
 });
 

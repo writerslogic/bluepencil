@@ -62,14 +62,14 @@ pub fn run(ctx: &Context, args: &EchoesArgs) -> Result<()> {
             .filter(|(doc, _)| doc.complete_speech())
             .flat_map(|(doc, es)| {
                 es.iter().flatten().map(move |e| {
-                    let span = Span::new(e.first.start, e.second.end);
-                    let message = format!("\"{}\" repeated {}", e.word, super::report::words_later(e.distance, unit));
-                    (doc, span, message)
+                    let first = doc.position(e.first.start);
+                    let distance = super::report::words_later(e.distance, unit);
+                    let message = format!("Repeated {distance} (first at {}:{})", first.line, first.column);
+                    (doc, e, message)
                 })
             })
             .collect();
-        let targets: Vec<_> =
-            located.iter().map(|(doc, span, message)| Target { doc, span: *span, rule: "echoes", message }).collect();
+        let targets: Vec<_> = located.iter().map(|(doc, echo, message)| Target::echo(doc, echo, message)).collect();
         explain::annotate(ctx, &targets)?.into_iter()
     } else {
         Vec::new().into_iter()

@@ -418,12 +418,7 @@ fn views(
             let start = source_index.position(&doc.source, finding.span.start);
             let end = source_index.position(&doc.source, finding.span.end);
             let utf16 = |byte| source_index.position(&doc.source, byte).utf16;
-            let paragraph = doc.paragraphs.get(doc.paragraphs.partition_point(|p| p.span.end <= finding.span.start));
-            let sentence = paragraph
-                .and_then(|p| p.sentences.get(p.sentences.partition_point(|s| s.span.end <= finding.span.start)));
-            let context = sentence
-                .filter(|sentence| sentence.span.start <= finding.span.start)
-                .map_or(finding.span, |sentence| sentence.span);
+            let context = doc.sentence_at(finding.span.start).map_or(finding.span, |s| s.span);
             FindingView {
                 rule: finding.rule,
                 message: finding.message.to_owned(),

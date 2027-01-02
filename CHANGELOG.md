@@ -4,7 +4,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
-## [0.11.0] - 2027-01-01
+## [0.11.0] - 2027-01-02
 
 ### Added
 
@@ -19,10 +19,15 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Changed
 
-- BluePencil 0.11.0 uses Narrative Graph 0.12.1. Speaker IDs require a supported turn. Interrupted speech retains separate pieces and a shared reporting span. Raw confidence may be absent. Speaker corrections refresh dependent observations while preserving local findings.
+- BluePencil 0.11.0 uses Narrative Graph 0.12.2. Standalone chapter reads reuse existing word boundaries for name and speech ranges. English part-of-speech checks reuse those boundaries and omit grammatical feature strings.
+- Speaker attribution still uses a separate full read. Speaker IDs require a supported turn. Interrupted speech retains separate pieces and a shared reporting span. Raw confidence may be absent. Speaker corrections refresh dependent observations while preserving local findings.
+- `check` computes the measures needed for configured limits. `check --since` uses one Git diff, skips files with no added or modified lines before reading them and continues to skip whole-document limits.
+- Incremental edits reuse word facts and paragraph-level usage counts. The repetition index stores longer phrases only when their shortest tracked prefix repeats. Removing the first paragraph no longer shifts every later occurrence of a repeated phrase.
 - The voice-sensitive part of `usage` remains incomplete while speech is unavailable. CLI and editor reports identify unavailable checks and insufficient samples. Standalone clients can still use automatic extraction. Bare `set_evidence` calls require caller-verified inputs.
 - Default English grammar suggestions favor common adjacent-letter transpositions. The raw dictionary search retains its distance, frequency and lexical ordering.
-- Rust callers using exhaustive config literals should include the new echo settings or use `..Default::default()`. Exhaustive diagnostic matches need the six new variants.
+- **Rust callers must update token access.** `Document` stores source and prose as `DocumentText` and yields borrowed `SentenceRef` and `WordRef` values from compact tokens. Replace `p.sentences` with `doc.sentences_in(p)`. See the [Rust migration guide](docs/src/library.md#reading-text-and-tokens-in-011).
+- **Delta consumers must apply `suffix_shift` when present.** This single shift covers uniform moves. Explicit owner moves in `relocated` take precedence. In Rust, call `delta.relocate` on each survivor after removals and before additions. See [replaying deltas](docs/src/library.md#retained-sessions).
+- Rust callers using exhaustive config literals should include the new echo settings or use `..Default::default()`. Exhaustive `Diagnostic` matches need `Usage` and the six opt-in variants. `dialogue_tags::Attribution` adds `turn`, `reporting` and `supplied`.
 - Editor dismissals require a current finding. Language clients should return the complete command supplied by `textDocument/codeAction`, including its opaque publication ID. An obsolete command leaves the project configuration unchanged.
 
 ### Fixed

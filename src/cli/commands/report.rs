@@ -1,7 +1,9 @@
+use std::io::{self, Write};
+
 use anyhow::{Context as _, Result, bail};
 use bluepencil::analysis::counts::Counts;
 use bluepencil::analysis::dialogue::{self, DialogueRatio};
-use bluepencil::analysis::diversity::{Diversity, diversity};
+use bluepencil::analysis::diversity::{self, Diversity};
 use bluepencil::analysis::readability::{Availability, ReadabilityMethod};
 use bluepencil::analysis::{echoes, frequency, overuse, ranked, repetition, rhythm, starters, style};
 use bluepencil::dismiss::Dismissed;
@@ -16,7 +18,7 @@ use crate::cli::ReportArgs;
 use crate::context::{Context, parallel};
 use crate::output::human::{minutes, thousands};
 use crate::output::table::{Align, Table};
-use crate::output::{html, json};
+use crate::output::{html, json, write_stdout};
 
 #[derive(Serialize, JsonSchema)]
 pub struct ReportOutput {
@@ -212,7 +214,6 @@ fn summarize(ctx: &Context, docs: &[Document], readings: &[Reading], name: &str)
     };
     let count = |rule: &str| readings.iter().map(|reading| reading.count(rule)).sum::<usize>();
     let style = |slot: usize| readings.iter().map(|reading| reading.style[slot]).sum::<usize>();
-    let words: Vec<&str> = docs.iter().flat_map(Document::words).map(|w| w.lower.as_str()).collect();
     let lengths: Vec<usize> = docs.iter().flat_map(Document::sentences).map(|s| s.words.len()).collect();
     Metrics {
         name: name.to_string(),
@@ -221,7 +222,7 @@ fn summarize(ctx: &Context, docs: &[Document], readings: &[Reading], name: &str)
         readability_method: ReadabilityMethod::BluePencil,
         readability_availability,
         readability_totals,
-        diversity: diversity(&words, 50),
+        diversity: diversity::documents(docs, 50),
         dialogue: docs
             .iter()
             .filter(|doc| doc.complete_speech())
@@ -260,10 +261,7 @@ pub(super) fn words_later(distance: usize, unit: &str) -> String {
 
 fn revision_item(doc: &Document, finding: &Finding) -> RevisionItem {
     let pos = doc.position(finding.span.start);
-    let sentence = doc
-        .sentences()
-        .find(|s| s.span.start <= finding.span.start && finding.span.start < s.span.end)
-        .map_or(finding.span, |s| s.span);
+    let sentence = doc.sentence_at(finding.span.start).map_or(finding.span, |s| s.span);
     RevisionItem {
         file: doc.name.clone(),
         line: pos.line,
@@ -333,9 +331,13 @@ pub fn run(ctx: &Context, args: &ReportArgs) -> Result<()> {
     }
 
     let docs = ctx.chaptered_documents(&args.input)?;
+    crate::exit::finish(write_report(ctx, args, &docs))
+}
+
+fn write_report(ctx: &Context, args: &ReportArgs, docs: &[Document]) -> Result<()> {
     let readings = parallel(docs.iter().collect(), |doc| Reading::new(ctx, doc));
     let (total, files) = std::thread::scope(|scope| {
-        let total = scope.spawn(|| summarize(ctx, &docs, &readings, "all files"));
+        let total = scope.spawn(|| summarize(ctx, docs, &readings, "all files"));
         let files = if docs.len() > 1 {
             parallel(docs.iter().zip(&readings).collect(), |(doc, reading)| {
                 summarize(ctx, std::slice::from_ref(doc), std::slice::from_ref(reading), &doc.name)
@@ -349,75 +351,85 @@ pub fn run(ctx: &Context, args: &ReportArgs) -> Result<()> {
 
     if let Some(path) = &args.html {
         let trend = match &args.trend_since {
-            Some(since) => super::trend::collect(ctx, &docs, since, args.trend_points)?,
+            Some(since) => super::trend::collect(ctx, docs, since, args.trend_points)?,
             None => Vec::new(),
         };
         std::fs::write(path, html::report(&total, &files, &revisions, &trend))
             .with_context(|| format!("writing {}", path.display()))?;
-        if !ctx.json {
-            println!("Wrote {}\n", path.display());
-        }
     }
     if ctx.json {
         return json::print(&ReportOutput { total, files, revisions });
     }
-    print_human(&total, &files);
-    if !revisions.is_empty() {
-        println!("\nREVIEW NEXT");
-        for item in revisions.iter().take(5) {
-            println!("{}:{}:{}  {}  {}", item.file, item.line, item.column, item.rule, item.message);
-            println!("    {}", item.excerpt);
+    write_stdout(|out| {
+        if let Some(path) = &args.html {
+            writeln!(out, "Wrote {}\n", path.display())?;
         }
-    }
-    Ok(())
+        print_human(out, &total, &files)?;
+        if !revisions.is_empty() {
+            writeln!(out, "\nREVIEW NEXT")?;
+            for item in revisions.iter().take(5) {
+                writeln!(out, "{}:{}:{}  {}  {}", item.file, item.line, item.column, item.rule, item.message)?;
+                writeln!(out, "    {}", item.excerpt)?;
+            }
+        }
+        Ok(())
+    })
 }
 
 const NOT_ASSESSED: &str = "not assessed in this language";
 
-fn print_human(m: &Metrics, files: &[Metrics]) {
+fn print_human(out: &mut dyn Write, m: &Metrics, files: &[Metrics]) -> io::Result<()> {
     let assessed = |metric: &str| !m.unassessed.contains(&metric);
     let c = &m.counts;
     let r = &m.readability;
     let s = &m.sentence_lengths;
-    println!("OVERVIEW");
-    println!(
+    writeln!(out, "OVERVIEW")?;
+    writeln!(
+        out,
         "  {} words, {} sentences, {} paragraphs",
         thousands(c.words),
         thousands(c.sentences),
         thousands(c.paragraphs)
-    );
-    println!("  reading time {}, read aloud {}", minutes(c.reading_minutes), minutes(c.speaking_minutes));
-    println!("\nSTYLE");
+    )?;
+    writeln!(out, "  reading time {}, read aloud {}", minutes(c.reading_minutes), minutes(c.speaking_minutes))?;
+    writeln!(out, "\nSTYLE")?;
     if assessed("sentence_lengths") {
-        println!(
+        writeln!(
+            out,
             "  sentence length   mean {:.1}, median {:.1}, sd {:.1}, longest {}",
             s.mean, s.median, s.stdev, s.max
-        );
+        )?;
     } else {
-        println!("  sentence length   {NOT_ASSESSED}");
+        writeln!(out, "  sentence length   {NOT_ASSESSED}")?;
     }
     if let Some(note) = m.readability_note() {
-        println!("  readability       {note}");
+        writeln!(out, "  readability       {note}")?;
     } else {
-        println!(
+        writeln!(
+            out,
             "  readability       ease {:.1}, grade {:.1}, fog {:.1}",
             r.flesch_reading_ease, r.flesch_kincaid_grade, r.gunning_fog
-        );
+        )?;
     }
     if assessed("diversity") {
-        println!("  diversity         MATTR {:.3} ({} unique words)", m.diversity.mattr, thousands(m.diversity.unique));
+        writeln!(
+            out,
+            "  diversity         MATTR {:.3} ({} unique words)",
+            m.diversity.mattr,
+            thousands(m.diversity.unique)
+        )?;
     } else {
-        println!("  diversity         {NOT_ASSESSED}");
+        writeln!(out, "  diversity         {NOT_ASSESSED}")?;
     }
     if assessed("dialogue") {
-        println!("  dialogue          {:.0}% of words", m.dialogue.ratio * 100.0);
+        writeln!(out, "  dialogue          {:.0}% of words", m.dialogue.ratio * 100.0)?;
     } else if assessed("sentence_lengths") {
-        println!("  dialogue          speech coverage unavailable or incomplete");
+        writeln!(out, "  dialogue          speech coverage unavailable or incomplete")?;
     } else {
-        println!("  dialogue          {NOT_ASSESSED}");
+        writeln!(out, "  dialogue          {NOT_ASSESSED}")?;
     }
 
-    println!("\nFLAGS (per 1,000 words)");
+    writeln!(out, "\nFLAGS (per 1,000 words)")?;
     let mut t = Table::new(&[("", Align::Left), ("count", Align::Right), ("per 1k", Align::Right)]);
     for (label, metric, n) in [
         ("echoes", "echoes", m.echoes),
@@ -439,21 +451,20 @@ fn print_human(m: &Metrics, files: &[Metrics]) {
             t.row(vec![format!("  {label}"), "n/a".to_string(), "n/a".to_string()]);
         }
     }
-    t.print();
+    writeln!(out, "{t}")?;
 
-    let list = |title: &str, rows: &[(String, usize)]| {
+    for (title, rows) in
+        [("TOP WORDS", &m.top_words), ("TOP OPENERS", &m.top_starters), ("REPEATED PHRASES", &m.top_repeats)]
+    {
         if !rows.is_empty() {
-            println!("\n{title}");
+            writeln!(out, "\n{title}")?;
             let joined: Vec<String> = rows.iter().map(|(w, n)| format!("{w} ({n})")).collect();
-            println!("  {}", joined.join(", "));
+            writeln!(out, "  {}", joined.join(", "))?;
         }
-    };
-    list("TOP WORDS", &m.top_words);
-    list("TOP OPENERS", &m.top_starters);
-    list("REPEATED PHRASES", &m.top_repeats);
+    }
 
     if !files.is_empty() {
-        println!("\nBY FILE");
+        writeln!(out, "\nBY FILE")?;
         let mut t = Table::new(&[
             ("file", Align::Left),
             ("words", Align::Right),
@@ -474,6 +485,7 @@ fn print_human(m: &Metrics, files: &[Metrics]) {
                 f.cell("adverbs", format!("{:.1}", f.per_1k(f.adverbs))),
             ]);
         }
-        t.print();
+        writeln!(out, "{t}")?;
     }
+    Ok(())
 }

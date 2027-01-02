@@ -10,6 +10,13 @@ pub struct EnglishFrequency {
 }
 
 impl EnglishFrequency {
+    pub(crate) fn zipf(&self, word: &str) -> Option<f64> {
+        match &self.custom {
+            Some(rates) => rates.get(word).map(|rate| rate.log10() + 3.0),
+            None => bundled(word),
+        }
+    }
+
     /// Occurrences of a lowercase word per million words of general English.
     pub fn per_million(&self, word: &str) -> Option<f64> {
         match &self.custom {
@@ -71,15 +78,24 @@ mod tests {
 
     #[test]
     fn bundled_scores_match_the_source_table() {
+        let frequency = EnglishFrequency::default();
         let mut rows = 0;
         for line in include_str!("../../data/english_frequency.tsv").lines().filter(|line| !line.starts_with('#')) {
             let (word, zipf) = line.split_once('\t').unwrap();
-            assert_eq!(bundled(word), Some(zipf.parse().unwrap()), "{word}");
+            assert_eq!(frequency.zipf(word), Some(zipf.parse().unwrap()), "{word}");
             rows += 1;
         }
         assert_eq!(rows, 50_000);
         assert_eq!(bundled("zorbnak"), None);
-        let the = EnglishFrequency::default().per_million("the").unwrap();
+        let the = frequency.per_million("the").unwrap();
         assert!((50_000.0..60_000.0).contains(&the), "{the}");
+    }
+
+    #[test]
+    fn custom_rates_replace_the_bundled_scores() {
+        let frequency = EnglishFrequency::from_iter([("quiet".to_owned(), 100.0)]);
+        assert_eq!(frequency.zipf("quiet"), Some(5.0));
+        assert_eq!(frequency.per_million("quiet"), Some(100.0));
+        assert_eq!(frequency.zipf("the"), None);
     }
 }

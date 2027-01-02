@@ -1,7 +1,7 @@
 //! Names and dialogue read chapter by chapter, so an edit re-extracts only the chapters it touched.
-use crate::{Document, EvidenceGap, Span};
+use crate::{Document, EvidenceGap, Span, graph_input};
 use foldhash::{HashMap, HashSet, HashSetExt};
-use narrative_graph::MentionKind;
+use narrative_graph::WordBoundaries;
 use std::sync::Arc;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
@@ -24,38 +24,48 @@ pub(crate) struct Evidence {
 
 impl Evidence {
     fn read(
-        chapter: &str,
+        doc: &Document,
+        range: Span,
         options: &narrative_graph::Options,
         context: &narrative_graph::Context,
     ) -> Result<Self, &'static str> {
+        let chapter = range.slice(&doc.prose);
+        let source = range.get(&doc.source).ok_or("invalid Graph chapter range")?;
         let offsets = |span: [usize; 2]| -> Result<[u32; 2], &'static str> {
+            if !graph_input::valid(chapter, source, span) {
+                return Err("invalid Graph chapter span");
+            }
             Ok([
                 u32::try_from(span[0]).map_err(|_| "Graph offset overflow")?,
                 u32::try_from(span[1]).map_err(|_| "Graph offset overflow")?,
             ])
         };
-        let names = |mentions: &[narrative_graph::CharacterMention]| {
-            mentions
-                .iter()
-                .filter(|m| m.kind == MentionKind::Name)
-                .map(|m| offsets(m.span))
-                .collect::<Result<Box<[_]>, _>>()
-        };
         if chapter.len() > narrative_graph::error::TEXT_LIMIT {
             let read = narrative_graph::analyze_long_document_in(chapter, options, context, &[], Default::default())
                 .map_err(|_| "Graph section read failed")?;
-            let pieces = crate::graph_input::project(chapter, chapter, &read.document)?;
+            let pieces = graph_input::project(chapter, source, &read.document)?;
             return Ok(Self {
-                names: names(&read.document.mentions)?,
+                names: graph_input::name_mentions(&read.document.mentions)
+                    .map(|s| offsets([s.start, s.end]))
+                    .collect::<Result<_, _>>()?,
                 spoken: pieces.iter().map(|p| offsets([p.span.start, p.span.end])).collect::<Result<_, _>>()?,
-                gaps: crate::graph_input::gaps(chapter, chapter, &read.gaps)?,
+                gaps: graph_input::gaps(chapter, source, &read.gaps)?,
             });
         }
-        let graph = narrative_graph::analyze_names_and_dialogue_in(chapter, options, context)
+        let first = doc.paragraphs.partition_point(|p| p.span.end <= range.start);
+        let words = doc.paragraphs[first..]
+            .iter()
+            .take_while(|p| p.span.start < range.end)
+            .flat_map(|p| doc.words_in(p).boundaries(range.start));
+        let graph = WordBoundaries::new(chapter, words)
+            .map_err(|_| "invalid Graph word boundaries")?
+            .analyze_names_and_speech_in(options, context)
             .map_err(|_| "Graph chapter read failed")?;
-        crate::graph_input::validate(chapter, chapter, &graph.mentions, &graph.dialogue)?;
-        let spoken = graph.dialogue.spoken_passages().map(|(span, _)| offsets(span)).collect::<Result<_, _>>()?;
-        Ok(Self { names: names(&graph.mentions)?, spoken, gaps: Vec::new() })
+        Ok(Self {
+            names: graph.names.into_iter().map(offsets).collect::<Result<_, _>>()?,
+            spoken: graph.spoken.into_iter().map(offsets).collect::<Result<_, _>>()?,
+            gaps: Vec::new(),
+        })
     }
 }
 
@@ -116,18 +126,19 @@ impl ChapterReader {
             pass.next += 1;
             let text = span.slice(&doc.prose);
             if !self.read.contains_key(text) && distinct.insert(text) {
-                unread.push(text);
+                unread.push(span);
             }
         }
         if !unread.is_empty() {
             let context = doc.cast.context().with_threads(1).with_cancellation(Arc::clone(cancel));
-            let found = read_all(&unread, &doc.graph_options(), &context);
+            let found = read_all(doc, &unread, &doc.graph_options(), &context);
             let attempts = found.len();
             if cancel.load(std::sync::atomic::Ordering::Acquire) {
                 self.interrupt();
                 return Progress::Extracted(attempts);
             }
-            for (text, result) in unread.into_iter().zip(found) {
+            for (span, result) in unread.into_iter().zip(found) {
+                let text = span.slice(&doc.prose);
                 self.bytes += cost(text, &result);
                 self.read.insert(Arc::from(text), result);
             }
@@ -211,7 +222,8 @@ pub(crate) fn capacity() -> usize {
 
 /// Reads chapters on the caller's thread and on any cores that are or become idle.
 fn read_all(
-    chapters: &[&str],
+    doc: &Document,
+    chapters: &[Span],
     options: &narrative_graph::Options,
     context: &narrative_graph::Context,
 ) -> Vec<ChapterResult> {
@@ -219,8 +231,8 @@ fn read_all(
     let next = AtomicUsize::new(0);
     let read_next = || {
         let at = next.fetch_add(1, Relaxed);
-        let Some(text) = chapters.get(at) else { return false };
-        results[at].set(Evidence::read(text, options, context)).expect("each chapter is taken once");
+        let Some(&span) = chapters.get(at) else { return false };
+        results[at].set(Evidence::read(doc, span, options, context)).expect("each chapter is taken once");
         true
     };
     std::thread::scope(|scope| {
@@ -271,6 +283,30 @@ fn anchor(paragraph: &str) -> bool {
 mod tests {
     use super::*;
     use crate::Format;
+
+    #[test]
+    fn repeated_chapters_share_one_read_and_rebase_wide_words_after_a_prefix_edit() {
+        let chapter = format!("{}. Nora whispered, “I remember.”", "x".repeat(u16::MAX as usize));
+        let source = format!("🌊\n\n{chapter}\n\n{chapter}");
+        let mut doc = Document::mechanical("repeat", source, Format::Plain);
+        let mut reader = ChapterReader::default();
+        let cancel = Arc::default();
+        assert!(matches!(reader.advance(&mut doc, usize::MAX, &cancel), Progress::Extracted(1)));
+        for prefix in ["", "🦊"] {
+            if !prefix.is_empty() {
+                doc.replace(Span::new(0, 0), prefix).unwrap();
+            }
+            assert!(matches!(reader.advance(&mut doc, usize::MAX, &cancel), Progress::Finished));
+            assert!(doc.graph_error.is_none());
+            let expected: Vec<_> = doc
+                .prose
+                .match_indices("“I remember.”")
+                .map(|(start, text)| Span::new(start, start + text.len()))
+                .collect();
+            assert_eq!(expected.len(), 2);
+            assert_eq!(doc.dialogue, expected);
+        }
+    }
 
     #[test]
     fn interrupted_reads_reuse_only_current_chapters() {

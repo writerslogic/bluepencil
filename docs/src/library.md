@@ -11,13 +11,46 @@ Omit `features` for mechanical analysis alone. The default `cli` feature include
 
 Use `Document::mechanical` to parse once without extraction. For plain text from an editor, `Document::with_blocks` and `AnalysisEngine::with_blocks` accept byte starts immediately after separator line feeds. Other line feeds remain hard breaks. In `"A\nB\nC"`, the starts `[4]` put A and B in one block and C in another.
 
+Supplying block starts, even an empty list, selects editor sentence boundaries. A lowercase sentence can follow a period. A reporting clause such as `Élodie said.` stays with `“Go!”`. The editor count includes sentences made up of numbers alone. Lexical diagnostics and readability use sentences containing at least one word.
+
 Use `replace_blocks(revision, span, replacement, starts)` for structural edits. The new starts are relative to the replacement. Passing `"\n"` and `[1]` turns a line feed into a separator even if the text stays identical. This advances the revision. Ordinary `replace` treats inserted line feeds as hard breaks.
 
-`Document::source` keeps the original text. `Document::prose` masks markup while preserving byte offsets. A `Span` is a half-open UTF-8 byte range. `position` counts Unicode characters and `utf16_position` counts UTF-16 units, both with one-based lines and columns. `byte_offset` converts a UTF-16 position back to bytes.
+## Reading text and tokens in 0.11
+
+`doc.source` keeps the original text. `doc.prose` masks markup while preserving byte offsets. Both use `bluepencil::document::DocumentText`. You can still pass `&doc.source` where Rust expects `&str`, borrow explicitly with `doc.source.as_str()` or get an owned string with `String::from(&doc.source)`. Cloning the field shares its buffer.
+
+A `Span` is a half-open UTF-8 byte range. `position` counts Unicode characters and `utf16_position` counts UTF-16 units, both with one-based lines and columns. `byte_offset` converts a UTF-16 position back to bytes.
+
+Paragraphs store a flat sequence of tokens. Replace loops over `p.sentences` with `doc.sentences_in(p)`, or use `doc.words_in(p)` to visit all words in the paragraph. Both yield views with absolute UTF-8 byte offsets in the document.
+
+```rust
+use bluepencil::{Document, Format};
+
+fn main() {
+    let doc = Document::mechanical("scene", "Rain fell.\n\nMara waited.", Format::Plain);
+    for p in &doc.paragraphs {
+        for sentence in doc.sentences_in(p) {
+            for word in sentence.words {
+                println!("{} at byte {}", doc.text(word.span), word.span.start);
+            }
+        }
+    }
+}
+```
+
+For the whole document, `doc.sentences()` and `doc.words()` yield `SentenceRef` and `WordRef` by value. Use `doc.sentence(p, i)` for a zero-based index below `p.sentence_count()`. For a source byte, `doc.sentence_at(byte)` returns `None` in gaps between sentences.
+
+Pass `sentence.words` to helpers as `Words<'_>`. This copyable iterator uses `at(i)` in place of `[i]`, `get(i)` for optional access and `slice(range)` for a subrange. Pass each `WordRef` by value to `doc.stem(word)` or `doc.syllables(word)`. Use `word.lower` for the normalized spelling. Compare `word.sym` values (`u32`) only within one document revision. Edits can recycle symbols, so keep the spelling for comparisons across revisions or documents.
+
+For standalone text, `bluepencil::text::tokenize::words` and `bluepencil::text::sentence::split` still return owned `Vec<Word>` and `Vec<Sentence>`. Reuse the views when you already have a document.
 
 ## Narrative Graph evidence
 
-The `graph` feature re-exports Narrative Graph 0.12.1. Standalone sessions extract evidence on demand. If your application schedules extraction, disable automatic reads and register each request before dispatch. Keep the returned stamp, key and exact masked prose together until the result arrives.
+The `graph` feature re-exports Narrative Graph 0.12.2. `Document::parse_by_chapter` and automatic chapter reads in `AnalysisEngine` reuse BluePencil's word boundaries to request `NamesAndSpeech`. BluePencil translates each chapter's name and speech ranges to document bytes. An interrupted quotation keeps its spoken pieces separate. Oversized chapters use Graph's long reader and retain any coverage gaps.
+
+For speaker attribution, use `Document::parse` or supply a full Graph read. The optional `UnclearSpeaker` diagnostic requests a full read when automatic extraction is enabled. English agreement and adverb checks reuse sentence word boundaries with `tag_without_features`, which returns part-of-speech tags without grammatical feature strings.
+
+If your application schedules extraction, disable automatic reads and register each request before dispatch. Keep the returned stamp, key and exact masked prose together until the result arrives.
 
 ```rust
 use bluepencil::{
@@ -32,7 +65,7 @@ fn main() -> Result<(), &'static str> {
         "scene.md", "# One\n\nMara said, “Hello.”", Format::Markdown, config, Lexicons::shared(),
     )?;
     let key = GraphKey {
-        producer: "narrative-graph@0.12.1".into(),
+        producer: "narrative-graph@0.12.2".into(),
         schema: 1,
         format: engine.document().format,
         language: engine.config().language.clone(),
@@ -103,7 +136,9 @@ For continuous analysis, retain an `AnalysisEngine`.
 - `advance` and native `advance_for` resume the queue, assessing visible paragraphs before contextual and global checks.
 - `snapshot` returns current findings and rule assessment states. Check for `Finalized` before interpreting an empty result. Depth, missing evidence or the prose's `language` can leave a check `Unassessed` or `Incomplete` even after the queue drains.
 - Apply deltas in sequence. Use `(revision, sequence)` to reject stale responses and recover from a gap with a snapshot.
-- Replay removals, paragraph relocations, and additions in that order. A relocation applies to both the finding and its related span.
+- Key findings by stable ID. Remove the IDs in `delta.removed`, call `delta.relocate(finding)` on each surviving `&mut TrackedFinding`, then insert the findings in `delta.added`.
+
+When replaying serialized deltas, move both `finding.span` and its optional `related` span. An explicit `relocated` entry for the owner shifts both endpoints by `to - from` and overrides `suffix_shift`. Otherwise, if `suffix_shift` is present, compare each endpoint independently with `from_byte`, the old edit end in UTF-8 bytes. Add `shift` to the start if `start >= from_byte` and to the end if `end > from_byte`. A run crossing the edit keeps its start and moves its end.
 
 Use `AnalysisConfig` to set diagnostics, depth, language, evidence extraction, source admission and the retained-memory budget. `Diagnostic::supports` reports default support for a BCP 47 language tag. For Chinese prose, opt in to adjacent character pairs with `character_echoes: true`. Set `echo_dialogue: false` to exclude spoken occurrences from echoes and nearby repeats.
 

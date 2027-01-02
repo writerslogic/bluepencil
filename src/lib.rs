@@ -27,7 +27,7 @@ pub mod text;
 
 pub use analysis::Finding;
 pub use cast::{Cast, Character};
-pub use document::{Document, Format, Heading, Paragraph, Sentence, Word};
+pub use document::{Document, Format, Heading, Paragraph, Sentence, SentenceRef, Word, WordRef, Words};
 pub use engine::{
     AgreementExplanation, AgreementStrategy, AnalysisConfig, AnalysisDelta, AnalysisEngine, CancellationToken, Depth,
     Diagnostic, MeasurementRequest, SelectedMeasurements,

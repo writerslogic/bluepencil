@@ -1,7 +1,4 @@
-use std::sync::Arc;
-
 use super::abbreviations::is_abbreviation;
-use super::normalize::fold;
 use super::tokenize;
 use crate::document::Sentence;
 use crate::span::Span;
@@ -133,25 +130,53 @@ fn measurement_spans(text: &str, policy: Boundaries) -> impl Iterator<Item = Spa
 /// (`"Why?" she asked.`) and abbreviations (`Mr.`, `U.S.`, initials) do not end a sentence. Words that also abbreviate
 /// something (`no`, `sun`, `I`) do, unless what is around them shows the abbreviation.
 pub fn split(text: &str, para: Span) -> Vec<Sentence> {
-    split_with(text, para, |span, _| Arc::new(fold(span.slice(text))))
+    let mut sentences = Vec::new();
+    for_each(
+        text,
+        para,
+        false,
+        |span, spans| {
+            let words = spans
+                .iter()
+                .map(|&span| crate::Word { span, lower: std::sync::Arc::new(super::normalize::fold(span.slice(text))) })
+                .collect();
+            sentences.push(Sentence { span, words });
+        },
+        &mut Vec::new(),
+    );
+    sentences
 }
 
-/// `split`, with the folded text of each word from `fold`, as in [`tokenize::words_with`].
-pub(crate) fn split_with(text: &str, para: Span, mut fold: impl FnMut(Span, usize) -> Arc<String>) -> Vec<Sentence> {
+/// Emit lexical sentences and return the editor count (including number-only sentences), or zero in plain mode.
+pub(crate) fn for_each(
+    text: &str,
+    para: Span,
+    editor: bool,
+    mut sentence: impl FnMut(Span, &[Span]),
+    spans: &mut Vec<Span>,
+) -> usize {
     let s = para.slice(text);
-    let mut sentences = Vec::new();
-    let mut spans = Vec::new();
+    let mut emit = |span| {
+        tokenize::word_spans(text, span, spans);
+        if !spans.is_empty() {
+            sentence(span, spans);
+        }
+    };
+    if editor {
+        let mut count = 0;
+        for span in editor_spans(s) {
+            emit(span.shifted(para.start as isize));
+            count += 1;
+        }
+        return count;
+    }
+
     let mut start = 0;
     let mut push = |a, b| {
         let piece: &str = &s[a..b];
         let lead = piece.len() - piece.trim_start().len();
-        let span = Span::new(para.start + a + lead, para.start + a + piece.trim_end().len());
-        let words = tokenize::words_with(text, span, &mut spans, &mut fold);
-        if !words.is_empty() {
-            sentences.push(Sentence { span, words });
-        }
+        emit(Span::new(para.start + a + lead, para.start + a + piece.trim_end().len()));
     };
-
     let mut from = 0;
     while let Some((position, c)) =
         super::find(s, from, |b| matches!(b, b'.' | b'!' | b'?' | 0xE0 | 0xE2 | 0xE3 | 0xEF | 0xD8), is_terminal)
@@ -180,7 +205,7 @@ pub(crate) fn split_with(text: &str, para: Span, mut fold: impl FnMut(Span, usiz
         }
     }
     push(start, s.len());
-    sentences
+    0
 }
 
 /// What follows the closing marks after a terminal. French typography spaces a closing guillemet, as in

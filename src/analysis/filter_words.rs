@@ -1,6 +1,6 @@
 use super::Finding;
-use crate::document::{Document, Sentence};
 use crate::lexicon::{Lexicons, Start};
+use crate::{Document, SentenceRef};
 
 pub fn find(doc: &Document, lex: &Lexicons) -> Vec<Finding> {
     super::style::find(doc, lex, &[crate::Diagnostic::Filter])
@@ -9,7 +9,7 @@ pub fn find(doc: &Document, lex: &Lexicons) -> Vec<Finding> {
 /// Whether a filter word is a noun here ("the smell", "a quick look"), attributes a quotation
 /// ("“Quite so,” observed Holmes"), or says how something seems ("he looked tired") or what is
 /// known of it ("she had heard of him"), rather than filtering the scene.
-pub(crate) fn other_use(prose: &str, sentence: &Sentence, i: usize, lex: &Lexicons) -> bool {
+pub(crate) fn other_use(prose: &str, sentence: SentenceRef<'_>, i: usize, lex: &Lexicons) -> bool {
     noun(sentence, i) || attributes(prose, sentence, i, lex) || describes(prose, sentence, i) || seems(sentence, i)
 }
 
@@ -17,8 +17,8 @@ pub(crate) fn other_use(prose: &str, sentence: &Sentence, i: usize, lex: &Lexico
 const LONGEST_GAP: usize = 4;
 
 /// "The hall smelled of wool" describes the hall, not someone smelling it.
-fn describes(prose: &str, sentence: &Sentence, i: usize) -> bool {
-    let word = &sentence.words[i];
+fn describes(prose: &str, sentence: SentenceRef<'_>, i: usize) -> bool {
+    let word = sentence.words.at(i);
     matches!(word.lower.as_str(), "smell" | "smells" | "smelled" | "smelt" | "taste" | "tastes" | "tasted")
         && sentence.words.get(i + 1).is_some_and(|next| {
             matches!(next.lower.as_str(), "of" | "like")
@@ -28,7 +28,7 @@ fn describes(prose: &str, sentence: &Sentence, i: usize) -> bool {
 }
 
 /// "He looked tired" and "she had heard of him" are not someone looking or listening.
-fn seems(sentence: &Sentence, i: usize) -> bool {
+fn seems(sentence: SentenceRef<'_>, i: usize) -> bool {
     let word = |at: usize| sentence.words.get(at).map_or("", |word| word.lower.as_str());
     let next = word(i + 1);
     match word(i) {
@@ -42,12 +42,12 @@ fn seems(sentence: &Sentence, i: usize) -> bool {
     }
 }
 
-fn noun(sentence: &Sentence, i: usize) -> bool {
-    let words = &sentence.words;
-    let word = words[i].lower.as_str();
+fn noun(sentence: SentenceRef<'_>, i: usize) -> bool {
+    let words = sentence.words;
+    let word = words.at(i).lower.as_str();
     // "this felt wrong", "the dog that smelled" keep their verbs.
     let past = word.ends_with("ed") || matches!(word, "felt" | "heard" | "knew" | "saw");
-    let determiner = |at: usize| match words[at].lower.as_str() {
+    let determiner = |at: usize| match words.at(at).lower.as_str() {
         "a" | "an" | "the" | "my" | "his" | "her" | "its" | "their" | "our" | "your" | "no" | "some" | "any" => true,
         "this" | "that" => !past,
         other => !past && !word.ends_with("ing") && other.ends_with("'s"),
@@ -55,20 +55,20 @@ fn noun(sentence: &Sentence, i: usize) -> bool {
     let adjectives = if past {
         0
     } else {
-        words[..i].iter().rev().take(3).take_while(|word| super::agreement::is_adjective(&word.lower)).count()
+        words.slice(..i).rev().take(3).take_while(|word| super::agreement::is_adjective(word.lower)).count()
     };
     i > adjectives && determiner(i - adjectives - 1)
 }
 
-fn attributes(prose: &str, sentence: &Sentence, i: usize, lex: &Lexicons) -> bool {
-    let words = &sentence.words;
+fn attributes(prose: &str, sentence: SentenceRef<'_>, i: usize, lex: &Lexicons) -> bool {
+    let words = sentence.words;
     let start = Start::new(prose, sentence, i);
     if lex.tags.speech_at(start).is_none() && lex.tags.thought.match_at(start).is_none() {
         return false;
     }
-    let after = prose[words[i].span.end..].trim_start_matches([',', ':']).trim_start();
+    let after = prose[words.at(i).span.end..].trim_start_matches([',', ':']).trim_start();
     after.starts_with(['"', '“'])
-        || (i.saturating_sub(2)..=i).any(|at| prose[..words[at].span.start].trim_end().ends_with(['"', '”']))
+        || words.slice(i.saturating_sub(2)..=i).any(|word| prose[..word.span.start].trim_end().ends_with(['"', '”']))
 }
 
 #[cfg(test)]

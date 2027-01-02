@@ -4,8 +4,8 @@ use foldhash::HashSet;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::document::Sentence;
 use crate::text::{normalize, syllables, tokenize};
+use crate::{SentenceRef, WordRef};
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct Readability {
@@ -18,20 +18,12 @@ pub struct Readability {
     pub sentences: usize,
 }
 
-pub fn score<'a>(sentences: impl Iterator<Item = &'a Sentence>, source: &str) -> Readability {
-    score_with(sentences, source, |w| syllables::count(w.span.slice(source)))
+pub fn score<'a>(sentences: impl Iterator<Item = SentenceRef<'a>>, source: &str) -> Readability {
+    ReadabilityTotals::of(sentences, source, |w| syllables::count(w.span.slice(source))).score()
 }
 
-pub fn score_cached<'a>(sentences: impl Iterator<Item = &'a Sentence>, doc: &crate::Document) -> Readability {
-    score_with(sentences, doc.readable(), |w| doc.syllables(w))
-}
-
-fn score_with<'a>(
-    sentences: impl Iterator<Item = &'a Sentence>,
-    source: &str,
-    syllable_count: impl Fn(&crate::Word) -> usize,
-) -> Readability {
-    ReadabilityTotals::of(sentences, source, syllable_count).score()
+pub fn score_cached<'a>(sentences: impl Iterator<Item = SentenceRef<'a>>, doc: &crate::Document) -> Readability {
+    ReadabilityTotals::of(sentences, doc.readable(), |w| doc.syllables(w)).score()
 }
 
 /// Additive denominators. Combine only totals from the same counting method.
@@ -48,14 +40,14 @@ pub struct ReadabilityTotals {
 
 impl ReadabilityTotals {
     pub(crate) fn of<'a>(
-        sentences: impl Iterator<Item = &'a Sentence>,
+        sentences: impl Iterator<Item = SentenceRef<'a>>,
         source: &str,
-        syllable_count: impl Fn(&crate::Word) -> usize,
+        syllable_count: impl Fn(WordRef<'a>) -> usize,
     ) -> Self {
         let (mut words, mut sents, mut syll, mut complex, mut letters) = (0usize, 0usize, 0usize, 0usize, 0usize);
         for s in sentences {
             sents += 1;
-            for w in &s.words {
+            for w in s.words {
                 let text = w.span.slice(source);
                 let n = syllable_count(w);
                 words += 1;

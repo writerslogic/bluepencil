@@ -1,7 +1,8 @@
 use std::collections::{HashSet, VecDeque};
 use std::sync::Arc;
 
-use foldhash::{HashMap, HashMapExt};
+use super::style::WordFacts;
+use foldhash::HashMap;
 use schemars::JsonSchema;
 use serde::Serialize;
 
@@ -73,33 +74,172 @@ pub fn configured(doc: &Document, lex: &Lexicons, config: &crate::AnalysisConfig
 }
 
 fn collect(doc: &Document, lex: &Lexicons, ignore: &WordSet, mut state: EchoWindow) -> Vec<Echo> {
-    doc.paragraphs
-        .iter()
-        .flat_map(|p| {
-            p.sentences
-                .iter()
-                .enumerate()
-                .flat_map(move |(sentence, s)| (0..s.words.len()).map(move |word| (p, sentence, word)))
-        })
-        .filter_map(|(p, sentence, word)| state.observe(doc, lex, ignore, p, sentence, word))
-        .collect()
+    let mut found = Vec::new();
+    let mut facts = WordFacts::default();
+    let mut remaining = usize::MAX;
+    let mut input = Input { doc, lex, ignore, facts: &mut facts };
+    for (paragraph, p) in doc.paragraphs.iter().enumerate() {
+        for sentence in 0..p.sentence_count() {
+            state.observe(&mut input, (paragraph, sentence), &mut 0, &mut remaining, |echo| found.push(echo));
+        }
+    }
+    found
 }
 
 /// The share of the window over which readers notice a word return: all of it for distinctive
 /// words, less for the commonest ones ("time", "made"), which have to fall close together.
 fn salience(lex: &Lexicons, word: &str) -> f64 {
-    lex.english_frequency.per_million(word).map_or(1.0, |rate| {
-        let zipf = rate.log10() + 3.0;
-        ((6.5 - zipf) / 2.0).clamp(0.2, 1.0)
-    })
+    lex.english_frequency.zipf(word).map_or(1.0, |zipf| ((6.5 - zipf) / 2.0).clamp(0.2, 1.0))
 }
 
+#[derive(Default)]
+enum Key {
+    #[default]
+    Unknown,
+    Skip,
+    Word {
+        stem: Arc<str>,
+        id: u32,
+        weight: Option<f64>,
+    },
+}
+
+#[derive(Default)]
+pub(crate) struct EchoFacts {
+    keys: Vec<Key>,
+    stems: HashMap<Arc<str>, u32>,
+    free: Vec<u32>,
+    bytes: usize,
+}
+
+impl EchoFacts {
+    pub(crate) fn release(&mut self, removed: &[u32]) {
+        for &sym in removed {
+            if let Some(key) = self.keys.get_mut(sym as usize)
+                && let Key::Word { stem, id, .. } = std::mem::take(key)
+                && Arc::strong_count(&stem) == 2
+            {
+                self.stems.remove(stem.as_ref());
+                self.bytes -= stem.len() + 2 * size_of::<usize>();
+                self.free.push(id);
+            }
+        }
+    }
+
+    pub(crate) fn retained_bytes(&self) -> usize {
+        self.keys.capacity() * size_of::<Key>()
+            + self.stems.capacity() * (size_of::<(Arc<str>, u32)>() + 1)
+            + self.free.capacity() * size_of::<u32>()
+            + self.bytes
+    }
+
+    fn intern(&mut self, key: &str) -> Key {
+        let (stem, id) = if let Some((stem, &id)) = self.stems.get_key_value(key) {
+            (stem.clone(), id)
+        } else {
+            let id = self.free.pop().unwrap_or_else(|| u32::try_from(self.stems.len()).expect("too many stems"));
+            let stem: Arc<str> = Arc::from(key);
+            self.bytes += stem.len() + 2 * size_of::<usize>();
+            self.stems.insert(stem.clone(), id);
+            (stem, id)
+        };
+        Key::Word { stem, id, weight: None }
+    }
+}
+
+#[derive(Clone, Copy)]
 struct Occurrence {
+    position: std::num::NonZeroUsize,
+    paragraph: usize,
+    sentence: usize,
+    index: usize,
+}
+
+#[derive(Default)]
+struct Titles {
+    start: Option<usize>,
+    paragraphs: Vec<Option<Box<[Span]>>>,
+    bytes: usize,
+}
+
+impl Titles {
+    fn title(&mut self, doc: &Document, paragraph: usize, word: Span) -> Option<Span> {
+        let index = paragraph - *self.start.get_or_insert(paragraph);
+        if index >= self.paragraphs.len() {
+            self.paragraphs.resize_with(index + 1, || None);
+        }
+        let lines = self.paragraphs[index].get_or_insert_with(|| {
+            let p = doc.paragraphs[paragraph].span;
+            let mut start = p.start;
+            let mut titles = Vec::new();
+            for line in p.slice(&doc.prose).split_inclusive('\n') {
+                let end = start + line.len();
+                if title_line(line) {
+                    titles.push(Span::new(start, end));
+                }
+                start = end;
+            }
+            self.bytes += titles.len() * size_of::<Span>();
+            titles.into_boxed_slice()
+        });
+        let line = lines.get(lines.partition_point(|line| line.end <= word.start))?;
+        (line.start <= word.start).then_some(*line)
+    }
+
+    fn separate(&mut self, doc: &Document, first: (usize, Span), second: (usize, Span)) -> bool {
+        let gap = &doc.prose.as_bytes()[first.1.end..second.1.start];
+        if gap.len() <= 512 && !gap.contains(&b'\n') {
+            return false;
+        }
+        let Some(a) = self.title(doc, first.0, first.1) else { return false };
+        let Some(b) = self.title(doc, second.0, second.1) else { return false };
+        a != b && (first.0 == second.0 || doc.prose.as_bytes()[a.end - 1..b.start].contains(&b'\n'))
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Pair {
     position: usize,
     span: Span,
-    paragraph: Span,
     section: Option<usize>,
-    opening: Opening,
+}
+
+#[derive(Default)]
+struct CharacterPairs {
+    last: HashMap<[char; 2], Pair>,
+    recent: VecDeque<(usize, [char; 2])>,
+    earlier: Option<Pair>,
+}
+
+impl CharacterPairs {
+    fn expire(&mut self, position: usize, window: usize) {
+        if let Some(&(at, key)) = self.recent.front()
+            && position - at > window
+        {
+            if self.last.get(&key).is_some_and(|latest| latest.position == at) {
+                self.last.remove(&key);
+            }
+            self.recent.pop_front();
+        }
+    }
+
+    fn insert(&mut self, key: [char; 2], pair: Pair, window: usize) -> Option<Echo> {
+        self.recent.push_back((pair.position, key));
+        let previous = self.last.insert(key, pair);
+        // Only the immediately preceding pair can overlap. Its predecessor is the next nearest match.
+        let earlier = std::mem::replace(&mut self.earlier, previous);
+        let mut previous = previous?;
+        if previous.span.end > pair.span.start {
+            previous = earlier?;
+        }
+        let distance = pair.position - previous.position;
+        (distance <= window && previous.section == pair.section).then(|| Echo {
+            word: key.into_iter().collect(),
+            first: previous.span,
+            second: pair.span,
+            distance,
+        })
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -116,10 +256,18 @@ enum Comparison {
     Characters,
 }
 
+pub(crate) struct Input<'a> {
+    pub(crate) doc: &'a Document,
+    pub(crate) lex: &'a Lexicons,
+    pub(crate) ignore: &'a WordSet,
+    pub(crate) facts: &'a mut WordFacts,
+}
+
 /// Exact recent occurrences, shared by the streaming and stateless entry points.
 pub(crate) struct EchoWindow {
-    last: HashMap<Arc<String>, Occurrence>,
-    recent: VecDeque<(usize, Arc<String>)>,
+    last: Vec<Option<Occurrence>>,
+    titles: Titles,
+    pairs: CharacterPairs,
     position: usize,
     window: usize,
     min_length: usize,
@@ -159,8 +307,9 @@ impl EchoWindow {
             Comparison::Whole
         };
         Self {
-            last: HashMap::new(),
-            recent: VecDeque::new(),
+            last: Vec::new(),
+            titles: Titles::default(),
+            pairs: CharacterPairs::default(),
             position: 0,
             window,
             min_length,
@@ -174,160 +323,250 @@ impl EchoWindow {
         if self.comparison == Comparison::Characters { "characters" } else { "words" }
     }
 
+    /// The cursor is a word index or, for character pairs, a byte offset within the sentence.
     pub(crate) fn observe(
+        &mut self,
+        input: &mut Input<'_>,
+        at: (usize, usize),
+        index: &mut usize,
+        remaining: &mut usize,
+        mut emit: impl FnMut(Echo),
+    ) -> bool {
+        let paragraph = &input.doc.paragraphs[at.0];
+        let s = input.doc.sentence(paragraph, at.1);
+        if self.comparison == Comparison::Characters {
+            while *remaining != 0 && *index < s.span.len() {
+                if let Some(hit) =
+                    self.observe_pair(input.doc, input.lex, input.ignore, paragraph.section, s.span, index)
+                {
+                    emit(hit);
+                }
+                *remaining -= 1;
+            }
+            return *index >= s.span.len();
+        }
+        self.titles.start.get_or_insert(at.0);
+        let end = index.saturating_add(*remaining).min(s.words.len());
+        for (i, sym) in s.words.slice(*index..end).symbols().enumerate() {
+            let i = i + *index;
+            self.position += 1;
+            let symbol = sym as usize;
+            if symbol >= input.facts.echoes.keys.len() {
+                input.facts.echoes.keys.resize_with(symbol + 1, Key::default);
+            }
+            if matches!(input.facts.echoes.keys[symbol], Key::Unknown) {
+                input.facts.echoes.keys[symbol] =
+                    self.classify(input.doc, input.lex, input.ignore, input.facts, s.words.at(i));
+            }
+            let Key::Word { stem, id, weight } = &mut input.facts.echoes.keys[symbol] else { continue };
+            if !self.include_dialogue && input.doc.overlaps_dialogue(s.words.at(i).span) {
+                continue;
+            }
+            let id = *id as usize;
+            if id >= self.last.len() {
+                self.last.resize(id + 1, None);
+            }
+            let current = Occurrence {
+                position: std::num::NonZeroUsize::new(self.position).expect("positions start at one"),
+                paragraph: at.0,
+                sentence: at.1,
+                index: i,
+            };
+            let Some(previous) = self.last[id].replace(current) else { continue };
+            let distance = self.position - previous.position.get();
+            if distance > self.window {
+                continue;
+            }
+            let word = s.words.at(i);
+            if distance > self.window / 5 {
+                let weight = weight.get_or_insert_with(|| salience(input.lex, content_word(input.lex, word.lower)));
+                if distance as f64 > self.window as f64 * *weight {
+                    continue;
+                }
+            }
+            if let Some(first) = matched(input.doc, current, previous, word, distance, &mut self.titles) {
+                emit(Echo { word: stem.to_string(), first, second: word.span, distance });
+            }
+        }
+        *remaining -= end - *index;
+        *index = end;
+        end == s.words.len()
+    }
+
+    fn excluded(&self, doc: &Document, ignore: &WordSet, lower: &str) -> bool {
+        if ignore.contains(lower) {
+            return true;
+        }
+        #[cfg(feature = "graph")]
+        if !self.include_names && [lower, super::cast::base(lower)].iter().any(|name| doc.names.contains(*name)) {
+            return true;
+        }
+        #[cfg(not(feature = "graph"))]
+        let _ = (doc, self.include_names);
+        false
+    }
+
+    fn observe_pair(
         &mut self,
         doc: &Document,
         lex: &Lexicons,
         ignore: &WordSet,
-        paragraph: &crate::Paragraph,
-        sentence: usize,
-        index: usize,
+        section: Option<usize>,
+        sentence: Span,
+        index: &mut usize,
     ) -> Option<Echo> {
-        let words = &paragraph.sentences[sentence].words;
-        let word = &words[index];
+        let start = sentence.start + *index;
+        let mut chars = doc.prose[start..sentence.end].chars();
+        let first = chars.next()?;
+        *index += first.len_utf8();
+        if !first.is_alphabetic() {
+            return None;
+        }
         let position = self.position;
         self.position += 1;
-        if let Some((at, key)) = self.recent.front()
-            && position - at > self.window
+        self.pairs.expire(position, self.window);
+        let second = chars.next()?;
+        if !is_cjk_letter(first) || !second.is_alphabetic() || !is_cjk_letter(second) {
+            return None;
+        }
+        let middle = start + first.len_utf8();
+        let span = Span::new(start, middle + second.len_utf8());
+        let pair = span.slice(&doc.prose);
+        if lex.stopwords.contains(&doc.prose[start..middle])
+            || lex.stopwords.contains(&doc.prose[middle..span.end])
+            || lex.stopwords.contains(pair)
+            || self.excluded(doc, ignore, pair)
+            || !self.include_dialogue && doc.overlaps_dialogue(span)
         {
-            if self.last.get(key).is_some_and(|latest| latest.position == *at) {
-                self.last.remove(key);
-            }
-            self.recent.pop_front();
-        }
-        let (span, lower, elided) = if self.comparison == Comparison::Characters {
-            let next = words.get(index + 1)?;
-            if word.span.end != next.span.start
-                || [word, next].iter().any(|w| !w.lower.chars().all(is_cjk_letter) || lex.stopwords.contains(&w.lower))
-            {
-                return None;
-            }
-            let span = Span::new(word.span.start, next.span.end);
-            (span, doc.text(span), false)
-        } else {
-            let elided = lex
-                .elided_stopwords
-                .then(|| word.lower.split_once('\''))
-                .flatten()
-                .filter(|(prefix, _)| lex.stopwords.contains(prefix))
-                .map(|(_, rest)| rest);
-            let lower = elided.unwrap_or(&word.lower);
-            if lower.len() < self.min_length
-                || lower.chars().take(self.min_length).count() < self.min_length
-                || lex.stopwords.contains(lower)
-            {
-                return None;
-            }
-            (word.span, lower, elided.is_some())
-        };
-        if ignore.contains(lower) || (!self.include_dialogue && doc.overlaps_dialogue(span)) {
             return None;
         }
-        #[cfg(feature = "graph")]
-        if !self.include_names && [lower, super::cast::base(lower)].iter().any(|name| doc.names.contains(*name)) {
-            return None;
-        }
-        #[cfg(not(feature = "graph"))]
-        let _ = self.include_names;
+        self.pairs.insert([first, second], Pair { position, span, section }, self.window)
+    }
 
-        let key = match self.comparison {
-            Comparison::Stem if elided => Arc::new(crate::text::lemma::stem(lower)),
-            Comparison::Stem => doc.stem_identity(word),
-            Comparison::Whole if !elided => Arc::clone(&word.lower),
-            Comparison::Whole | Comparison::Characters => Arc::new(lower.to_owned()),
-        };
-        self.recent.push_back((position, key.clone()));
-        let opening = if self.comparison == Comparison::Characters {
-            Opening::Ordinary
-        } else {
-            opening(doc, paragraph, sentence, index)
-        };
-        let previous = self.last.insert(
-            key.clone(),
-            Occurrence { position, span, paragraph: paragraph.span, section: paragraph.section, opening },
-        )?;
-        let distance = position - previous.position;
-        if previous.section != paragraph.section {
-            return None;
-        }
-        if self.comparison == Comparison::Characters {
-            if distance < 2 {
-                return None;
-            }
-        } else if (opening == Opening::Parallel && previous.opening == Opening::Parallel)
-            || (opening == Opening::Quoted && previous.opening == Opening::Quoted && distance <= 8)
-            || (distance == 1 && intentional_pause(doc, previous.span, span))
-            || distance as f64 > self.window as f64 * salience(lex, lower)
-            || (doc.prose[previous.span.end..span.start].contains('\n')
-                && on_title_line(&doc.prose, previous.paragraph, previous.span)
-                && on_title_line(&doc.prose, paragraph.span, span))
+    fn classify(
+        &self,
+        doc: &Document,
+        lex: &Lexicons,
+        ignore: &WordSet,
+        facts: &mut WordFacts,
+        word: crate::WordRef<'_>,
+    ) -> Key {
+        let lower = content_word(lex, word.lower);
+        if lower.len() < self.min_length
+            || !lower.is_ascii() && lower.chars().take(self.min_length).count() < self.min_length
+            || if lower.len() == word.lower.len() { facts.stopword(word, lex) } else { lex.stopwords.contains(lower) }
+            || self.excluded(doc, ignore, lower)
         {
-            return None;
+            return Key::Skip;
         }
-        Some(Echo { word: key.as_str().to_owned(), first: previous.span, second: span, distance })
+        let key = if self.comparison == Comparison::Stem {
+            crate::text::lemma::stem_borrowed(lower)
+        } else {
+            std::borrow::Cow::Borrowed(lower)
+        };
+        facts.echoes.intern(&key)
     }
 
     pub(crate) fn retained_bytes(&self) -> usize {
-        self.last.capacity() * (std::mem::size_of::<(Arc<String>, Occurrence)>() + 1)
-            + self.recent.capacity() * std::mem::size_of::<(usize, Arc<String>)>()
+        self.last.capacity() * size_of::<Option<Occurrence>>()
+            + self.titles.paragraphs.capacity() * size_of::<Option<Box<[Span]>>>()
+            + self.titles.bytes
+            + self.pairs.last.capacity() * (size_of::<([char; 2], Pair)>() + 1)
+            + self.pairs.recent.capacity() * size_of::<(usize, [char; 2])>()
     }
+}
+
+fn content_word<'a>(lex: &Lexicons, word: &'a str) -> &'a str {
+    if lex.elided_stopwords
+        && let Some((prefix, rest)) = word.split_once('\'')
+        && lex.stopwords.contains(prefix)
+    {
+        return rest;
+    }
+    word
+}
+
+fn matched(
+    doc: &Document,
+    current: Occurrence,
+    previous: Occurrence,
+    word: crate::WordRef<'_>,
+    distance: usize,
+    titles: &mut Titles,
+) -> Option<Span> {
+    let paragraph = &doc.paragraphs[current.paragraph];
+    let before = &doc.paragraphs[previous.paragraph];
+    if before.section != paragraph.section {
+        return None;
+    }
+    let first = doc.sentence(before, previous.sentence).words.at(previous.index).span;
+    let opening = |at: Occurrence| opening(doc, &doc.paragraphs[at.paragraph], at.sentence, at.index);
+    let deliberate = match opening(current) {
+        Opening::Parallel => opening(previous) == Opening::Parallel,
+        Opening::Quoted => distance <= 8 && opening(previous) == Opening::Quoted,
+        Opening::Ordinary => false,
+    };
+    if deliberate
+        || distance == 1 && intentional_pause(doc, first, word)
+        || titles.separate(doc, (previous.paragraph, first), (current.paragraph, word.span))
+    {
+        return None;
+    }
+    Some(first)
 }
 
 fn opening(doc: &Document, paragraph: &crate::Paragraph, sentence: usize, index: usize) -> Opening {
     if index >= 2 {
         return Opening::Ordinary;
     }
-    let s = &paragraph.sentences[sentence];
-    if index == 0 && s.words[0].span.start - s.span.start <= 64 {
-        let prefix = &doc.prose[s.span.start..s.words[0].span.start];
+    let s = doc.sentence(paragraph, sentence);
+    if index == 0 && s.words.at(0).span.start - s.span.start <= 64 {
+        let prefix = &doc.prose[s.span.start..s.words.at(0).span.start];
         if prefix.trim_end().ends_with(['"', '“', '«', '‘']) {
             return Opening::Quoted;
         }
     }
-    if parallel_opening(paragraph, sentence) {
+    if parallel_opening(doc, paragraph, sentence) {
         return Opening::Parallel;
     }
     Opening::Ordinary
 }
 
-pub(crate) fn parallel_opening(paragraph: &crate::Paragraph, sentence: usize) -> bool {
-    let words = &paragraph.sentences[sentence].words;
+fn parallel_opening(doc: &Document, paragraph: &crate::Paragraph, sentence: usize) -> bool {
+    let words = doc.sentence(paragraph, sentence).words;
     if words.len() < 3 {
         return false;
     }
     let parallel = |candidate: usize| {
-        let other = &paragraph.sentences[candidate].words;
+        let other = doc.sentence(paragraph, candidate).words;
         other.len() >= 3
-            && Arc::ptr_eq(&other[0].lower, &words[0].lower)
-            && Arc::ptr_eq(&other[1].lower, &words[1].lower)
-            && !Arc::ptr_eq(&other[2].lower, &words[2].lower)
+            && other.at(0).sym == words.at(0).sym
+            && other.at(1).sym == words.at(1).sym
+            && other.at(2).sym != words.at(2).sym
     };
     let start = sentence.saturating_sub(2);
-    let end = (sentence + 3).min(paragraph.sentences.len());
+    let end = (sentence + 3).min(paragraph.sentence_count());
     (start..end).filter(|&i| i != sentence && parallel(i)).take(2).count() == 2
 }
 
 /// Whether a sentence cannot belong to a run of similar ones: it opens a parallel, or it is a title.
-pub(crate) fn breaks_run(prose: &str, paragraph: &crate::Paragraph, sentence: usize) -> bool {
-    parallel_opening(paragraph, sentence) || is_title(prose, &paragraph.sentences[sentence])
+pub(crate) fn breaks_run(doc: &Document, paragraph: &crate::Paragraph, sentence: usize) -> bool {
+    parallel_opening(doc, paragraph, sentence) || is_title(&doc.prose, doc.sentence(paragraph, sentence))
 }
 
 /// A line of a contents list, a caption, or a heading: every word that matters starts with a capital.
-fn is_title(prose: &str, sentence: &crate::Sentence) -> bool {
-    titled(sentence.words.iter().map(|word| &prose[word.span.start..word.span.end]))
-        .is_some_and(|capitals| capitals > 0)
+fn is_title(prose: &str, sentence: crate::SentenceRef<'_>) -> bool {
+    titled(sentence.words.map(|word| &prose[word.span.start..word.span.end])).is_some_and(|capitals| capitals > 0)
 }
 
 /// Whether the line around a word is a title of two words or more, such as "CHAPTER IV.". A single
 /// capitalized word may as well be the end of a wrapped sentence, and a quoted line is speech. Only
 /// the word's own paragraph is read, so that an edit elsewhere cannot change the answer.
-fn on_title_line(prose: &str, paragraph: Span, word: Span) -> bool {
-    let start = prose[paragraph.start..word.start].rfind('\n').map_or(paragraph.start, |at| paragraph.start + at + 1);
-    let end = prose[word.end..paragraph.end].find('\n').map_or(paragraph.end, |at| word.end + at);
-    if prose[start..end].trim_start().starts_with(['"', '“', '«', '‘']) {
+fn title_line(line: &str) -> bool {
+    if line.trim_start().starts_with(['"', '“', '«', '‘']) {
         return false;
     }
-    let words = prose[start..end].split(|c: char| !c.is_alphanumeric() && !matches!(c, '\'' | '’'));
+    let words = line.split(|c: char| !c.is_alphanumeric() && !matches!(c, '\'' | '’'));
     titled(words.filter(|word| word.contains(char::is_alphanumeric))).is_some_and(|capitals| capitals > 1)
 }
 
@@ -345,11 +584,11 @@ fn titled<'a>(words: impl Iterator<Item = &'a str>) -> Option<usize> {
     Some(capitals)
 }
 
-fn intentional_pause(doc: &Document, first: Span, second: Span) -> bool {
-    let gap = &doc.prose[first.end..second.start];
+fn intentional_pause(doc: &Document, first: Span, second: crate::WordRef<'_>) -> bool {
+    let gap = &doc.prose[first.end..second.span.start];
     gap.len() <= 12
         && matches!(gap.trim(), "," | "—" | "–" | "..." | "…")
-        && doc.text(first).eq_ignore_ascii_case(doc.text(second))
+        && crate::text::normalize::fold(first.slice(&doc.prose)) == *second.lower
 }
 
 #[cfg(test)]
@@ -359,7 +598,7 @@ mod tests {
 
     #[test]
     fn chinese_echoes_need_touching_nonoverlapping_content_pairs() {
-        let lex = Lexicons::shared();
+        let lex = Lexicons::shared().for_language("zh").unwrap();
         let ignore = WordSet::default();
         let text = "风吹过山谷，雪落在山谷。";
         let mut doc = Document::mechanical("t", text, Format::Plain);
@@ -380,9 +619,93 @@ mod tests {
         let end = text.rfind('谷').unwrap();
         doc.dialogue = vec![Span::new(end, end + '谷'.len_utf8())];
         assert!(scan(&doc, 5, &ignore).is_empty());
-        for text in ["山山山", "山谷 山 谷", "山谷 山a谷", "山。山。"] {
+        for text in ["山山山", "山谷 山 谷", "山谷 山a谷", "山。山。", "山的 山的", "已经 已经"]
+        {
             let doc = Document::mechanical("t", text, Format::Plain);
             assert!(scan(&doc, 6, &ignore).is_empty(), "{text}");
+        }
+    }
+
+    #[test]
+    fn consecutive_identical_pairs_use_the_nearest_non_overlapping_match() {
+        let lex = Lexicons::shared();
+        let ignore = WordSet::default();
+        let unit = '山'.len_utf8();
+        for text in ["山山山山", "山山山山山"] {
+            let doc = Document::mechanical("t", text, Format::Plain);
+            let scan = |window| collect(&doc, &lex, &ignore, EchoWindow::configured(window, 4, true, true, "zh"));
+            assert!(scan(1).is_empty());
+            let found = scan(2);
+            assert_eq!(found.len(), text.chars().count() - 3);
+            for (i, echo) in found.iter().enumerate() {
+                assert_eq!(echo.distance, 2);
+                assert_eq!(echo.first, Span::new(i * unit, (i + 2) * unit));
+                assert_eq!(echo.second, Span::new(echo.first.end, (i + 4) * unit));
+            }
+        }
+    }
+
+    #[test]
+    fn a_character_seed_can_start_inside_a_word_at_the_inclusive_boundary() {
+        let doc = Document::mechanical("t", "アカカカカ", Format::Plain);
+        let lex = Lexicons::shared();
+        let ignore = WordSet::default();
+        let mut state = EchoWindow::configured(2, 4, true, true, "zh");
+        let mut facts = WordFacts::default();
+        let mut at = "ア".len();
+        for (i, c) in "カカカカ".chars().enumerate() {
+            let start = at;
+            let mut echo = None;
+            let mut input = Input { doc: &doc, lex: &lex, ignore: &ignore, facts: &mut facts };
+            let done = state.observe(&mut input, (0, 0), &mut at, &mut 1, |hit| echo = Some(hit));
+            assert_eq!(at, start + c.len_utf8());
+            assert_eq!(done, i == 3);
+            assert_eq!(echo.is_some(), i == 2);
+            if let Some(echo) = echo {
+                assert_eq!((echo.first.start, echo.second.start, echo.distance), ("ア".len(), start, 2));
+            }
+        }
+    }
+
+    #[test]
+    fn character_pairs_follow_scalars_inside_words_and_count_latin_letters() {
+        let lex = Lexicons::shared();
+        for (text, pair, distance) in
+            [("カタカナ・カタコト", "カタ", 4), ("山谷 ABC，山谷", "山谷", 5), ("𠀀谷。𠀀谷", "𠀀谷", 2)]
+        {
+            let doc = Document::mechanical("t", text, Format::Plain);
+            let scan = |echo_window| {
+                let config = crate::AnalysisConfig {
+                    language: "zh-Hant".into(),
+                    character_echoes: true,
+                    include_names: true,
+                    echo_window,
+                    ..Default::default()
+                };
+                configured(&doc, &lex, &config)
+            };
+            assert!(scan(distance - 1).is_empty(), "{text}");
+            let found = scan(distance);
+            assert_eq!(found.len(), 1, "{text}");
+            assert_eq!((found[0].word.as_str(), found[0].distance), (pair, distance));
+            assert_eq!(doc.text(found[0].first), pair);
+            assert_eq!(doc.text(found[0].second), pair);
+        }
+    }
+
+    #[test]
+    fn pauses_compare_folded_spellings_and_titles_require_separate_lines() {
+        let lex = Lexicons::shared();
+        for (text, count) in [
+            ("Éclair, éclair.", 0),
+            ("Éclair et éclair.", 1),
+            ("Quartz0a Quartz1a\nQuartz0a Quartz1a", 0),
+            ("Quartz0a Quartz1a Quartz0a Quartz1a", 2),
+            ("Quartz0a Quartz1a\n“Quartz0a Quartz1a”", 2),
+            ("Quartz0a Quartz1a\nQuartz0a Quartz1a ends.", 2),
+        ] {
+            let doc = Document::mechanical("t", text, Format::Plain);
+            assert_eq!(echoes(&doc, &lex, 50, 4, &WordSet::default(), true).len(), count, "{text}");
         }
     }
 

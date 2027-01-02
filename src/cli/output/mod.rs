@@ -4,10 +4,21 @@ pub mod human;
 pub mod json;
 pub mod table;
 
+use std::io::{self, Write};
+
+use anyhow::Context as _;
 use bluepencil::text::normalize::visible;
 use bluepencil::{Document, Finding, Span};
 use schemars::JsonSchema;
 use serde::Serialize;
+
+pub fn write_stdout(write: impl FnOnce(&mut dyn Write) -> io::Result<()>) -> anyhow::Result<()> {
+    let mut out = io::stdout().lock();
+    match write(&mut out).and_then(|()| out.flush()) {
+        Err(error) if error.kind() == io::ErrorKind::BrokenPipe => Ok(()),
+        result => result.context("writing stdout"),
+    }
+}
 
 #[derive(Serialize, JsonSchema)]
 pub struct Located {

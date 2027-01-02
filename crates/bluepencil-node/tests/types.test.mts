@@ -145,9 +145,11 @@ async function coordinatedSessionContract(source: string, document: unknown): Pr
   });
   const stamp: GraphStamp = (await session.ready).graph_stamp;
   const key: GraphKey = {
-    producer: 'narrative-graph@0.12.1', schema: 1, format: 'plain', language: 'en',
+    producer: 'narrative-graph@0.12.2', schema: 1, format: 'plain', language: 'en',
     projection: 'scene', options: 'default', context: 'incoming', segmentation: 'plain', scope: 'full',
   };
+  // @ts-expect-error The previous producer also used schema 1.
+  await session.expectGraph(stamp, { ...key, producer: 'narrative-graph@0.12.1' });
   const pending = await session.expectGraph(stamp, key);
   const reason: GraphGapReason = 'boundary_context';
   const input: GraphTransfer = { kind: 'partial', document, gaps: [{ span: [0, 4], reason }] };

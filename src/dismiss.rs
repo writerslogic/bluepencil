@@ -120,11 +120,7 @@ impl Dismissed {
 
 /// The sentence a finding begins in, to quote in a [`Dismissal`]. Empty when it begins in none.
 pub fn passage(doc: &Document, finding: Span) -> String {
-    let sentence = doc
-        .paragraphs
-        .get(doc.paragraphs.partition_point(|p| p.span.end <= finding.start))
-        .and_then(|p| p.sentences.get(p.sentences.partition_point(|s| s.span.end <= finding.start)))
-        .filter(|s| s.span.start <= finding.start);
+    let sentence = doc.sentence_at(finding.start);
     sentence.map_or_else(String::new, |s| s.span.slice(doc.readable()).split_whitespace().collect::<Vec<_>>().join(" "))
 }
 

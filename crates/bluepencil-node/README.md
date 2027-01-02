@@ -23,13 +23,22 @@ For editors, use the retained worker session:
 import { AnalysisSession } from 'bluepencil-node';
 const session = new AnalysisSession(text, 'markdown', { depth: 'global' });
 session.on('delta', delta => applyDelta(delta));
-await session.ready;
+applyDelta(await session.ready);
 applyDelta(await session.replace(0, 0, 'New opening.\n\n'));
 const { revision, findings, status } = await session.currentFindings();
 await session.close();
 ```
 
-Edits use half-open UTF-8 byte ranges in submission order. Apply mutation responses and progressive events in sequence order. While an edit is in flight, keep applying earlier events because they can introduce IDs that survive the edit. Once the worker acknowledges an edit, subsequent progress reflects the new revision. `removed` deletes findings and `relocated` translates all findings for a paragraph owner by `to - from`. Each delta carries a revision, sequence and rule assessments. `configure` supplies a full configuration with defaults for omitted fields. Shared position helpers use one-based lines and UTF-16 columns.
+Edits use half-open UTF-8 byte ranges in submission order. Apply mutation responses and progressive events in sequence order. While an edit is in flight, keep applying earlier events because they can introduce IDs that survive the edit. Once the worker acknowledges an edit, subsequent progress reflects the new revision.
+
+For each delta, update findings by stable ID in this order.
+
+1. Delete the IDs in `removed`.
+2. Move each survivor's `finding.span` and optional `related` span. If `relocated` lists its `owner`, add `to - from` to both endpoints. This overrides `suffix_shift`.
+3. For other owners, if `suffix_shift` is present, compare each endpoint independently with `from_byte`, the end of the edit in the old UTF-8 bytes. Add `shift` to starts at or after that byte and ends strictly after it. A run spanning the edit can change length.
+4. Insert `added` using the new coordinates as supplied.
+
+Each delta carries a revision, sequence and rule assessments. Recover from a sequence gap with `currentFindings()`. `configure` supplies a full configuration with defaults for omitted fields. Shared position helpers use one-based lines and UTF-16 columns.
 
 `cancel` pauses between work units, `resume` continues, and edits supersede the previous analysis queue. The session accepts up to 128 outstanding requests and rejects further submissions until space becomes available. Global diagnostics and upstream extraction may exceed a single cooperative deadline, but run off the JavaScript event loop. Existing stateless functions are synchronous batch APIs.
 
@@ -72,7 +81,7 @@ import { AnalysisSession } from 'bluepencil-node';
 const prose = '“Stay,” Zoë said.';
 const session = new AnalysisSession(prose, 'plain', { extract_evidence: false });
 const key = {
-  producer: 'narrative-graph@0.12.1', schema: 1, format: 'plain', language: 'en',
+  producer: 'narrative-graph@0.12.2', schema: 1, format: 'plain', language: 'en',
   projection: 'scene-7/blocks-1', options: 'cast-3/default', context: 'corrections-2',
   segmentation: 'whole-scene', scope: 'full',
 };
@@ -91,6 +100,6 @@ try {
 
 Use stable key values that change with the source layout, extraction options, context or segmentation. Each `graph_stamp` pairs a revision with a generation, so a correction can invalidate a read without a text edit. Stale writes reject. The legacy `setEvidence(revision, document)` remains available for trusted full documents outside a coordinated request.
 
-Even with `pending: 0`, check `view.evidence.names`, `view.evidence.speech` and `view.evidence.speakers` separately. Use `scope: 'names_and_dialogue'` for a `names_and_dialogue` read, which leaves speaker coverage pending. A `partial` transfer must include Graph’s gaps. Speech measurements can be absent until coverage is complete.
+Even with `pending: 0`, check `view.evidence.names`, `view.evidence.speech` and `view.evidence.speakers` separately. Automatic chapter reads use name and speech ranges. For application-supplied evidence, `scope: 'names_and_dialogue'` still takes Graph’s mentions and dialogue and leaves speaker coverage pending. Use a full read for speaker attribution. A `partial` transfer must include Graph’s gaps. Speech measurements can be absent until coverage is complete.
 
 In a browser worker, initialize `bluepencil-node/browser` first. Its synchronous `AnalysisSession` exposes `graph_stamp()`, `expect_graph`, `supply_graph`, `clear_graph`, `selected_measurements` and the legacy `set_evidence`. Call `advance(maxJobs)` to process pending work.

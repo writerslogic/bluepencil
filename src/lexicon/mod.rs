@@ -6,13 +6,14 @@ pub mod user;
 
 use std::sync::OnceLock;
 
-use crate::document::Sentence;
+use crate::SentenceRef;
 use crate::span::Span;
 use crate::text::normalize::fold;
 use foldhash::{HashMap, HashMapExt, HashSet, HashSetExt};
 pub use frequency::EnglishFrequency;
 use pattern::Pattern;
 pub use pattern::PatternError;
+pub(crate) use pattern::key_range;
 pub(crate) use stopwords::{bundled, has_list};
 
 #[derive(Debug, Clone, Default)]
@@ -38,23 +39,50 @@ impl WordSet {
     }
 }
 
+/// One-based index into the buckets of a single, unchanged phrase set.
+pub(crate) type Bucket = std::num::NonZeroU32;
+
 /// Phrase patterns matched against the prose of each sentence. See [`pattern`] for the syntax.
 #[derive(Debug, Clone, Default)]
 pub struct PhraseSet {
     entries: Vec<Entry>,
-    by_first: HashMap<String, Vec<Candidate>>,
+    by_first: HashMap<String, Bucket>,
+    buckets: Vec<Candidates>,
     /// Groups that are turned off, one bit each.
     disabled: u8,
     /// Exact wordings the caller has excused from any pattern.
     ignored: HashSet<String>,
 }
 
-/// An entry that can start with the indexed word.
-#[derive(Debug, Clone)]
-struct Candidate {
-    entry: u32,
-    /// The [`bits`](pattern::bit) of the words that can follow the first.
-    second: u64,
+#[derive(Debug, Clone, Default)]
+struct Candidates {
+    /// A hyphenated first token can already contain the next word of the pattern.
+    all: Vec<usize>,
+    by_second: Option<Box<SecondIndex>>,
+}
+
+#[derive(Debug, Clone, Default)]
+struct SecondIndex {
+    exact: HashMap<Box<str>, Vec<usize>>,
+    open: Vec<usize>,
+}
+
+impl SecondIndex {
+    fn add(&mut self, first: &str, at: usize, pattern: &Pattern) {
+        let Some(words) = pattern.second_words(first) else {
+            self.open.push(at);
+            return;
+        };
+        for word in words {
+            if let Some(list) = self.exact.get_mut(word) {
+                if list.last() != Some(&at) {
+                    list.push(at);
+                }
+            } else {
+                self.exact.insert(word.into(), vec![at]);
+            }
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -79,56 +107,94 @@ pub(crate) struct Hit<'a> {
 #[derive(Clone, Copy)]
 pub(crate) struct Start<'a> {
     prose: &'a str,
-    sentence: &'a Sentence,
+    sentence: SentenceRef<'a>,
     word: usize,
     key: &'a str,
+    bucket: Option<Bucket>,
 }
 
 impl<'a> Start<'a> {
-    pub(crate) fn new(prose: &'a str, sentence: &'a Sentence, word: usize) -> Self {
-        Self { prose, sentence, word, key: pattern::key(&sentence.words[word].lower) }
+    pub(crate) fn new(prose: &'a str, sentence: SentenceRef<'a>, word: usize) -> Self {
+        Self { prose, sentence, word, key: sentence.words.phrase_key(word), bucket: None }
+    }
+
+    pub(crate) fn indexed(prose: &'a str, sentence: SentenceRef<'a>, word: usize, bucket: Bucket) -> Self {
+        Self { bucket: Some(bucket), ..Self::new(prose, sentence, word) }
+    }
+
+    fn following(self, i: usize, from: usize) -> Option<(&'a str, usize)> {
+        let words = self.sentence.words;
+        let limit = self.sentence.span.end;
+        let Some(next) = words.get(i) else {
+            return (!self.prose[from..limit].contains(char::is_alphanumeric)).then_some(("", limit));
+        };
+        let key = words.phrase_key(i);
+        let end = pattern::next_word_end(self.prose, from, limit, next.span, key)?;
+        Some((key, end))
     }
 }
 
 impl PhraseSet {
+    pub(crate) fn bucket(&self, key: &str) -> Option<Bucket> {
+        self.by_first.get(key).copied()
+    }
+
+    fn candidates(&self, bucket: Bucket) -> &Candidates {
+        &self.buckets[bucket.get() as usize - 1]
+    }
+
     /// The longest phrase that starts there; earlier groups win ties.
     pub(crate) fn match_at(&self, start: Start<'_>) -> Option<Hit<'_>> {
         self.match_group(start, |_| true)
     }
 
     pub(crate) fn match_group(&self, start: Start<'_>, accept: impl Fn(u8) -> bool) -> Option<Hit<'_>> {
-        let Start { prose, sentence, word: i, key: first } = start;
-        let candidates = self.by_first.get(first)?;
-        let words = &sentence.words;
-        let lower = words[i].lower.as_str();
+        let Start { prose, sentence, word: i, key: first, bucket } = start;
+        let candidates = self.candidates(bucket.or_else(|| self.bucket(first))?);
+        let words = sentence.words;
+        let word = words.at(i);
+        let lower = word.lower.as_str();
         // "cutting-edge" is one word here and two in a pattern.
         let whole = lower.trim_matches('_').len() == first.len();
-        let following = words.get(i + 1).map_or("", |word| pattern::key(&word.lower));
-        let bit = pattern::bit(following);
+        let following = if whole { start.following(i + 1, word.span.end) } else { None };
+        let (exact, open, check_second) = match (&candidates.by_second, following.map(|(key, _)| key)) {
+            (Some(index), Some(following)) => {
+                (index.exact.get(following).map_or(&[][..], Vec::as_slice), index.open.as_slice(), None)
+            }
+            (_, key) => (candidates.all.as_slice(), &[][..], key),
+        };
+        let third = std::cell::LazyCell::new(|| start.following(i + 2, following?.1).map(|(key, _)| key));
         // Emphasis markers can belong to the word token ("_cold_").
-        let start = words[i].span.start + (lower.len() - lower.trim_start_matches('_').len());
-        let mut best: Option<(&Entry, usize)> = None;
-        for candidate in candidates {
-            if whole && candidate.second & bit == 0 {
+        let start = word.span.start + (lower.len() - lower.trim_start_matches('_').len());
+        let mut best: Option<(usize, usize)> = None;
+        for &at in exact.iter().chain(open) {
+            let entry = &self.entries[at];
+            if self.disabled & (1 << entry.group) != 0
+                || !accept(entry.group)
+                || check_second.is_some_and(|next| !entry.pattern.continues(first, next))
+            {
                 continue;
             }
-            let entry = &self.entries[candidate.entry as usize];
-            if self.disabled & (1 << entry.group) == 0
-                && accept(entry.group)
-                && (!whole || entry.pattern.continues(first, following))
-                && let Some(end) = entry.pattern.match_end(prose, start, sentence.span.end)
-                && best.is_none_or(|(_, longest)| end > longest)
+            if let Some((second, _)) = following
+                && let Some(expected) = entry.pattern.required_third(second)
+                && third.is_some_and(|key| key != expected)
             {
-                best = Some((entry, end));
+                continue;
+            }
+            if let Some(end) = entry.pattern.match_end(prose, start, sentence.span.end)
+                && best.is_none_or(|(earlier, longest)| end > longest || end == longest && at < earlier)
+            {
+                best = Some((at, end));
             }
         }
-        let (entry, end) = best?;
+        let (at, end) = best?;
+        let entry = &self.entries[at];
         let span = Span::new(start, end);
         let text = pattern::matched_text(prose, span);
         if self.ignored.contains(&text) {
             return None;
         }
-        let next = i + words[i..].partition_point(|w| w.span.start < end);
+        let next = i + words.slice(i..).partition_point(|w| w.span.start < end);
         Some(Hit { text, entry: &entry.pattern.source, group: entry.group, span, next })
     }
 
@@ -186,12 +252,16 @@ impl PhraseSet {
 
     fn add(&mut self, pattern: Pattern, group: u8) {
         self.ignored.remove(&pattern.source);
-        let alike = self.by_first.get(pattern.first()).into_iter().flatten();
-        let mut alike = alike.map(|candidate| &self.entries[candidate.entry as usize]);
-        if !alike.any(|e| e.group == group && e.pattern == pattern) {
-            self.index(self.entries.len(), &pattern);
-            self.entries.push(Entry { pattern, group });
+        if let Some(bucket) = self.bucket(pattern.first())
+            && self.candidates(bucket).all.iter().any(|&at| {
+                let entry = &self.entries[at];
+                entry.group == group && entry.pattern == pattern
+            })
+        {
+            return;
         }
+        self.entries.push(Entry { pattern, group });
+        self.index(self.entries.len() - 1);
     }
 
     /// Entries grouped by the first word of the `# --- Heading ---` above them.
@@ -208,15 +278,30 @@ impl PhraseSet {
         Ok(set)
     }
 
-    fn index(&mut self, at: usize, pattern: &Pattern) {
-        pattern.openings(|first, second| {
-            if !self.by_first.contains_key(first) {
-                self.by_first.insert(first.to_owned(), Vec::new());
+    fn index(&mut self, at: usize) {
+        let entries = &self.entries;
+        entries[at].pattern.openings(|first| {
+            let bucket = self.by_first.get(first).copied().unwrap_or_else(|| {
+                self.buckets.push(Candidates::default());
+                let id = u32::try_from(self.buckets.len()).expect("too many phrase openings");
+                let bucket = Bucket::new(id).expect("just pushed");
+                self.by_first.insert(first.to_owned(), bucket);
+                bucket
+            });
+            let list = &mut self.buckets[bucket.get() as usize - 1];
+            if list.all.last() == Some(&at) {
+                return;
             }
-            let list = self.by_first.get_mut(first).expect("inserted above");
-            match list.last_mut().filter(|last| last.entry == at as u32) {
-                Some(last) => last.second |= second,
-                None => list.push(Candidate { entry: at as u32, second }),
+            list.all.push(at);
+            if let Some(index) = &mut list.by_second {
+                index.add(first, at, &entries[at].pattern);
+            } else if list.all.len() > 4 {
+                // Short lists compare the compiled words directly, without a second table or copied keys.
+                let mut index = Box::<SecondIndex>::default();
+                for &id in &list.all {
+                    index.add(first, id, &entries[id].pattern);
+                }
+                list.by_second = Some(index);
             }
         });
     }
@@ -236,11 +321,10 @@ impl PhraseSet {
         let ignored = &self.ignored;
         self.entries.retain(|entry| !ignored.contains(&entry.pattern.source));
         self.by_first.clear();
-        let entries = std::mem::take(&mut self.entries);
-        for (at, entry) in entries.iter().enumerate() {
-            self.index(at, &entry.pattern);
+        self.buckets.clear();
+        for at in 0..self.entries.len() {
+            self.index(at);
         }
-        self.entries = entries;
     }
 
     pub fn is_empty(&self) -> bool {
@@ -289,6 +373,10 @@ pub struct Cliches {
 }
 
 impl Cliches {
+    pub(crate) fn bucket(&self, key: &str) -> Option<Bucket> {
+        self.set.bucket(key)
+    }
+
     fn builtin() -> Result<Self, PatternError> {
         use embedded::*;
         let mut set = PhraseSet::default();
@@ -351,6 +439,10 @@ pub struct Filters {
 }
 
 impl Filters {
+    pub(crate) fn bucket(&self, key: &str) -> Option<Bucket> {
+        self.set.bucket(key)
+    }
+
     /// Outside the built-in groups, so no toggle hides a word the author asked for.
     const CUSTOM: u8 = FilterKind::Distancing as u8 + 1;
 
@@ -428,6 +520,10 @@ pub struct Hedges {
 }
 
 impl Hedges {
+    pub(crate) fn bucket(&self, key: &str) -> Option<Bucket> {
+        self.set.bucket(key)
+    }
+
     fn builtin() -> Result<Self, PatternError> {
         let set = PhraseSet::from_sections(embedded::HEDGES, |heading| match heading {
             "Filler" => HedgeKind::Filler as u8,
@@ -607,6 +703,10 @@ pub struct NominalizationSet {
 }
 
 impl NominalizationSet {
+    pub(crate) fn bucket(&self, key: &str) -> Option<Bucket> {
+        self.phrases.bucket(key)
+    }
+
     pub(crate) fn match_at(&self, start: Start<'_>) -> Option<Hit<'_>> {
         self.phrases.match_at(start)
     }
@@ -688,6 +788,151 @@ impl Lexicons {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{Document, Format};
+
+    fn first_word(doc: &Document) -> Start<'_> {
+        Start::new(&doc.prose, doc.sentences().next().unwrap(), 0)
+    }
+
+    #[test]
+    fn dispatch_agrees_with_trying_every_entry_in_order() {
+        let cases = [
+            "Cold 22.",
+            "Cold 22 days.",
+            "Cold‑22.",
+            "Cold 冬天。",
+            "Cold a'2.",
+            "Cold day’s.",
+            "Cold Élodie.",
+            "Cold `hidden` day.",
+            "Cold day\u{ad}s.",
+            "Cold **day**.",
+            "Cold-day.",
+            "Cold day-trip.",
+            "Cold day.",
+            "Cold very day.",
+            "Cold as ice.",
+            "Cold ice.",
+            "Cold Mara’s heart.",
+            "Cold wet weather.",
+            "Cold — light.",
+            "Cold: day.",
+            "Cold!",
+            "Cold",
+            "Cold as 22.",
+            "Cold winter 冬天。",
+            "Cold as-ice.",
+            "Cold reminder of it.",
+            "Cold reminder reminder of it.",
+            "Cold stark reminder of it.",
+            "Cold stark-reminder of it.",
+            "Cold stark warning of it.",
+            "Cold stark 22 reminder of it.",
+        ]
+        .map(|text| Document::mechanical("t", text, Format::Markdown));
+        let compare = |set: &PhraseSet| {
+            for doc in &cases {
+                let start = first_word(doc);
+                assert_eq!(start.key, "cold");
+                let from = start.sentence.words.at(0).span.start;
+                let expected = set
+                    .entries
+                    .iter()
+                    .rev()
+                    .filter(|entry| set.disabled & (1 << entry.group) == 0)
+                    .filter_map(|entry| {
+                        let end = entry.pattern.match_end(&doc.prose, from, start.sentence.span.end)?;
+                        Some((entry.pattern.source.as_str(), entry.group, Span::new(from, end)))
+                    })
+                    .max_by_key(|(_, _, span)| span.end)
+                    .filter(|(_, _, span)| !set.ignored.contains(&pattern::matched_text(&doc.prose, *span)));
+                let indexed = Start::indexed(&doc.prose, start.sentence, 0, set.bucket(start.key).unwrap());
+                for prepared in [start, indexed] {
+                    let actual = set.match_at(prepared).map(|hit| (hit.entry, hit.group, hit.span));
+                    assert_eq!(actual, expected, "{}", doc.source);
+                }
+            }
+        };
+        let mut set = PhraseSet::from_list(["warm", "cold", "cold 22", "cold 冬天", "cold day"]).unwrap();
+        compare(&set);
+        let extra = [
+            "cold {very|} day",
+            "{cold|cold as} ice",
+            "cold {whose} heart",
+            "cold ...2 weather",
+            "cold, light",
+            "cold a'2",
+            "cold day's",
+            "cold Élodie",
+            "cold as ice",
+            "cold as 22",
+            "cold winter 冬天",
+            "cold ...1 reminder {of|that}",
+        ];
+        set.extend_group(extra, 1).unwrap();
+        set.extend_literal_group(["cold!", "cold: day"], 2).unwrap();
+        compare(&set);
+        set.enable_group(1, false);
+        compare(&set);
+        set.enable_group(1, true);
+        set.remove_all(["warm", "cold!", "cold: day", "cold very day"]);
+        compare(&set);
+        set.remove_all(extra);
+        compare(&set);
+    }
+
+    #[test]
+    fn tokenized_openings_keep_alternatives_compounds_and_open_slots() {
+        let mut set = PhraseSet::from_list([
+            "{cold as|cold like|cool as} ice",
+            "cold {black|grey} stone",
+            "cold ...2 day",
+            "cold, light",
+            "cold shoulder",
+            "cold",
+        ])
+        .unwrap();
+        set.extend_literal(["cold!"]).unwrap();
+        for (text, entry, next) in [
+            ("Cold like ice.", "{cold as|cold like|cool as} ice", 3),
+            ("Cool as ice.", "{cold as|cold like|cool as} ice", 3),
+            ("_Cold_ *grey* stone.", "cold {black|grey} stone", 3),
+            ("Cold winter day.", "cold ...2 day", 3),
+            ("Cold — light.", "cold, light", 2),
+            ("Cold‑shoulder.", "cold shoulder", 1),
+            ("Cold!", "cold!", 1),
+            ("Cold.", "cold", 1),
+        ] {
+            let doc = Document::mechanical("t", text, Format::Plain);
+            let hit = set.match_at(first_word(&doc)).unwrap();
+            assert_eq!((hit.entry, hit.next), (entry, next), "{text}");
+            assert_eq!(hit.span.slice(text), text.trim_start_matches('_').trim_end_matches('.'));
+        }
+    }
+
+    #[test]
+    fn earlier_entries_win_ties_across_groups_before_and_after_indexing() {
+        let mut lists = Cliches::default();
+        let idioms = ClicheList::Idioms as u8;
+        let custom = ClicheList::Custom as u8;
+        lists.set.extend_group(["cold {very|} night"], idioms).unwrap();
+        lists.extend(["cold night"]).unwrap();
+        let doc = Document::mechanical("t", "Cold night.", Format::Plain);
+        let start = first_word(&doc);
+        assert_eq!(lists.match_at(start, false).unwrap().group, idioms);
+        lists.extend(["cold air", "cold feet", "cold rain", "cold night air"]).unwrap();
+        assert_eq!(lists.match_at(start, false).unwrap().group, idioms);
+        assert_eq!(lists.match_at(start, true).unwrap().group, custom);
+        lists.enable(ClicheList::Idioms, false);
+        assert_eq!(lists.match_at(start, false).unwrap().group, custom);
+        lists.enable(ClicheList::Idioms, true);
+        lists.remove_all(["cold night"]);
+        assert!(lists.match_at(start, false).is_none());
+        lists.extend_literal(["Cold NIGHT"]).unwrap();
+        assert_eq!(lists.match_at(start, false).unwrap().group, idioms);
+        let longer = Document::mechanical("t", "Cold night air.", Format::Plain);
+        assert_eq!(lists.match_at(first_word(&longer), false).unwrap().entry, "cold night air");
+    }
 
     #[test]
     fn speech_verbs_are_known_in_every_form() {

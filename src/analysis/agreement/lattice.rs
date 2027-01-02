@@ -4,8 +4,10 @@ use super::{
     left_boundary, lexical_slot, lower, mandative, nominal, noun_phrase, past_context, preposition, preserve_form,
     pronoun, relativizer, tags, verb_requires_base,
 };
-use crate::{Document, Paragraph, Sentence, Span, Word};
+use crate::analysis::pos::Tags;
+use crate::{Document, Paragraph, SentenceRef, Span, WordRef, Words};
 use serde::{Deserialize, Serialize};
+use std::sync::OnceLock;
 
 use super::model;
 
@@ -259,15 +261,15 @@ impl<'a> Ranking<'a> {
 struct Site<'a> {
     verb: Verb,
     flags: u16,
-    target: &'a Word,
-    sentence: &'a Sentence,
+    target: WordRef<'a>,
+    sentence: SentenceRef<'a>,
     at: usize,
     quoted: bool,
 }
 
 impl<'a> Site<'a> {
-    fn new(p: &Paragraph, sentence: &'a Sentence, at: usize) -> Option<Self> {
-        let target = &sentence.words[at];
+    fn new(p: &Paragraph, sentence: SentenceRef<'a>, at: usize) -> Option<Self> {
+        let target = sentence.words.at(at);
         let (verb, flags) = match Verb::aux(lower(target)) {
             Some(verb) => (verb, 0),
             None => {
@@ -291,9 +293,9 @@ impl<'a> Site<'a> {
         }
 
         let at = self.at;
-        let words = &self.sentence.words;
+        let words = self.sentence.words;
         let start = if at == 0 { Some(0) } else { left_boundary(&doc.prose, words, at) };
-        let prefix = start.map_or(&[][..], |s| trim_adverbs(&words[s..at]));
+        let prefix = trim_adverbs(words.slice(start.unwrap_or(at)..at));
         if let Some(last) = prefix.last() {
             if lower(last) == "to" {
                 lattice.keep(Role::Infinitive, 26);
@@ -328,13 +330,13 @@ impl<'a> Site<'a> {
             lattice.keep(Role::Unresolved, 26);
         }
         if let Some(start) = start {
-            if matches!(self.verb, Verb::Lexical(_)) && elided_modal(&words[start..at]) {
+            if matches!(self.verb, Verb::Lexical(_)) && elided_modal(words.slice(start..at)) {
                 lattice.keep(Role::BareComplement, 22);
             }
             if start != 0 && boundary_hides_subject(doc, words, start) {
                 lattice.keep(Role::Unresolved, 22);
             }
-            let earlier = |word: &str| prefix.iter().any(|w| lower(w) == word);
+            let earlier = |word: &str| prefix.map(lower).any(|w| w == word);
             // "The contrast between this and that is"; "every stride and every turn was".
             if earlier("and") && (earlier("between") || earlier("every") || earlier("each")) {
                 lattice.keep(Role::Unresolved, 22);
@@ -357,7 +359,7 @@ impl<'a> Site<'a> {
                 lattice.keep(Role::Imperative, 21);
             }
             if start != 0 && prefix.first().is_some_and(|w| pronoun(lower(w)).is_none()) {
-                let before = gap(doc, &words[start - 1], &words[start]);
+                let before = gap(doc, words.at(start - 1), words.at(start));
                 if before.is_some_and(|separator| {
                     separator.contains(['“', '”', '‘', '’', '"', '\'', '(', ')', '[', ']', '/', '&'])
                         || separator.bytes().any(|c| c.is_ascii_digit())
@@ -410,7 +412,7 @@ impl<'a> Site<'a> {
         if p.quoted_at(head.head.start) != self.quoted {
             return;
         }
-        let words = &self.sentence.words;
+        let words = self.sentence.words;
         let index = words.partition_point(|w| w.span.start < head.head.start);
         let Some(word) = words.get(index) else { return };
         let nominal = pronoun(lower(word)).is_none();
@@ -458,7 +460,7 @@ impl<'a> Site<'a> {
                     lattice.keep(AgreementRole::Modifier, 20);
                 } else if super::title_case(doc.text(self.target.span))
                     || preposition(lower(self.target))
-                    || pronoun(lower(&words[start])).is_none() && preposition(lower(&words[self.at - 1]))
+                    || pronoun(lower(words.at(start))).is_none() && preposition(lower(words.at(self.at - 1)))
                 {
                     lattice.keep(AgreementRole::Unresolved, 19);
                 }
@@ -511,19 +513,19 @@ impl<'a> Site<'a> {
 
     /// A word before the verb that cannot be its subject.
     fn not_the_subject(&self, doc: &Document, start: usize, index: usize, relation: AgreementRelation) -> bool {
-        let words = &self.sentence.words;
-        let word = lower(&words[index]);
-        let before = index.checked_sub(1).filter(|at| *at >= start).map(|at| lower(&words[at]));
+        let words = self.sentence.words;
+        let word = lower(words.at(index));
+        let before = index.checked_sub(1).filter(|at| *at >= start).map(|at| lower(words.at(at)));
         let lexical = matches!(self.verb, Verb::Lexical(_));
         let direct = relation == AgreementRelation::Subject;
-        let joined = self.at.checked_sub(1).map_or("", |at| lower(&words[at]));
+        let joined = self.at.checked_sub(1).map_or("", |at| lower(words.at(at)));
         // "I like computer games"
-        let between = words.get(index + 1..self.at).unwrap_or_default();
+        let between = words.slice((index + 1).min(self.at)..self.at);
         if direct
             && lexical
             && pronoun(word).is_some()
-            && !between.iter().any(|w| matches!(lower(w), "and" | "but" | "or" | "then"))
-            && between.iter().any(|w| tags(lower(w)) & super::FINITE != 0)
+            && !between.map(lower).any(|w| matches!(w, "and" | "but" | "or" | "then"))
+            && between.map(lower).any(|w| tags(w) & super::FINITE != 0)
         {
             return true;
         }
@@ -585,7 +587,7 @@ impl<'a> Site<'a> {
             && words.get(index + 1).is_some_and(|next| {
                 index + 1 != self.at
                     && super::title_case(doc.text(next.span))
-                    && gap(doc, &words[index], next) == Some("")
+                    && gap(doc, words.at(index), next) == Some("")
             })
         {
             return true;
@@ -604,30 +606,33 @@ impl<'a> Site<'a> {
             && index + 1 == self.at
             && flags & ADJECTIVE != 0
             && flags & (PLURAL | PROPER) == 0
-            && words[start..index].iter().all(|w| determiner(lower(w)) == 0)
+            && words.slice(start..index).all(|w| determiner(lower(w)) == 0)
     }
 
     /// "One of the others who was nearest"; "the softening influence of the arts which makes".
     fn other_antecedent(&self, start: usize, index: usize) -> bool {
-        let who = self.at.checked_sub(1).is_some_and(|at| lower(&self.sentence.words[at]) == "who");
+        let who = self.at.checked_sub(1).is_some_and(|at| lower(self.sentence.words.at(at)) == "who");
         // "All the events that happened in my life that were too good to be true"
         let plural = self.verb.form(lower(self.target), Person::Other) == lower(self.target);
-        let earlier = self.sentence.words[..index]
+        let earlier = self
+            .sentence
+            .words
+            .slice(..index)
             .windows(2)
             .rev()
             .take(8)
-            .any(|pair| plural && relativizer(lower(&pair[1])) && tags(lower(&pair[0])) & PLURAL != 0);
+            .any(|pair| plural && relativizer(lower(pair.at(1))) && tags(lower(pair.at(0))) & PLURAL != 0);
         if earlier {
             return true;
         }
-        let words = &self.sentence.words[start..index];
+        let words = self.sentence.words.slice(start..index);
         words.windows(2).rev().take(5).any(|pair| {
-            let noun = lower(&pair[0]);
-            if who && noun != "one" || lower(&pair[1]) == "to" {
+            let noun = lower(pair.at(0));
+            if who && noun != "one" || lower(pair.at(1)) == "to" {
                 return false;
             }
             let agrees = |person| self.verb.form(lower(self.target), person) == lower(self.target);
-            preposition(lower(&pair[1]))
+            preposition(lower(pair.at(1)))
                 && (tags(noun) & (SINGULAR | PROPER) != 0 && tags(noun) & PLURAL == 0 && agrees(Person::Third)
                     || tags(noun) & PLURAL != 0 && agrees(Person::Other))
         })
@@ -635,13 +640,13 @@ impl<'a> Site<'a> {
 
     /// Words whose other roles the lexicon misses, and capitalized titles ("Miss Austen").
     fn not_a_verb(&self, doc: &Document) -> bool {
-        let words = &self.sentence.words;
+        let words = self.sentence.words;
         let target = lower(self.target);
         let modifier = tags(target) & (ADJECTIVE | ADVERB) != 0;
-        let next = words.get(self.at + 1).filter(|next| gap(doc, self.target, next) == Some(""));
+        let next = words.get(self.at + 1).filter(|&next| gap(doc, self.target, next) == Some(""));
         let follows = |word: &str| next.is_some_and(|next| lower(next) == word);
         // "Very weary", "as pale as", "this pale crescent".
-        let described = match lower(&words[self.at - 1]) {
+        let described = match lower(words.at(self.at - 1)) {
             "very" | "too" => true,
             "so" | "how" => modifier,
             "as" => modifier || follows("as"),
@@ -664,14 +669,14 @@ impl<'a> Site<'a> {
 
     /// A noun that shares its spelling with a verb, after the article, possessive or quantity its
     /// phrase began with: "cast a glance", "a brief standing sleep", "taking little notice".
-    fn noun_in_phrase(&self, doc: &Document, words: &[Word]) -> bool {
+    fn noun_in_phrase(&self, doc: &Document, words: Words<'_>) -> bool {
         if !matches!(self.verb, Verb::Lexical(_)) {
             return false;
         }
         let known_noun = self.flags & (SINGULAR | PLURAL) != 0;
-        for (distance, word) in words[..self.at].iter().rev().take(4).enumerate() {
+        for (distance, word) in words.slice(..self.at).rev().take(4).enumerate() {
             let raw = lower(word);
-            let next = &words[self.at - distance];
+            let next = words.at(self.at - distance);
             // Stacked adjectives may be set off by commas: "a low, long laugh".
             if gap(doc, word, next)
                 .is_none_or(|gap| !gap.chars().all(|c| c.is_whitespace() || c == '_' || c == ',' && distance > 0))
@@ -689,7 +694,7 @@ impl<'a> Site<'a> {
             }
             let modifier = tags(raw) & (ADJECTIVE | PARTICIPLE) != 0
                 || raw.ends_with("ing")
-                    && words[..self.at - 1 - distance].last().is_some_and(|w| matches!(lower(w), "a" | "an"))
+                    && words.slice(..self.at - 1 - distance).last().is_some_and(|w| matches!(lower(w), "a" | "an"))
                 || raw.contains('-')
                 || raw == "one"
                 || tags(raw) == 0
@@ -703,12 +708,12 @@ impl<'a> Site<'a> {
     }
 
     /// Older and literary forms that agree by rules of their own.
-    fn literary_form(&self, doc: &Document, words: &[Word]) -> bool {
+    fn literary_form(&self, doc: &Document, words: Words<'_>) -> bool {
         let target = lower(self.target);
-        let before = &words[..self.at];
-        let back = |distance: usize| before.len().checked_sub(distance).map_or("", |at| lower(&before[at]));
+        let before = words.slice(..self.at);
+        let back = |distance: usize| before.len().checked_sub(distance).map_or("", |at| lower(before.at(at)));
         let previous = back(1);
-        let initial = doc.text(before[before.len() - 1].span);
+        let initial = doc.text(before.at(before.len() - 1).span);
         if matches!(previous, "ye" | "thou" | "thee")
             || initial.len() == 1 && initial != "I" && super::title_case(initial)
         {
@@ -719,14 +724,14 @@ impl<'a> Site<'a> {
         // "The waves of wind that tear across"; "tales of his cruelty, that were circulated".
         if plural
             && matches!(previous, "who" | "which" | "that")
-            && before.iter().rev().skip(1).take(14).any(|w| plural_noun(lower(w)))
+            && before.rev().skip(1).take(14).any(|w| plural_noun(lower(w)))
         {
             return true;
         }
         let after = |distance: usize| words.get(self.at + distance).map_or("", lower);
         // "To point out other people's errors was a duty"
         if matches!(target, "is" | "was" | "has")
-            && lower(&words[0]) == "to"
+            && lower(words.at(0)) == "to"
             && words
                 .get(1)
                 .is_some_and(|w| tags(lower(w)) & (FINITE | THIRD_VERB) == FINITE && determiner(lower(w)) == 0)
@@ -736,7 +741,7 @@ impl<'a> Site<'a> {
         // "There was Hands, already halfway towards me"
         if previous == "there"
             && words.get(self.at + 1).is_some_and(|name| super::title_case(doc.text(name.span)))
-            && words.get(self.at + 2).is_none_or(|next| gap(doc, &words[self.at + 1], next) != Some(""))
+            && words.get(self.at + 2).is_none_or(|next| gap(doc, words.at(self.at + 1), next) != Some(""))
         {
             return true;
         }
@@ -744,7 +749,7 @@ impl<'a> Site<'a> {
             // "That delicate poise and transition which determine"
             let pair = self.flags & THIRD_VERB == 0
                 && matches!(previous, "who" | "which" | "that")
-                && before.len().checked_sub(3).is_some_and(|at| lower(&before[at]) == "and");
+                && before.len().checked_sub(3).is_some_and(|at| lower(before.at(at)) == "and");
             return pair
                 || target == "even"
                 || target == "like" && matches!(previous, "something" | "anything" | "nothing" | "everything")
@@ -755,16 +760,16 @@ impl<'a> Site<'a> {
             return false;
         }
         let noun = |word: &str| tags(word) & (SINGULAR | PLURAL | PROPER) != 0 || tags(word) == 0;
-        let joined = |words: &[Word]| words.iter().any(|w| lower(w) == "and");
+        let joined = |words: Words<'_>| words.map(lower).any(|w| w == "and");
         match previous {
             // "They asked who were there"; "a certainty and a neatness that were a pleasure".
             "who" | "which" | "that" => {
-                !noun(back(2)) && previous == "who" || joined(&before[before.len().saturating_sub(8)..])
+                !noun(back(2)) && previous == "who" || joined(before.slice(before.len().saturating_sub(8)..))
             }
             "as" => target == "were",
             "there" => {
-                let rest = &words[self.at + 1..];
-                let list = &rest[..rest.len().min(12)];
+                let rest = words.slice(self.at + 1..);
+                let list = rest.slice(..rest.len().min(12));
                 // "There were a dozen different dishes"
                 let counted = matches!(after(1), "a" | "an" | "half")
                     && (matches!(
@@ -784,29 +789,32 @@ impl<'a> Site<'a> {
                     ) || matches!(after(2), "good" | "great") && matches!(after(3), "many" | "deal" | "number"));
                 counted
                     || joined(list)
-                    || list.windows(2).take(5).any(|pair| gap(doc, &pair[0], &pair[1]).is_some_and(|g| g.contains(',')))
+                    || list
+                        .windows(2)
+                        .take(5)
+                        .any(|pair| gap(doc, pair.at(0), pair.at(1)).is_some_and(|g| g.contains(',')))
             }
             _ => {
                 let unreal = target == "were"
-                    && before.iter().any(|w| {
-                        matches!(lower(w), "unless" | "lest" | "though" | "if" | "would" | "whether" | "case")
-                    });
+                    && before
+                        .map(lower)
+                        .any(|w| matches!(w, "unless" | "lest" | "though" | "if" | "would" | "whether" | "case"));
                 let people = back(2) == "the" && tags(previous) & (ADJECTIVE | PARTICIPLE) != 0
                     || back(2) == "the" && matches!(previous, "living" | "dead" | "poor" | "rich" | "wounded");
                 let pair = noun(previous)
                     && (back(2) == "and" && noun(back(3))
                         || determiner(back(2)) != 0 && back(3) == "and" && noun(back(4)));
                 // "Standing on this were the shapes of the harpooneers"
-                let first = lower(&words[0]);
+                let first = lower(words.at(0));
                 let fronted = matches!(target, "were" | "are")
                     && (preposition(first)
                         || tags(first) & PARTICIPLE != 0
                         || tags(first) == 0 && first.ends_with("ing"))
                     && self.at > 1
-                    && words[self.at + 1..]
-                        .iter()
+                    && words
+                        .slice(self.at + 1..)
                         .take(4)
-                        .take_while(|w| !preposition(lower(w)))
+                        .take_while(|&w| !preposition(lower(w)))
                         .any(|w| plural_noun(lower(w)));
                 unreal || people || pair || fronted
             }
@@ -814,16 +822,16 @@ impl<'a> Site<'a> {
     }
 
     /// The target may finish the noun phrase its supposed subject began: "a pink flush upon".
-    fn completes_phrase(&self, doc: &Document, words: &[Word], head: usize) -> bool {
+    fn completes_phrase(&self, doc: &Document, words: Words<'_>, head: usize) -> bool {
         if self.at == 0 || unambiguous_object(doc, words, self.at) {
             return false;
         }
         // An unattested verb form ("array") is as likely to be a noun here.
         let nominal = self.flags & (SINGULAR | PLURAL) != 0 || self.flags & (super::FINITE | THIRD_VERB) == 0;
-        let previous = lower(&words[self.at - 1]);
+        let previous = lower(words.at(self.at - 1));
         if nominal
             && self.at > 1
-            && determiner(lower(&words[self.at - 2])) != 0
+            && determiner(lower(words.at(self.at - 2))) != 0
             && (tags(previous) & ADJECTIVE != 0 || previous.contains('-'))
         {
             return true;
@@ -846,9 +854,9 @@ impl<'a> Site<'a> {
 
     /// The target may close a compound with the noun before it: "one city block", "the delivery
     /// man outfit he wore". Only a word without evidence of use as a verb is taken for a noun.
-    fn ends_compound(&self, doc: &Document, words: &[Word], start: usize) -> bool {
-        let Some(previous) = self.at.checked_sub(1).map(|at| lower(&words[at])) else { return false };
-        let next = words.get(self.at + 1).filter(|next| gap(doc, self.target, next) == Some(""));
+    fn ends_compound(&self, doc: &Document, words: Words<'_>, start: usize) -> bool {
+        let Some(previous) = self.at.checked_sub(1).map(|at| lower(words.at(at))) else { return false };
+        let next = words.get(self.at + 1).filter(|&next| gap(doc, self.target, next) == Some(""));
         // "A spotlight worry Jason"
         let named = next.is_some_and(|next| super::title_case(doc.text(next.span)) && lower(next) != "i");
         if self.flags & (super::FINITE | THIRD_VERB) != 0
@@ -864,10 +872,10 @@ impl<'a> Site<'a> {
         }
         let Some(next) = next else {
             // "Working on a teleportation spell, he", not "The boy flirt."
-            return words[start..self.at - 1]
-                .iter()
+            return words
+                .slice(start..self.at - 1)
                 .rev()
-                .find(|w| determiner(lower(w)) == 0 && tags(lower(w)) & ADJECTIVE == 0)
+                .find(|&w| determiner(lower(w)) == 0 && tags(lower(w)) & ADJECTIVE == 0)
                 .is_some_and(|w| preposition(lower(w)));
         };
         matches!(lower(next), "of" | "i" | "he" | "she" | "we" | "they")
@@ -997,17 +1005,24 @@ pub(crate) struct Check {
 
 /// The decision for the verb at `at`. A repair is withdrawn when the part-of-speech tagger reads the word as
 /// something other than a verb after a word that cannot be its subject, such as the noun in "this vow".
-pub(crate) fn check(doc: &Document, p: &Paragraph, s: &Sentence, at: usize, config: &crate::AnalysisConfig) -> Check {
+pub(crate) fn check(
+    doc: &Document,
+    p: &Paragraph,
+    s: SentenceRef<'_>,
+    at: usize,
+    config: &crate::AnalysisConfig,
+    tags: &OnceLock<Tags>,
+) -> Check {
     let check = decide(doc, p, s, at, config);
     match check.decision {
-        Decision::Repair { span, .. } if crate::analysis::pos::Tags::of(&doc.prose, s).not_verb(span) => {
+        Decision::Repair { span, .. } if tags.get_or_init(|| Tags::of(&doc.prose, s)).not_verb(s.span.start, span) => {
             Check { decision: Decision::Abstain, subject: None, model_used: check.model_used }
         }
         _ => check,
     }
 }
 
-fn decide(doc: &Document, p: &Paragraph, s: &Sentence, at: usize, config: &crate::AnalysisConfig) -> Check {
+fn decide(doc: &Document, p: &Paragraph, s: SentenceRef<'_>, at: usize, config: &crate::AnalysisConfig) -> Check {
     if config.agreement_strategy == AgreementStrategy::Incumbent {
         return Check {
             decision: super::observe(doc, p, s, at, config.agreement_in_quotes),
@@ -1040,7 +1055,7 @@ fn decide(doc: &Document, p: &Paragraph, s: &Sentence, at: usize, config: &crate
 pub(crate) fn explain(
     doc: &Document,
     p: &Paragraph,
-    s: &Sentence,
+    s: SentenceRef<'_>,
     at: usize,
     config: &crate::AnalysisConfig,
     revision: u64,
@@ -1048,7 +1063,7 @@ pub(crate) fn explain(
     let site = Site::new(p, s, at)?;
     let (lattice, ranking, scores, model_used) = site.assess(doc, p, config);
     let mut outcome = ranking.outcome(config.agreement_min_margin);
-    if outcome == AgreementOutcome::Repair && crate::analysis::pos::Tags::of(&doc.prose, s).not_verb(site.target.span) {
+    if outcome == AgreementOutcome::Repair && Tags::of(&doc.prose, s).not_verb(s.span.start, site.target.span) {
         outcome = AgreementOutcome::Abstain;
     }
     let form = |replacement| preserve_form(doc.text(site.target.span), lower(site.target), replacement);
@@ -1080,11 +1095,11 @@ pub(crate) fn explain(
     })
 }
 
-fn for_subjects(doc: &Document, mut prefix: &[Word], mut add: impl FnMut(super::Subject, AgreementRelation)) {
+fn for_subjects(doc: &Document, mut prefix: Words<'_>, mut add: impl FnMut(super::Subject, AgreementRelation)) {
     use AgreementRelation as Relation;
 
     while prefix.first().is_some_and(|w| matches!(lower(w), "and" | "but" | "then" | "yet")) {
-        prefix = &prefix[1..];
+        prefix = prefix.slice(1..);
     }
     if let Some(head) = noun_phrase(doc, prefix, true)
         .or_else(|| extended_subject(doc, prefix))
@@ -1095,7 +1110,7 @@ fn for_subjects(doc: &Document, mut prefix: &[Word], mut add: impl FnMut(super::
     if let Some((last, before)) = prefix.split_last()
         && pronoun(lower(last)).is_some()
         && noun_phrase(doc, before, false).is_some()
-        && let Some(head) = nominal(doc, std::slice::from_ref(last))
+        && let Some(head) = nominal(doc, prefix.slice(before.len()..))
     {
         add(head, Relation::Relative);
     }
@@ -1106,38 +1121,40 @@ fn for_subjects(doc: &Document, mut prefix: &[Word], mut add: impl FnMut(super::
         && pronoun(lower(last)).is_none()
     {
         let mut outer = false;
-        for (i, word) in antecedent.iter().enumerate() {
+        for (i, word) in antecedent.enumerate() {
             if determiner(lower(word)) != 0
-                && let Some(head) = noun_phrase(doc, &antecedent[i..], false)
+                && let Some(head) = noun_phrase(doc, antecedent.slice(i..), false)
             {
                 add(head, Relation::Relative);
                 outer |= head.head != last.span;
             }
         }
-        if (!outer || antecedent.iter().any(|w| preposition(lower(w))))
-            && let Some(head) = nominal(doc, std::slice::from_ref(last))
+        if (!outer || antecedent.map(lower).any(preposition))
+            && let Some(head) = nominal(doc, antecedent.slice(antecedent.len() - 1..))
         {
             add(head, Relation::Relative);
         }
     }
 
     let mut clause_start = 0;
-    for (i, w) in prefix.iter().enumerate().take(prefix.len().saturating_sub(1)) {
-        let tail = &prefix[i + 1..];
-        let follower = lower(&tail[0]);
-        let last = i.checked_sub(1).map(|j| lower(&prefix[j]));
+    for (i, w) in prefix.enumerate().take(prefix.len().saturating_sub(1)) {
+        let tail = prefix.slice(i + 1..);
+        let follower = lower(tail.at(0));
+        let last = i.checked_sub(1).map(|j| lower(prefix.at(j)));
         let complete = match lower(w) {
             "that" => {
-                (pronoun(follower).is_some() || determiner(follower) != 0 || super::title_case(doc.text(tail[0].span)))
+                (pronoun(follower).is_some()
+                    || determiner(follower) != 0
+                    || super::title_case(doc.text(tail.at(0).span)))
                     && last.is_some_and(|word| !preposition(word))
             }
             "because" | "although" | "if" | "when" | "while" | "unless" | "whether" => true,
-            "what" => i != 0 && (pronoun(follower).is_some() || nominal(doc, &tail[..1]).is_some()),
-            "and" | "but" => super::has_finite_clause(doc, &prefix[clause_start..i]),
+            "what" => i != 0 && (pronoun(follower).is_some() || nominal(doc, tail.slice(..1)).is_some()),
+            "and" | "but" => super::has_finite_clause(doc, prefix.slice(clause_start..i)),
             word => {
                 pronoun(follower).is_some()
                     && embedding_verb(word)
-                    && noun_phrase(doc, trim_adverbs(&prefix[clause_start..i]), false).is_some()
+                    && noun_phrase(doc, trim_adverbs(prefix.slice(clause_start..i)), false).is_some()
             }
         };
         if complete {
@@ -1146,7 +1163,7 @@ fn for_subjects(doc: &Document, mut prefix: &[Word], mut add: impl FnMut(super::
                 add(head, Relation::Subject);
             }
         } else if lower(w) == "and"
-            && let Some(head) = coordinated(doc, &prefix[clause_start..i], tail)
+            && let Some(head) = coordinated(doc, prefix.slice(clause_start..i), tail)
         {
             add(head, Relation::Coordinated);
         }
@@ -1154,68 +1171,69 @@ fn for_subjects(doc: &Document, mut prefix: &[Word], mut add: impl FnMut(super::
 }
 
 /// A modal before a conjunction can govern the next clause too: "nothing could console and nothing appease her".
-fn elided_modal(prefix: &[Word]) -> bool {
+fn elided_modal(prefix: Words<'_>) -> bool {
     prefix
-        .iter()
-        .rposition(|w| matches!(lower(w), "and" | "or" | "nor" | "but"))
-        .is_some_and(|i| prefix[..i].iter().any(|w| verb_requires_base(lower(w))))
+        .map(lower)
+        .rposition(|w| matches!(w, "and" | "or" | "nor" | "but"))
+        .is_some_and(|i| prefix.slice(..i).any(|w| verb_requires_base(lower(w))))
 }
 
 /// Whether the prefix is one thing described by a pair: "my breakfast of bacon and eggs".
-fn one_of_a_pair(prefix: &[Word]) -> bool {
-    prefix.iter().position(|w| preposition(lower(w))).is_some_and(|at| {
-        at.checked_sub(1).is_some_and(|head| tags(lower(&prefix[head])) & (SINGULAR | PLURAL) == SINGULAR)
-            && prefix[at..].iter().any(|w| lower(w) == "and")
+fn one_of_a_pair(prefix: Words<'_>) -> bool {
+    prefix.map(lower).position(preposition).is_some_and(|at| {
+        at.checked_sub(1).is_some_and(|head| tags(lower(prefix.at(head))) & (SINGULAR | PLURAL) == SINGULAR)
+            && prefix.slice(at..).any(|w| lower(w) == "and")
     })
 }
 
 /// "Mr. Bingley's heart" and "their ways, their conduct" hide the real subject left of the boundary.
-fn boundary_hides_subject(doc: &Document, words: &[Word], start: usize) -> bool {
-    let before = gap(doc, &words[start - 1], &words[start]);
+fn boundary_hides_subject(doc: &Document, words: Words<'_>, start: usize) -> bool {
+    let before = gap(doc, words.at(start - 1), words.at(start));
     if before == Some(".") {
         return true;
     }
-    if before != Some(",") || determiner(lower(&words[start])) == 0 {
+    if before != Some(",") || determiner(lower(words.at(start))) == 0 {
         return false;
     }
     let left = left_boundary(&doc.prose, words, start - 1).unwrap_or(start - 1);
-    let item = &words[left..start];
-    determiner(lower(&item[0])) != 0
+    let item = words.slice(left..start);
+    determiner(lower(item.at(0))) != 0
         && (noun_phrase(doc, item, false).is_some() || extended_subject(doc, item).is_some())
 }
 
-fn coordinated_names(doc: &Document, prefix: &[Word]) -> bool {
-    let titled = |word: &Word| super::title_case(doc.text(word.span)) && pronoun(lower(word)).is_none();
-    matches!(prefix, [.., first, and, second] if lower(and) == "and" && titled(first) && titled(second))
+fn coordinated_names(doc: &Document, prefix: Words<'_>) -> bool {
+    let titled = |word: WordRef<'_>| super::title_case(doc.text(word.span)) && pronoun(lower(word)).is_none();
+    let end = prefix.len();
+    end >= 3 && lower(prefix.at(end - 2)) == "and" && titled(prefix.at(end - 3)) && titled(prefix.at(end - 1))
 }
 
-fn participial_subject(doc: &Document, words: &[Word]) -> Option<super::Subject> {
+fn participial_subject(doc: &Document, words: Words<'_>) -> Option<super::Subject> {
     // "I sat on the front" is a clause; a pronoun takes no reduced relative.
     if words.first().is_some_and(|w| pronoun(lower(w)).is_some()) {
         return None;
     }
     for (i, suffix) in words.windows(2).enumerate().skip(1) {
-        let object = &words[i + 2..];
-        if adjunct_preposition(lower(&suffix[1]))
-            && tags(lower(&suffix[0])) & PARTICIPLE != 0
+        let object = words.slice(i + 2..);
+        if adjunct_preposition(lower(suffix.at(1)))
+            && tags(lower(suffix.at(0))) & PARTICIPLE != 0
             && (extended_subject(doc, object).is_some() || nominalized_adjective(object))
         {
-            return noun_phrase(doc, &words[..i], false).or_else(|| extended_subject(doc, &words[..i]));
+            return noun_phrase(doc, words.slice(..i), false).or_else(|| extended_subject(doc, words.slice(..i)));
         }
     }
     None
 }
 
-fn trim_adverbs(words: &[Word]) -> &[Word] {
+fn trim_adverbs(words: Words<'_>) -> Words<'_> {
     // Existential "that there were" has no demonstrative subject to uncover.
-    if matches!(words, [.., that, there] if lower(that) == "that" && lower(there) == "there") {
+    let end = words.len();
+    if end >= 2 && lower(words.at(end - 2)) == "that" && lower(words.at(end - 1)) == "there" {
         return words;
     }
     let trimmed = words
-        .iter()
         .rev()
         .take(3)
-        .take_while(|word| {
+        .take_while(|&word| {
             let word = lower(word);
             matches!(word, "not" | "never")
                 || determiner(word) == 0
@@ -1224,15 +1242,21 @@ fn trim_adverbs(words: &[Word]) -> &[Word] {
                     && tags(word) & (ADVERB | SINGULAR | PLURAL) == ADVERB
         })
         .count();
-    &words[..words.len() - trimmed]
+    words.slice(..words.len() - trimmed)
 }
 
-fn extended_subject(doc: &Document, words: &[Word]) -> Option<super::Subject> {
+fn extended_subject(doc: &Document, words: Words<'_>) -> Option<super::Subject> {
     let first = lower(words.first()?);
-    let nominal_groups = |words: &[Word]| -> Option<super::Subject> {
-        let mut groups = words.split(|w| adjunct_preposition(lower(w)));
-        let head = groups.next().and_then(|group| extended_nominal(doc, group))?;
-        for group in groups {
+    let nominal_groups = |words: Words<'_>| -> Option<super::Subject> {
+        let mut ends = words
+            .enumerate()
+            .filter_map(|(i, word)| adjunct_preposition(lower(word)).then_some(i))
+            .chain([words.len()]);
+        let mut end = ends.next()?;
+        let head = extended_nominal(doc, words.slice(..end))?;
+        for next in ends {
+            let group = words.slice(end + 1..next);
+            end = next;
             if extended_nominal(doc, group).is_none() && !nominalized_adjective(group) {
                 return None;
             }
@@ -1240,10 +1264,10 @@ fn extended_subject(doc: &Document, words: &[Word]) -> Option<super::Subject> {
         Some(head)
     };
     if adjunct_preposition(first) {
-        for (i, word) in words.iter().enumerate().skip(2) {
+        for (i, word) in words.enumerate().skip(2) {
             if (pronoun(lower(word)).is_some() || determiner(lower(word)) != 0)
-                && nominal_groups(&words[1..i]).is_some()
-                && let Some(head) = nominal_groups(&words[i..])
+                && nominal_groups(words.slice(1..i)).is_some()
+                && let Some(head) = nominal_groups(words.slice(i..))
             {
                 return Some(head);
             }
@@ -1254,9 +1278,10 @@ fn extended_subject(doc: &Document, words: &[Word]) -> Option<super::Subject> {
     }
 }
 
-fn nominalized_adjective(words: &[Word]) -> bool {
-    matches!(words, [det, word] if determiner(lower(det)) != 0
-        && tags(lower(word)) & (ADJECTIVE | FINITE) == ADJECTIVE)
+fn nominalized_adjective(words: Words<'_>) -> bool {
+    words.len() == 2
+        && determiner(lower(words.at(0))) != 0
+        && tags(lower(words.at(1))) & (ADJECTIVE | FINITE) == ADJECTIVE
 }
 
 fn adjunct_preposition(word: &str) -> bool {
@@ -1264,7 +1289,7 @@ fn adjunct_preposition(word: &str) -> bool {
         || matches!(word, "amid" | "amidst" | "across" | "against" | "among" | "during" | "through" | "throughout")
 }
 
-fn extended_nominal(doc: &Document, words: &[Word]) -> Option<super::Subject> {
+fn extended_nominal(doc: &Document, words: Words<'_>) -> Option<super::Subject> {
     if let Some(head) = nominal(doc, words) {
         return Some(head);
     }
@@ -1283,7 +1308,7 @@ fn extended_nominal(doc: &Document, words: &[Word]) -> Option<super::Subject> {
         return None;
     }
     let mut numbers = flags & if det == 0 { SINGULAR | PLURAL } else { det };
-    for (i, w) in modifiers.iter().enumerate() {
+    for (i, w) in modifiers.enumerate() {
         let word = lower(w);
         let flags = tags(word);
         if det != 0 && matches!(word, "many" | "several" | "few" | "fewer") {
@@ -1307,10 +1332,10 @@ fn extended_nominal(doc: &Document, words: &[Word]) -> Option<super::Subject> {
     Some(super::Subject { head: head.span, person: Some(person) })
 }
 
-fn nominal_continuation(doc: &Document, words: &[Word], at: usize) -> bool {
+fn nominal_continuation(doc: &Document, words: Words<'_>, at: usize) -> bool {
     for i in at + 1..words.len().min(at + 7) {
-        let word = lower(&words[i]);
-        if gap(doc, &words[i - 1], &words[i]).is_none_or(|s| !s.is_empty())
+        let word = lower(words.at(i));
+        if gap(doc, words.at(i - 1), words.at(i)).is_none_or(|s| !s.is_empty())
             || relativizer(word)
             || matches!(word, "and" | "or" | "but" | "because" | "if" | "when")
         {
@@ -1326,44 +1351,44 @@ fn nominal_continuation(doc: &Document, words: &[Word], at: usize) -> bool {
     false
 }
 
-fn proper_phrase(doc: &Document, words: &[Word], index: usize) -> bool {
-    let word = &words[index];
-    let titled = |word: &Word| super::title_case(doc.text(word.span));
+fn proper_phrase(doc: &Document, words: Words<'_>, index: usize) -> bool {
+    let word = words.at(index);
+    let titled = |word: WordRef<'_>| super::title_case(doc.text(word.span));
     titled(word)
         && (words.get(index + 1).is_some_and(|next| titled(next) && gap(doc, word, next) == Some(""))
-            || index > 0 && titled(&words[index - 1]) && gap(doc, &words[index - 1], word) == Some(""))
+            || index > 0 && titled(words.at(index - 1)) && gap(doc, words.at(index - 1), word) == Some(""))
 }
 
-fn multiple_quantity_readings(doc: &Document, sentence: &Sentence, index: usize) -> bool {
-    let words = &sentence.words;
+fn multiple_quantity_readings(doc: &Document, sentence: SentenceRef<'_>, index: usize) -> bool {
+    let words = sentence.words;
     if matches!(
-        lower(&words[index]),
+        lower(words.at(index)),
         "ton" | "tons" | "dozen" | "bunch" | "kind" | "sort" | "range" | "variety" | "proportion"
     ) && words.get(index + 1).is_some_and(|w| lower(w) == "of")
     {
         return true;
     }
-    if matches!(lower(&words[index]), "hundred" | "thousand" | "million") {
+    if matches!(lower(words.at(index)), "hundred" | "thousand" | "million") {
         return true;
     }
-    if matches!(lower(&words[index]), "days" | "hours" | "miles" | "minutes" | "dollars" | "years" | "weeks") {
-        let start = index.checked_sub(1).map_or(sentence.span.start, |i| words[i].span.end);
-        let gap = Span::new(start, words[index].span.start);
+    if matches!(lower(words.at(index)), "days" | "hours" | "miles" | "minutes" | "dollars" | "years" | "weeks") {
+        let start = index.checked_sub(1).map_or(sentence.span.start, |i| words.at(i).span.end);
+        let gap = Span::new(start, words.at(index).span.start);
         return gap.len() <= MAX_GAP && gap.slice(&doc.prose).bytes().any(|c| c.is_ascii_digit());
     }
     false
 }
 
-fn noun_compound(doc: &Document, words: &[Word], at: usize) -> bool {
+fn noun_compound(doc: &Document, words: Words<'_>, at: usize) -> bool {
     words
         .get(at + 1)
-        .is_some_and(|next| tags(lower(next)) & (SINGULAR | PLURAL) != 0 && gap(doc, &words[at], next) == Some(""))
+        .is_some_and(|next| tags(lower(next)) & (SINGULAR | PLURAL) != 0 && gap(doc, words.at(at), next) == Some(""))
 }
 
-fn unambiguous_object(doc: &Document, words: &[Word], at: usize) -> bool {
+fn unambiguous_object(doc: &Document, words: Words<'_>, at: usize) -> bool {
     words.get(at + 1).is_some_and(|next| {
         (determiner(lower(next)) != 0 || matches!(lower(next), "me" | "him" | "us" | "them"))
-            && gap(doc, &words[at], next) == Some("")
+            && gap(doc, words.at(at), next) == Some("")
     })
 }
 
@@ -1391,7 +1416,7 @@ fn embedding_verb(word: &str) -> bool {
     )
 }
 
-fn coordinated(doc: &Document, first: &[Word], second: &[Word]) -> Option<super::Subject> {
+fn coordinated(doc: &Document, first: Words<'_>, second: Words<'_>) -> Option<super::Subject> {
     let a = lower(first.first()?);
     let b = lower(second.first()?);
     if !((determiner(a) != 0 && determiner(b) != 0) || a != b && pronoun(a).is_some() && pronoun(b).is_some()) {
@@ -1402,7 +1427,7 @@ fn coordinated(doc: &Document, first: &[Word], second: &[Word]) -> Option<super:
     Some(head)
 }
 
-fn gap<'a>(doc: &'a Document, left: &Word, right: &Word) -> Option<&'a str> {
+fn gap<'a>(doc: &'a Document, left: WordRef<'_>, right: WordRef<'_>) -> Option<&'a str> {
     let span = Span::new(left.span.end, right.span.start);
     (span.len() <= MAX_GAP).then(|| span.slice(&doc.prose).trim())
 }
@@ -1423,8 +1448,9 @@ fn contracted_modal(word: &str) -> bool {
     word.split_once('\'').is_some_and(|(base, tail)| pronoun(base).is_some() && matches!(tail, "ll" | "d"))
 }
 
-fn object_complement(prefix: &[Word]) -> bool {
-    let [left @ .., governor, object] = prefix else { return false };
+fn object_complement(prefix: Words<'_>) -> bool {
+    let Some((object, before)) = prefix.split_last() else { return false };
+    let Some((governor, left)) = before.split_last() else { return false };
     let governor = lower(governor);
     // "A scientist who helped launch the robots"
     if matches!(lower(object), "help" | "helps" | "helped" | "helping") {
@@ -1467,8 +1493,8 @@ fn object_complement(prefix: &[Word]) -> bool {
 }
 
 /// Whether the clause so far ends with what someone saw, heard, or felt: "he felt her voice touch".
-fn perceived(prefix: &[Word]) -> bool {
-    for (distance, word) in prefix.iter().rev().take(6).enumerate() {
+fn perceived(prefix: Words<'_>) -> bool {
+    for (distance, word) in prefix.rev().take(6).enumerate() {
         let word = lower(word);
         if distance > 0
             && matches!(
@@ -1495,7 +1521,7 @@ fn perceived(prefix: &[Word]) -> bool {
             )
         {
             // "Everyone who has seen the film love it"
-            return !prefix[..prefix.len() - distance - 1].iter().any(|w| relativizer(lower(w)));
+            return !prefix.slice(..prefix.len() - distance - 1).any(|w| relativizer(lower(w)));
         }
         let described = determiner(word) != 0 || tags(word) & (SINGULAR | PLURAL | ADJECTIVE | PROPER) != 0;
         if !described || relativizer(word) {
@@ -1505,14 +1531,20 @@ fn perceived(prefix: &[Word]) -> bool {
     false
 }
 
-fn existential_reading(doc: &Document, s: &Sentence, start: usize, at: usize, verb: Verb) -> Option<super::Subject> {
+fn existential_reading(
+    doc: &Document,
+    s: SentenceRef<'_>,
+    start: usize,
+    at: usize,
+    verb: Verb,
+) -> Option<super::Subject> {
     if !matches!(verb, Verb::Be | Verb::Was) {
         return None;
     }
-    let words = &s.words;
+    let words = s.words;
     // "If there was they might have stopped me" leaves out what there was.
     if at > 0
-        && lower(&words[at - 1]) == "there"
+        && lower(words.at(at - 1)) == "there"
         && words.get(at + 1).is_some_and(|next| matches!(lower(next), "i" | "he" | "she" | "we" | "they"))
     {
         return None;
@@ -1522,12 +1554,12 @@ fn existential_reading(doc: &Document, s: &Sentence, start: usize, at: usize, ve
     {
         return Some(reading);
     }
-    let prefix = trim_adverbs(&words[start..at]);
-    let there = |word: &Word| lower(word) == "there";
+    let prefix = trim_adverbs(words.slice(start..at));
+    let there = |word: WordRef<'_>| lower(word) == "there";
     let forward = prefix.split_last().is_some_and(|(last, left)| {
         there(last) && (left.is_empty() || left.last().is_some_and(|w| embedding_verb(lower(w))))
     });
-    let inversion = (at == start || at == start + 1 && interrogative(lower(&words[start])))
+    let inversion = (at == start || at == start + 1 && interrogative(lower(words.at(start))))
         && words.get(at + 1).is_some_and(there)
         && question_mark(doc, s);
     if !forward && !inversion {
@@ -1537,15 +1569,15 @@ fn existential_reading(doc: &Document, s: &Sentence, start: usize, at: usize, ve
     existential_tail(doc, words, from)
 }
 
-fn interrupted(doc: &Document, words: &[Word], at: usize) -> Option<super::Subject> {
+fn interrupted(doc: &Document, words: Words<'_>, at: usize) -> Option<super::Subject> {
     if at < 3 {
         return None;
     }
-    let close = gap(doc, &words[at - 1], &words[at])?;
+    let close = gap(doc, words.at(at - 1), words.at(at))?;
     if !matches!(close, "," | ")") {
         return None;
     }
-    let left = if gap(doc, &words[at - 2], &words[at - 1])? == "(" {
+    let left = if gap(doc, words.at(at - 2), words.at(at - 1))? == "(" {
         at - 1
     } else {
         left_boundary(&doc.prose, words, at - 1)?
@@ -1553,16 +1585,16 @@ fn interrupted(doc: &Document, words: &[Word], at: usize) -> Option<super::Subje
     if left == 0 {
         return None;
     }
-    let open = gap(doc, &words[left - 1], &words[left])?;
+    let open = gap(doc, words.at(left - 1), words.at(left))?;
     let start = if left == 1 { 0 } else { left_boundary(&doc.prose, words, left - 1)? };
     if (open, close) == ("(", ")") {
-        return noun_phrase(doc, &words[start..left], true);
+        return noun_phrase(doc, words.slice(start..left), true);
     }
     if (open, close) != (",", ",") {
         return None;
     }
-    let adjunct = &words[left..at];
-    let skip = match lower(&adjunct[0]) {
+    let adjunct = words.slice(left..at);
+    let skip = match lower(adjunct.at(0)) {
         "like" | "including" => 1,
         "along" | "together" if adjunct.get(1).is_some_and(|w| lower(w) == "with") => 2,
         "as" if adjunct.get(1).is_some_and(|w| lower(w) == "well")
@@ -1572,22 +1604,22 @@ fn interrupted(doc: &Document, words: &[Word], at: usize) -> Option<super::Subje
         }
         _ => return None,
     };
-    noun_phrase(doc, &adjunct[skip..], false)?;
-    noun_phrase(doc, &words[start..left], true)
+    noun_phrase(doc, adjunct.slice(skip..), false)?;
+    noun_phrase(doc, words.slice(start..left), true)
 }
 
-fn inverted(doc: &Document, s: &Sentence, start: usize, at: usize, verb: Verb) -> Option<super::Subject> {
-    let words = &s.words;
+fn inverted(doc: &Document, s: SentenceRef<'_>, start: usize, at: usize, verb: Verb) -> Option<super::Subject> {
+    let words = s.words;
     if matches!(verb, Verb::Lexical(_))
-        || !(at == start || at == start + 1 && interrogative(lower(&words[start])))
+        || !(at == start || at == start + 1 && interrogative(lower(words.at(start))))
         || !question_mark(doc, s)
     {
         return None;
     }
-    let following = &words[at + 1..];
+    let following = words.slice(at + 1..);
     let mut best: Option<super::Subject> = None;
-    for (i, word) in following.iter().take(7).enumerate() {
-        if !gap(doc, &words[at + i], word)?.is_empty() {
+    for (i, word) in following.take(7).enumerate() {
+        if !gap(doc, words.at(at + i), word)?.is_empty() {
             break;
         }
         if i == 0 {
@@ -1606,7 +1638,7 @@ fn inverted(doc: &Document, s: &Sentence, start: usize, at: usize, verb: Verb) -
             Verb::Have => flags & PARTICIPLE != 0 || next == "been",
             Verb::Lexical(_) => false,
         };
-        if predicate && let Some(head) = noun_phrase(doc, &following[..i], false) {
+        if predicate && let Some(head) = noun_phrase(doc, following.slice(..i), false) {
             if best.is_some_and(|other| other.person != head.person) {
                 return None;
             }
@@ -1620,41 +1652,41 @@ fn interrogative(word: &str) -> bool {
     matches!(word, "why" | "how" | "when" | "where")
 }
 
-fn question_mark(doc: &Document, sentence: &Sentence) -> bool {
+fn question_mark(doc: &Document, sentence: SentenceRef<'_>) -> bool {
     sentence.span.slice(&doc.prose).trim_end_matches(['"', '\'', '”', '’', '»']).ends_with('?')
 }
 
-fn hypothetical(prefix: &[Word]) -> bool {
-    prefix.iter().any(|w| {
+fn hypothetical(prefix: Words<'_>) -> bool {
+    prefix.map(lower).any(|word| {
         matches!(
-            lower(w),
+            word,
             "if" | "whether" | "though" | "lest" | "wish" | "wishes" | "wished" | "suppose" | "supposing" | "imagine"
         )
     })
 }
 
-fn imperative_object(doc: &Document, words: &[Word], first: usize, at: usize) -> bool {
-    if at <= first || at - first > 6 || tags(lower(&words[first])) & (FINITE | THIRD_VERB) != FINITE {
+fn imperative_object(doc: &Document, words: Words<'_>, first: usize, at: usize) -> bool {
+    if at <= first || at - first > 6 || tags(lower(words.at(first))) & (FINITE | THIRD_VERB) != FINITE {
         return false;
     }
     let object_end = at + 1;
     let next = words.get(object_end);
     let valid_end = next.is_none_or(|next| {
-        gap(doc, &words[at], next).is_some_and(|s| s.starts_with([',', '.', '!', '?', ';']))
+        gap(doc, words.at(at), next).is_some_and(|s| s.starts_with([',', '.', '!', '?', ';']))
             || preposition(lower(next))
             || tags(lower(next)) & ADVERB != 0
     });
-    valid_end && nominal(doc, &words[first + 1..object_end]).is_some()
+    valid_end && nominal(doc, words.slice(first + 1..object_end)).is_some()
 }
 
-fn loose_lexical_slot(doc: &Document, words: &[Word], start: usize, at: usize, head: super::Subject) -> bool {
+fn loose_lexical_slot(doc: &Document, words: Words<'_>, start: usize, at: usize, head: super::Subject) -> bool {
     let Some(next) = words.get(at + 1) else { return false };
     let object = matches!(lower(next), "me" | "us" | "him" | "her" | "them" | "it")
-        || pronoun(lower(&words[start])).is_some() && determiner(lower(next)) != 0;
+        || pronoun(lower(words.at(start))).is_some() && determiner(lower(next)) != 0;
     object
         && head.person.is_some()
-        && (pronoun(lower(&words[start])).is_some() || determiner(lower(&words[start])) != 0)
-        && gap(doc, &words[at], next) == Some("")
+        && (pronoun(lower(words.at(start))).is_some() || determiner(lower(words.at(start))) != 0)
+        && gap(doc, words.at(at), next) == Some("")
         && !competing_nominal(doc, words, start, at)
 }
 

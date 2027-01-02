@@ -9,7 +9,7 @@ export interface Utf16Position { line: number; column: number }
 /** A revision can have several generations of evidence, including after a correction. */
 export interface GraphStamp { revision: number; generation: number }
 export interface GraphKey {
-  producer: 'narrative-graph@0.12.1';
+  producer: 'narrative-graph@0.12.2';
   schema: 1;
   format: SourceFormat;
   language: string;
@@ -118,13 +118,21 @@ export interface AnalysisDelta<Absent = null> {
   evidence: EvidenceStatus;
   added: TrackedFinding<Absent>[];
   removed: number[];
+  /** Shift surviving starts >= from_byte and ends > from_byte in old UTF-8 bytes. */
+  suffix_shift?: { from_byte: number; shift: number };
+  /** A listed owner moves both spans by `to - from`, overriding `suffix_shift`. */
   relocated: { owner: number; from: number; to: number }[];
   status: { diagnostic: Diagnostic; assessment: Assessment }[];
   pending: number;
   cancelled: boolean;
   resource_limited: boolean;
   retained_bytes: number;
-  work: { retokenized_words: number; rescanned_bytes: number; reused_paragraphs: number; local_paragraphs: number; contextual_passes: number; global_passes: number; echo_paragraphs: number; ngram_paragraphs: number; repetition_selections_reused: number; evidence_extractions: number; agreement_words: number; agreement_candidates: number; agreement_abstained: number; agreement_model_calls: number };
+  work: {
+    retokenized_words: number; rescanned_bytes: number; reused_paragraphs: number; local_paragraphs: number;
+    contextual_passes: number; global_passes: number; echo_paragraphs: number; ngram_paragraphs: number;
+    usage_paragraphs: number; repetition_selections_reused: number; evidence_extractions: number;
+    agreement_words: number; agreement_candidates: number; agreement_abstained: number; agreement_model_calls: number;
+  };
 }
 export interface Measurements {
   revision: number; sequence: number;

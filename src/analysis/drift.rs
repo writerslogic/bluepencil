@@ -1,5 +1,5 @@
 use super::{Finding, pov, tense};
-use crate::{Document, Sentence, Span};
+use crate::{Document, SentenceRef, Span};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Signal {
@@ -17,13 +17,13 @@ pub(crate) struct Mark {
 }
 
 impl Mark {
-    pub(crate) fn all(sentences: &[Sentence]) -> Box<[Self]> {
+    pub(crate) fn all<'a>(sentences: impl Iterator<Item = SentenceRef<'a>>) -> Box<[Self]> {
         let mut marks = Vec::new();
         let mut index = 0;
         for sentence in sentences {
-            for word in &sentence.words {
-                let tense = tense::signal(&word.lower).map(|class| (Signal::Tense, class));
-                if let Some((signal, class)) = tense.or_else(|| Some((Signal::Person, pov::signal(&word.lower)?))) {
+            for word in sentence.words {
+                let tense = tense::signal(word.lower).map(|class| (Signal::Tense, class));
+                if let Some((signal, class)) = tense.or_else(|| Some((Signal::Person, pov::signal(word.lower)?))) {
                     marks.push(Self { word: index, signal, class: class as u8 });
                 }
                 index += 1;
@@ -159,24 +159,27 @@ impl DriftStream {
                 budget -= 1;
                 continue;
             };
-            let sentence = &paragraph.sentences[s];
-            let unread = &sentence.words[w..];
-            let read = unread.len().min(budget);
-            let marks = &paragraph.marks()[self.mark..];
+            let sentence = doc.sentence(paragraph, s);
+            let unread = sentence.words.len() - w;
+            let read = unread.min(budget);
+            let marks = &paragraph.marks(doc)[self.mark..];
             for mark in marks.iter().take_while(|mark| (mark.word as usize) < self.read + read) {
                 self.mark += 1;
-                let span = unread[mark.word as usize - self.read].span;
-                if mark.signal == self.signal && !doc.in_dialogue(span) && !paragraph.quoted_at(span.start) {
+                if mark.signal != self.signal {
+                    continue;
+                }
+                let span = paragraph.word_span(mark.word as usize);
+                if !doc.in_dialogue(span) && !paragraph.quoted_at(span.start) {
                     self.sentence[usize::from(mark.class)] += 1;
                 }
             }
             self.read += read;
             budget -= read.max(1);
-            self.cursor = if read < unread.len() {
+            self.cursor = if read < unread {
                 (p, s, w + read)
             } else {
                 self.finish_sentence(sentence.span, paragraph.section);
-                if s + 1 < paragraph.sentences.len() {
+                if s + 1 < paragraph.sentence_count() {
                     (p, s + 1, 0)
                 } else {
                     (self.read, self.mark) = (0, 0);
@@ -197,5 +200,29 @@ impl DriftStream {
 
     pub(crate) fn dominant(&self) -> usize {
         self.dominant.expect("drift baseline has completed")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cached_marks_follow_a_shift_during_single_word_advances() {
+        let text = "She walked home. She rested. He waited.\n\nI am here. I am ready.";
+        let mut doc = Document::mechanical("test", text, crate::Format::Plain);
+        let scan = |doc: &Document, third| {
+            let mut stream = DriftStream::new(Signal::Person, 2, 5, 60);
+            let mut out = Vec::new();
+            while !stream.advance(doc, 1, &mut out) {}
+            assert_eq!(stream.counts(), [2, 0, third]);
+            assert_eq!(out.len(), 1);
+            assert_eq!(doc.text(out[0].span), "I am here. I am ready.");
+        };
+        scan(&doc, 3);
+        let owner = doc.paragraphs[1].id;
+        doc.replace(Span::new(0, 0), "🌊 They sailed.\n\n").unwrap();
+        assert_eq!(doc.paragraphs[2].id, owner);
+        scan(&doc, 4);
     }
 }

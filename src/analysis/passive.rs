@@ -1,9 +1,9 @@
 use super::Finding;
-use crate::document::Document;
 use crate::lexicon::Lexicons;
 use crate::span::Span;
+use crate::{Document, Words};
 
-const BE_VERBS: &[&str] = &["am", "is", "are", "was", "were", "be", "being", "been"];
+pub(super) const BE_VERBS: &[&str] = &["am", "is", "are", "was", "were", "be", "being", "been"];
 /// The participles among words ending in `-eed`; the rest are `indeed`, `need`, `speed`.
 const EED_PARTICIPLES: &[&str] = &["agreed", "decreed", "freed", "guaranteed", "refereed"];
 
@@ -25,35 +25,32 @@ pub fn find(doc: &Document, lex: &Lexicons) -> Vec<Finding> {
     super::style::find(doc, lex, &[crate::Diagnostic::Passive])
 }
 
-pub(crate) fn match_at(words: &[crate::Word], i: usize, lex: &Lexicons) -> Option<(Finding, usize)> {
-    if !BE_VERBS.contains(&words[i].lower.as_str()) {
-        return None;
-    }
+pub(super) fn after_be(words: Words<'_>, i: usize, lex: &Lexicons) -> Option<(Finding, usize)> {
+    let first = words.at(i);
     let mut j = i + 1;
-    if j < words.len() && words[j].lower.ends_with("ly") && !is_participle(&words[j].lower, lex) {
+    let mut participle = words.get(j)?.lower.as_str();
+    if participle.ends_with("ly") && !is_participle(participle, lex) {
         j += 1;
+        participle = words.get(j)?.lower.as_str();
     }
-    if j >= words.len() || !is_participle(&words[j].lower, lex) {
+    if !is_participle(participle, lex) {
         return None;
     }
-    let participle = words[j].lower.as_str();
     let next = words.get(j + 1).map(|word| word.lower.as_str());
     let state = |entry: &str| lex.adjectival_participles.contains(entry);
     if next != Some("by") && (state(participle) || next.is_some_and(|next| state(&format!("{participle} {next}")))) {
         return None;
     }
-    let mut end = j;
-    if words.get(end + 1).is_some_and(|w| w.lower.as_str() == "by") {
-        end += 1;
-    }
+    let end = j + usize::from(next == Some("by"));
     let mut message = String::new();
-    for (index, w) in words[i..=end].iter().enumerate() {
+    for (index, w) in words.slice(i..=end).enumerate() {
         if index > 0 {
             message.push(' ');
         }
-        message.push_str(&w.lower);
+        message.push_str(w.lower);
     }
-    Some((Finding { rule: "passive", message, span: Span::new(words[i].span.start, words[end].span.end) }, end + 1))
+    let span = Span::new(first.span.start, words.at(end).span.end);
+    Some((Finding { rule: "passive", message, span }, end + 1))
 }
 
 #[cfg(test)]
